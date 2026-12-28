@@ -37,25 +37,28 @@ int mem_ok(int pid, uint64_t addr, size_t len, int write) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static map_t *maps;
     static int count, of;
-    static time_t when;
+    static int64_t when;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     (void)write; /* the same areas for both, for now */
     if (!len || addr + len < addr) return 0;
     pthread_mutex_lock(&lock);
-    if (!maps || of != pid || now.tv_sec - when >= 2) {
+    int64_t ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    int ok = 0, anew = !maps || of != pid || ms - when >= 2000;
+again:
+    if (anew) {
         free(maps);
         maps = mem_data(pid, &count);
         of = pid;
-        when = now.tv_sec;
+        when = ms;
     }
-    int ok = 0;
     for (int lo = 0, hi = maps ? count - 1 : -1; lo <= hi;) {
         int mid = (lo + hi) / 2;
         if (addr < maps[mid].start) hi = mid - 1;
         else if (addr >= maps[mid].end) lo = mid + 1;
         else { ok = addr + len <= maps[mid].end; break; }
     }
+    if (!ok && !anew && ms - when >= 400) { anew = 1; goto again; } /* perhaps the game got more memory just now */
     pthread_mutex_unlock(&lock);
     return ok;
 }

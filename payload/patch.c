@@ -3,7 +3,7 @@
  * Whether one is on isn't remembered but read: the bytes are either the old ones or the new ones. If
  * they are neither, the game is another version, and memps keeps its hands off. Nothing is switched on
  * by itself, and all of it is undone when memps lets go of the game: the system may keep the changed
- * code around for the next start.
+ * code around for the next start. Of a hook only what lies in the gaps stays, where nothing leads to any more.
  *
  * Saved in /data/memps/saved/<title>.patches:
  *   code <module>+<place> <old bytes> <new bytes> <name>
@@ -64,7 +64,8 @@ static int sides(const patch_t *x, uint8_t *off, uint8_t *on) {
 }
 enum { OFF, ON, OTHER, AWAY };
 static uint64_t part_at(const patch_t *x, int k) { return where(&x->at) - x->at.off + x->part[k].off; }
-/* The gaps: ON when all of our code is in them, OFF when each has either that or what was there. */
+/* The gaps: ON when all of our code is in them, OFF when each has either that or what was there. After
+ * switching it off our code stays there, see turn(). */
 static int gaps(const patch_t *x) {
     uint8_t is[LONG];
     int all = 1;
@@ -97,11 +98,11 @@ static int put(uint64_t a, const uint8_t *b, int len) {
     return sys_write_fixed(pid, a, b, (size_t)len) == (size_t)len ? 0 : -1;
 }
 
-/* Our code into its gaps, or what was in them before. */
-static int fill(const patch_t *x, int on) {
+/* Our code into its gaps. */
+static int fill(const patch_t *x) {
     for (int k = 0; k < x->parts; k++) {
         uint64_t a = part_at(x, k);
-        if (!code_in(pid, a) || !code_in(pid, a + (uint64_t)x->part[k].len - 1) || sys_write_fixed(pid, a, on ? x->part[k].now : x->part[k].was, (size_t)x->part[k].len) != (size_t)x->part[k].len) return -1;
+        if (!code_in(pid, a) || !code_in(pid, a + (uint64_t)x->part[k].len - 1) || sys_write_fixed(pid, a, x->part[k].now, (size_t)x->part[k].len) != (size_t)x->part[k].len) return -1;
     }
     return 0;
 }
@@ -114,11 +115,10 @@ static int turn(patch_t *x, int on, char *err, size_t cap) {
     if (s == OTHER) { snprintf(err, cap, "something else is at this place. Is it another version of the game?"); return -1; }
     sides(x, a, b);
     if (x->pointer ? !!code_in(pid, where(&x->at)) : !code_in(pid, where(&x->at))) { snprintf(err, cap, "this isn't the right kind of place"); return -1; }
-    /* First the code, then the jump to it; and back, first the jump. Whoever is in there gets time to leave. */
-    int bad = x->parts && on && (fill(x, 1) || gaps(x) != ON);
+    /* First the code, then the jump to it. When it is switched off only the jump goes: a thread of the game may
+     * be in our code just then, and may be made to wait there for long. What stays in the gaps hurts nobody. */
+    int bad = x->parts && on && (fill(x) || gaps(x) != ON);
     if (!bad) bad = put(where(&x->at), on ? b : a, x->len);
-    if (!bad && x->parts && !on) { usleep(200 * 1000); bad = fill(x, 0); }
-    if (bad && x->parts && on && state(x) != ON) fill(x, 0);
     if (bad || state(x) != (on ? ON : OFF)) { snprintf(err, cap, "the console didn't let it be changed; the Log says why"); return -1; }
     app_log("patch: %s, %s+%llX, %s", on ? "on" : "off", x->at.mod, (unsigned long long)x->at.off, x->name);
     return 0;
@@ -371,6 +371,8 @@ int patch_hook(uint64_t a, const char *how, const char *bytes, int keep, const c
                 code_text(q[k].a, q[k].now, (size_t)q[k].len, t, sizeof t);
                 at += (size_t)snprintf(plan + at, room - at, "%s%s+%llX (%d bytes%s): %s", k ? "\n" : "", x->at.mod, (unsigned long long)(x->at.off + (q[k].a - a)), q[k].len, k ? q[k].was[0] ? ", a gap" : ", behind the last function" : "", t);
             }
+            /* One instruction that is replaced by one write is safe. Otherwise a thread could be between two that are replaced together. */
+            if (q[0].len > code_length(q[0].was, (size_t)q[0].len) || (a & 7) + (uint64_t)q[0].len > 8) snprintf(plan + at, room - at, "\n\nThe jump doesn't get there in one go: should the game run through this place at that very moment, it crashes. That is only likely where code runs all the time.");
             rc = 0;
         } else if ((rc = add(x, on, err, cap)) > 0) app_log("patch: hook, %d gaps, the first at %s+%llX", x->parts, x->at.mod, (unsigned long long)x->part[0].off);
     }
