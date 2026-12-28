@@ -41,6 +41,8 @@ size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes 
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
 /* Writing may have to stop the game for a moment. Between on and off it is stopped at most once. */
 void   sys_write_together(int on);
+/* Before memps ends: lets the game go and allows no more writing. */
+void   sys_write_end(void);
 typedef struct { char name[40]; uint64_t base, size; int system; } mod_t;
 mod_t *sys_mods(int pid, int *n);          /* what is loaded, the game itself as eboot.bin; free it */
 void   sys_version(const char *title_id, char out[17]);     /* "01.05", or "" */

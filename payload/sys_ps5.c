@@ -361,6 +361,12 @@ void sys_write_together(int on) {
     pthread_mutex_unlock(&identity);
 }
 
+/* The lock is kept: a game that is attached when memps ends would end with it. */
+void sys_write_end(void) {
+    pthread_mutex_lock(&identity);
+    detach();
+}
+
 int sys_pause(int pid, int on) {
     pthread_mutex_lock(&identity);
     int rc = kill(pid, on ? SIGSTOP : SIGCONT);
