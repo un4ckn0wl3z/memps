@@ -1,6 +1,7 @@
 /* memps payload: a web page on the console to look for values in a running game's memory,
  * change them, and hold them. Made for one's own console and for games played alone. */
 #include "app.h"
+#include "sig.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -248,6 +249,23 @@ static void results(req_t *q) {
     free(b);
 }
 
+/* One signature from another user's file; the values that need it come after it. */
+static void import_sig(req_t *q) {
+    char at[72] = "", bytes[SIG_LONG * 3] = "";
+    sign_t s;
+    uint64_t a;
+    path_t w;
+    memset(&s, 0, sizeof s);
+    int disp = form_int(q->body, "disp", 0), end = form_int(q->body, "end", 0), add = form_int(q->body, "add", 0);
+    int ok = current() && form(q->body, "at", at, sizeof at) == 1 && form(q->body, "bytes", bytes, sizeof bytes) == 1 && form(q->body, "version", s.ver, sizeof s.ver) >= 0 && addr_parse(at, &a, &w) == 2 && !w.n && disp > 0 && disp < end && end <= SIG_LONG && add >= 0 && add < 0x1000;
+    for (const char *c = s.ver; *c; c++) ok &= (*c >= '0' && *c <= '9') || *c == '.';
+    if (ok) { memcpy(s.mod, w.mod, sizeof s.mod); s.off = w.base; s.add = add; s.disp = (uint8_t)disp; s.end = (uint8_t)end; ok = sig_parse(bytes, &s) == 0; }
+    if (!ok) { reply_text(q, 400, "this signature can't be read"); return; }
+    sig_add(&s);
+    if (form_int(q->body, "last", 0)) sig_store();
+    reply_text(q, 200, "ok");
+}
+
 /* One value from another user's file. Answers with its id, or 0 when it was there already. */
 static void import(req_t *q) {
     char type[8], label[64], v[300], ver[17], *ways = malloc(sizeof q->body);
@@ -297,6 +315,9 @@ static void table(req_t *q, const char *what) {
     } else if (!strcmp(what, "save")) rc = table_save(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
     else if (!strcmp(what, "same")) rc = table_same(id, form_int(q->body, "now", 0), form_int(q->body, "pause", 0) && !stopped, err, sizeof err) < 0 ? -1 : 0;
     else if (!strcmp(what, "trim")) rc = table_trim(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
+    else if (!strcmp(what, "check")) rc = table_check(id, err, sizeof err);
+    else if (!strcmp(what, "seen")) rc = table_seen(id, err, sizeof err);
+    else if (!strcmp(what, "anew")) rc = table_anew(id, err, sizeof err);
     else if (!strcmp(what, "stop")) { ptr_cancel(); rc = 0; }
     else if (!strcmp(what, "holdsaved")) { snprintf(err, sizeof err, "none of the saved values is there yet; go on in the game a little"); rc = table_hold_saved() < 0 ? -1 : 0; }
     else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");
@@ -349,15 +370,6 @@ static void code(req_t *q) {
     free(b);
 }
 
-static void code_find(req_t *q) {
-    char kind[8] = "", v[256] = "", with[16] = "";
-    const char *err = "choose a game first";
-    int pid = current(), rc = -1;
-    if (form(q->body, "kind", kind, sizeof kind) < 0 || form(q->body, "v", v, sizeof v) < 0 || form(q->body, "with", with, sizeof with) < 0) err = "that is too long";
-    else if (pid) rc = !strcmp(kind, "bytes") ? find_bytes(pid, v, &err) : find_field(pid, v, form_int(q->body, "access", 0), form_int(q->body, "size", 0), with, form_int(q->body, "within", 0x100), form_int(q->body, "same", 0), &err);
-    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
-}
-
 /* The address in the field `name`, in any way of writing it. */
 static int place(const req_t *q, const char *from, const char *name, uint64_t *a) {
     char text[300];
@@ -366,6 +378,17 @@ static int place(const req_t *q, const char *from, const char *name, uint64_t *a
     (void)q;
     if (k == 2) *a = ptr_walk(pid, &way);
     return k > 0 && *a ? 0 : -1;
+}
+
+static void code_find(req_t *q) {
+    char kind[8] = "", v[256] = "", with[16] = "";
+    const char *err = "choose a game first";
+    int pid = current(), rc = -1;
+    uint64_t a = 0;
+    if (form(q->body, "kind", kind, sizeof kind) < 0 || form(q->body, "v", v, sizeof v) < 0 || form(q->body, "with", with, sizeof with) < 0) err = "that is too long";
+    else if (pid && !strcmp(kind, "refs")) { err = "that isn't an address"; if (place(q, q->body, "v", &a) == 0) rc = find_refs(pid, a, form_int(q->body, "span", 1), &err); }
+    else if (pid) rc = !strcmp(kind, "bytes") ? find_bytes(pid, v, &err) : find_field(pid, v, form_int(q->body, "access", 0), form_int(q->body, "size", 0), with, form_int(q->body, "within", 0x100), form_int(q->body, "same", 0), &err);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
 static void patch(req_t *q, const char *what) {
@@ -530,6 +553,13 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/table/ways")) {
+        size_t n;
+        char *b = table_ways(form_int(q->query, "id", 0), &n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/table/export")) {
         char title[12];
         pthread_mutex_lock(&lock);
@@ -568,6 +598,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/patch/", 11)) { patch(q, p + 11); return; }
         if (!strcmp(p, "/api/code/stop")) { find_cancel(); reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/table/sig")) { import_sig(q); return; }
         if (!strcmp(p, "/api/table/import")) { import(q); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
         if (!strcmp(p, "/api/settings")) {

@@ -4,7 +4,9 @@
  *   field   instructions that use an offset of an object, such as [rax+0C]. With a second offset, only
  *           where that one is used close by: thousands use +0C, few use +0C and +10 together.
  *
- * Only reading. For the second way everything is decoded once from end to end, by a few threads. */
+ *   refs    instructions that use one certain address: a static one, or a function
+ *
+ * Only reading. For the second way and the third everything is decoded once from end to end, by a few threads. */
 #include "code.h"
 
 #include <ctype.h>
@@ -14,23 +16,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define WIN     (1u << 20)
 #define FOUND   20000           /* shown */
 #define USES    (1u << 20)      /* of one offset, for each thread */
-#define THREADS 4
-#define MARGIN  256             /* decoded before a part begins, to fall into step */
 
 typedef struct { uint64_t a; uint8_t reg, rw, size, len; } use_t;
 enum { READS = 1, WRITES = 2 };
 
 typedef struct {
-    int      pid, field;
+    int      pid, field, refs;
+    uint64_t to;                              /* refs: from `to` on, `span` bytes */
+    uint32_t span;
     uint8_t  b[64], m[64]; int n;             /* bytes; m 0: any */
     int64_t  off, with; int has_with;         /* field */
     int      rw, size, same, change; uint32_t within;
     char     what[160];
 } job_t;
-typedef struct { const job_t *j; const map_t *m; int maps; uint64_t from, to; use_t *x, *y; uint32_t nx, ny; int full; } part_t; /* from, to: counted over all areas */
+typedef struct { const job_t *j; use_t *x, *y; uint32_t nx, ny; int full; } part_t;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t       worker;
@@ -77,13 +78,21 @@ static void use(part_t *p, uint64_t a, const uint8_t *b, size_t n) {
     }
 }
 
+/* Data relative to the instruction, jumps and calls, and whole addresses in the instruction. */
+static int refers(const job_t *j, uint64_t a, const ZydisDecodedInstruction *in) {
+    if (in->attributes & ZYDIS_ATTRIB_HAS_MODRM && in->raw.modrm.mod == 0 && in->raw.modrm.rm == 5 && a + in->length + (uint64_t)in->raw.disp.value - j->to < j->span) return 1;
+    for (int k = 0; k < 2; k++) if (in->raw.imm[k].size && (in->raw.imm[k].is_relative ? a + in->length + (uint64_t)in->raw.imm[k].value.s : in->raw.imm[k].size >= 32 ? in->raw.imm[k].value.u : 0) - j->to < j->span) return 1;
+    return 0;
+}
+
 /* Decodes b from *at on and stops at `own`; *at is then where the next window goes on. */
 static void fields_in(part_t *p, uint64_t a, const uint8_t *b, size_t n, size_t own, size_t *at, uint64_t first) {
     size_t i = *at;
     while (i < own) {
         ZydisDecodedInstruction in;
         if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&decoder, NULL, b + i, n - i, &in))) { i++; continue; }
-        if (a + i >= first && in.attributes & ZYDIS_ATTRIB_HAS_MODRM && in.raw.modrm.mod != 3) {
+        if (p->j->refs) { if (a + i >= first && refers(p->j, a + i, &in)) add(p, a + i, in.length); }
+        else if (a + i >= first && in.attributes & ZYDIS_ATTRIB_HAS_MODRM && in.raw.modrm.mod != 3) {
             int64_t d = in.raw.disp.size ? in.raw.disp.value : 0;
             if (d == p->j->off || (p->j->has_with && d == p->j->with)) use(p, a + i, b + i, n - i);
         }
@@ -92,28 +101,9 @@ static void fields_in(part_t *p, uint64_t a, const uint8_t *b, size_t n, size_t 
     *at = i - own;
 }
 
-static void *part(void *arg) {
-    part_t *p = arg;
-    uint8_t *b = calloc(1, WIN + 80), *ok = malloc(WIN / SYS_PAGE + 4);
-    uint64_t before = 0;
-    for (int i = 0; b && ok && i < p->maps; before += p->m[i].end - p->m[i].start, i++) {
-        uint64_t size = p->m[i].end - p->m[i].start;
-        if (p->to <= before || p->from >= before + size) continue;
-        uint64_t a = p->m[i].start + (p->from > before ? p->from - before : 0), z = p->to < before + size ? p->m[i].start + (p->to - before) : p->m[i].end, first = a;
-        size_t carry = 0;
-        if (p->j->field && a - p->m[i].start >= MARGIN) a -= MARGIN;
-        for (; a < z; a += WIN) {
-            if (atomic_load(&stop)) goto out;
-            size_t own = z - a < WIN ? (size_t)(z - a) : WIN, n = p->m[i].end - a < own + 64 ? (size_t)(p->m[i].end - a) : own + 64;
-            if (!mem_read(p->j->pid, a, b, n, ok) && !sys_alive(p->j->pid)) goto out;
-            if (p->j->field) fields_in(p, a, b, n, own, &carry, first); else bytes_in(p, a, b, n, own);
-            atomic_fetch_add(&done, own);
-        }
-    }
-out:
-    free(b);
-    free(ok);
-    return NULL;
+static void window(void *me, uint64_t a, const uint8_t *b, size_t n, size_t own, size_t *carry, uint64_t first) {
+    part_t *p = me;
+    if (p->j->field || p->j->refs) fields_in(p, a, b, n, own, carry, first); else bytes_in(p, a, b, n, own);
 }
 
 /* A write that depends on what was there: dec [rax+0C], or mov ecx, [rax+0C] and a little later
@@ -136,45 +126,34 @@ static int beside(const job_t *j, const use_t *x, const use_t *y, uint32_t ny) {
 
 static void *work(void *arg) {
     job_t *j = arg;
-    int maps = 0, full = 0, n = 0;
-    map_t *m = code_areas(j->pid, &maps);
-    part_t p[THREADS] = { 0 };
-    pthread_t t[THREADS];
-    uint64_t sum = 0, *out = malloc(FOUND * sizeof *out);
+    int full = 0, n = 0;
+    part_t p[SWEEPERS] = { 0 };
+    void *me[SWEEPERS];
+    uint64_t *out = malloc(FOUND * sizeof *out);
     use_t *y = NULL;
     uint32_t ny = 0;
-    const char *bad = NULL;
-    code_ready();
-    for (int i = 0; i < maps; i++) sum += m[i].end - m[i].start;
-    atomic_store(&total, sum);
-    if (!sum) bad = "the game's code wasn't found";
-    for (int i = 0; i < THREADS && !bad; i++) {
-        p[i] = (part_t){ .j = j, .m = m, .maps = maps, .from = sum / THREADS * (uint64_t)i, .to = i == THREADS - 1 ? sum : sum / THREADS * (uint64_t)(i + 1), .x = malloc(USES * sizeof(use_t)), .y = j->has_with ? malloc(USES * sizeof(use_t)) : NULL };
-        if (!p[i].x || (j->has_with && !p[i].y) || !out) bad = "out of memory";
+    const char *bad = out ? NULL : "out of memory";
+    for (int i = 0; i < SWEEPERS && !bad; i++) {
+        p[i] = (part_t){ .j = j, .x = malloc(USES * sizeof(use_t)), .y = j->has_with ? malloc(USES * sizeof(use_t)) : NULL };
+        me[i] = &p[i];
+        if (!p[i].x || (j->has_with && !p[i].y)) bad = "out of memory";
     }
-    if (!bad) {
-        int on[THREADS];
-        for (int i = 0; i < THREADS; i++) if (!(on[i] = pthread_create(&t[i], NULL, part, &p[i]) == 0)) part(&p[i]);
-        for (int i = 0; i < THREADS; i++) if (on[i]) pthread_join(t[i], NULL);
-        for (int i = 0; i < THREADS; i++) { full |= p[i].full; ny += p[i].ny; }
-        if (atomic_load(&stop)) bad = "stopped";
-        else if (!sys_alive(j->pid)) bad = "the game is gone";
-        else if (j->has_with && !(y = malloc((ny + 1) * sizeof *y))) bad = "out of memory";
-    }
+    if (!bad) bad = code_sweep(j->pid, j->field || j->refs, window, me, &stop, &done, &total);
+    for (int i = 0; i < SWEEPERS; i++) { full |= p[i].full; ny += p[i].ny; }
+    if (!bad && j->has_with && !(y = malloc((ny + 1) * sizeof *y))) bad = "out of memory";
     if (!bad) {
         uint32_t k = 0;
-        for (int i = 0; y && i < THREADS; i++) { if (p[i].ny) memcpy(y + k, p[i].y, p[i].ny * sizeof *y); k += p[i].ny; }
-        for (int i = 0; i < THREADS; i++) for (uint32_t q = 0; q < p[i].nx; q++) {
+        for (int i = 0; y && i < SWEEPERS; i++) { if (p[i].ny) memcpy(y + k, p[i].y, p[i].ny * sizeof *y); k += p[i].ny; }
+        for (int i = 0; i < SWEEPERS; i++) for (uint32_t q = 0; q < p[i].nx; q++) {
             if (j->change && !changes(p[i].x, q)) continue;
             if (j->has_with && !beside(j, &p[i].x[q], y, ny)) continue;
             if (n < FOUND) out[n] = p[i].x[q].a;
             n++;
         }
     }
-    app_log("code: %s: %s, %d found in %llu MB", j->what, bad ? bad : "done", n, (unsigned long long)sum >> 20);
-    for (int i = 0; i < THREADS; i++) { free(p[i].x); free(p[i].y); }
+    app_log("code: %s: %s, %d found in %llu MB", j->what, bad ? bad : "done", n, (unsigned long long)atomic_load(&total) >> 20);
+    for (int i = 0; i < SWEEPERS; i++) { free(p[i].x); free(p[i].y); }
     free(y);
-    free(m);
     pthread_mutex_lock(&lock);
     free(found);
     found = out;
@@ -241,6 +220,17 @@ int find_bytes(int pid, const char *text, const char **err) {
     if (fixed < 2) { *err = "at least two bytes have to be known"; free(j); return -1; }
     int at = snprintf(j->what, sizeof j->what, "bytes");
     for (int i = 0; i < j->n && at < 150; i++) at += snprintf(j->what + at, sizeof j->what - (size_t)at, j->m[i] ? " %02X" : " ??", j->b[i]);
+    *err = "a search is running already";
+    return begin(j);
+}
+
+int find_refs(int pid, uint64_t a, int span, const char **err) {
+    job_t *j = calloc(1, sizeof *j);
+    char s[72];
+    if (!j) { *err = "out of memory"; return -1; }
+    *j = (job_t){ .pid = pid, .refs = 1, .to = a, .span = (uint32_t)(span < 1 ? 1 : span > 0x1000 ? 0x1000 : span) };
+    if (!mod_text(pid, a, s, sizeof s)) snprintf(s, sizeof s, "%llx", (unsigned long long)a);
+    snprintf(j->what, sizeof j->what, "uses of %s%s", s, j->span > 1 ? " and what follows it" : "");
     *err = "a search is running already";
     return begin(j);
 }

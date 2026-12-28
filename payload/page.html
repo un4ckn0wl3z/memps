@@ -37,8 +37,8 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
-@media(max-width:480px){.was{display:none}#t thead{display:none}#t tr{display:grid;grid-template-columns:1fr auto auto;border-top:1px solid var(--line);padding:6px 0;align-items:center}#t td{border:0;width:auto}#t td:first-child{grid-column:1/-1}#nl td{padding:5px 4px}}
+#t td:last-child{white-space:normal;width:190px;line-height:2.4}#wyl td{white-space:nowrap}#wyl{margin-top:10px}@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
+@media(max-width:480px){.was{display:none}#t thead{display:none}#t tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--line);padding:6px 0;align-items:center}#t td{border:0;width:auto}#t td:first-child,#t td:last-child{grid-column:1/-1}#t td:last-child{white-space:normal;text-align:left;line-height:2.4}#nl td{padding:5px 4px}}
 </style>
 </head>
 <body>
@@ -92,9 +92,13 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </section>
 
 <section id="mem" class="wide" hidden>
- <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
+ <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><button class="s" id="mu" title="Find the instructions that use this address">Used in code</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
  <pre id="hex" class="m"></pre>
 </section>
+<section id="wy" class="wide" hidden><div class="row"><h2>Ways</h2><span id="wyn" class="grow"></span><button class="s" id="wyx">Close</button></div>
+ <p class="d" id="wyh"></p>
+ <div class="row"><button class="s" id="wyc" title="Reads all of the game's code once">Check with the code</button><button class="s" id="wyk" title="Drops all ways that the code doesn't have from end to end">Keep only those the code uses</button><button class="s" id="wya" title="For after an update of the game">Find anew by the code</button></div>
+ <div style="overflow-x:auto"><table id="wyl"><thead><tr><th>Way</th><th>In the code</th><th>Leads here now</th><th>Signatures</th></tr></thead><tbody></tbody></table></div></section>
 <section id="wat" class="wide" hidden><div class="row"><h2>Who writes to it</h2><span id="wn" class="m grow"></span><button class="s" id="ws">Stop</button><button class="s" id="wx">Close</button></div>
  <p class="d" id="wm"></p><div style="overflow-x:auto"><table id="wl" class="m"><tbody></tbody></table></div></section>
 <section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
@@ -108,7 +112,8 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <form id="gf" class="row"><label>Address of an object or a table <input id="ga" class="m" style="width:min(320px,100%)" placeholder="[eboot.bin+1A2B30]+0" spellcheck="false" autocapitalize="off" autocomplete="off"></label><button class="s">Show</button><span id="gm" class="d"></span></form>
  <div style="overflow-x:auto"><table id="gl" class="m"><tbody></tbody></table></div>
  <h3>Search the code</h3>
- <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="3">instructions that change an offset (count up or down)</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="bytes">bytes</option></select></label>
+ <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="3">instructions that change an offset (count up or down)</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="refs">instructions that use an address</option><option value="bytes">bytes</option></select></label>
+  <label id="fa1" hidden>Address, static or of code <input id="fa" class="m" style="width:min(320px,100%)" placeholder="eboot.bin+1A2B30" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
   <label id="fo1">Offset <input id="fo" class="m" size="6" placeholder="0C" spellcheck="false" autocomplete="off"></label><label id="fs1">Size <select id="fs"><option value="0">any</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option></select></label>
   <label id="fw1">and also uses <input id="fw" class="m" size="6" placeholder="10" spellcheck="false" autocomplete="off"></label><label id="fd1">within <input id="fd" class="m" size="5" value="100" spellcheck="false" autocomplete="off"></label><label id="fr1"><input type="checkbox" id="fr" checked> same register</label>
   <label id="fb1" hidden style="flex:1">Bytes <input id="fb" class="m" placeholder="48 8B 40 ?? 89" spellcheck="false" autocomplete="off" autocapitalize="off"></label></div>
@@ -166,7 +171,7 @@ async function show(st) {
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
-  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
+  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
   if (!sc.busy) ops();
@@ -178,7 +183,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -204,7 +209,7 @@ let rowsNow = [];
 async function kept() {
   const T = await api('/api/table'), l = rowsNow = T.rows, b = $('t').tBodies[0], q = T.search;
   $('look').hidden = !q.busy; $('look').querySelector('i').style.width = (q.total ? 100 * q.done / q.total : 0) + '%';
-  $('look').querySelector('span').textContent = q.step ? 'Looking for a way to it that stays good… step ' + q.step + ' of up to ' + q.steps : 'Trying the ways from last time…';
+  $('look').querySelector('span').textContent = q.code ? 'Reading the game\'s code…' : q.step ? 'Looking for a way to it that stays good… step ' + q.step + ' of up to ' + q.steps : 'Trying the ways from last time…';
   $('said').hidden = q.busy || !T.said; $('said').textContent = T.said; $('said').className = T.said.startsWith('Not') ? 'b' : 'd';
   $('hs').hidden = !l.some(i => i.saved && i.last && !i.hold);
   $('none').hidden = l.length > 0; $('t').hidden = !l.length;
@@ -217,14 +222,14 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's', title: 'Find the instructions that write to it', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's', title: 'Find the instructions that write to it', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('button', { className: 's wb', title: 'All ways to it, and which of them the game\'s code uses', onclick: act(async () => { wyId = i.id; $('wy').hidden = false; await waysNow(); $('wy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Ways'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
     /* A pointer path is shown under the address it leads to now; a static one instead of it. */
     const fix = i.way && !i.way.startsWith('['), where = i.a + i.way;
     if (r.dataset.a !== where) { r.dataset.a = where; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a, fix && i.way)); r.querySelector('.pt').textContent = i.way && (!fix || i.a === '0') ? i.way : ''; }
     const sure = i.agree > i.saved / 2, sv = r.querySelector('.sv');
-    sv.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure && !i.waits ? ' g' : ' w' : '');
+    sv.hidden = r.querySelector('.wb').hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure && !i.waits ? ' g' : ' w' : '');
     sv.textContent = !i.saved ? '' : i.waits ? 'It has moved. Holding goes on when more than half of its ways agree (' + i.agree + ' of ' + i.saved + ' now).' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree' + (i.all > i.saved ? ', ' + N.format(i.all) + ' kept' : '') + ')' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '') + (sure ? '' : '. If the number is right, press Drop others. If it is wrong, find it again, press Keep, and choose “This is … from last time” at its Save.');
     /* Not saved: a new one, or one from last time that led to the wrong place? */
     const mixed = i.saved && i.a !== '0' && (i.agree < i.saved || i.all > i.saved), others = l.filter(o => o.saved && o.type === i.type), k = i.saved ? 'saved' + mixed + (mixed && q.busy) : q.busy + others.map(o => o.id + o.label).join('|');
@@ -243,6 +248,23 @@ async function kept() {
   }
 }
 
+/* The ways to one saved value */
+let wyId = 0, wyKey = '';
+async function waysNow() {
+  const i = rowsNow.find(r => r.id === wyId); if (!i || !i.saved) { $('wy').hidden = true; return; }
+  const l = (await api('/api/table/ways?id=' + wyId)).rows, key = JSON.stringify([l, i.label, i.all, i.version, S.code]), looked = l.some(w => w.seen >= 0), full = l.filter(w => w.seen === w.links && w.here).length;
+  $('wyc').disabled = $('wya').disabled = $('look').hidden === false || S.code !== 'readable'; $('wyk').disabled = $('wyc').disabled || !full || full === l.length;
+  $('wya').hidden = !l.some(w => w.sigs);
+  if (key === wyKey) return; wyKey = key;
+  $('wyn').textContent = i.label || i.a;
+  $('wyh').textContent = S.code !== 'readable' ? 'This game\'s code can\'t be read, so only starting the game anew tells which ways are right.' :
+    looked ? '“4 of 4” means that the game\'s code has every step of the way: it uses the static place, and then one offset after the other. Such a way is most likely the one the game goes itself. With small offsets it says less, as all code is full of them. Fewer steps prove nothing: compilers hide some. ' + 'All steps, and leading here now: ' + full + ' of ' + l.length + '.' + (i.all > i.saved ? ' These are the best of ' + N.format(i.all) + '.' : '') : 'The code hasn\'t been looked at for these ways yet.';
+  $('wyl').tBodies[0].replaceChildren(...l.map(w => el('tr', {}, el('td', { className: 'm' }, w.way), el('td', { className: w.seen === w.links ? 'g' : 'd' }, w.seen < 0 ? '?' : w.seen + ' of ' + w.links), el('td', {}, w.here ? 'yes' : 'no'), el('td', { className: 'd' }, w.sigs ? String(w.sigs) : '–'))));
+}
+$('wyx').onclick = () => $('wy').hidden = true;
+$('wyc').onclick = act(() => api('/api/table/check', { id: wyId })); $('wya').onclick = act(() => api('/api/table/anew', { id: wyId }));
+$('wyk').onclick = act(async () => { const o = rowsNow.find(o => o.id === wyId); if (o && confirm('Is ' + o.now + ' the right number in the game at this moment?\n\nOnly the ways that lead here now and that the code has from end to end are kept.')) await api('/api/table/seen', { id: wyId }); });
+
 async function hex() {
   let r;
   try { r = await api('/api/mem?a=' + encodeURIComponent(mem)); } catch (e) { $('hex').textContent = e.message; return; }
@@ -258,6 +280,7 @@ async function hex() {
 }
 const move = d => () => { mem = (BigInt('0x' + memAt) + BigInt(d)).toString(16); $('ma').value = mem; tick(); };
 $('up').onclick = move(-256); $('dn').onclick = move(256); $('mx').onclick = () => $('mem').hidden = true;
+$('mu').onclick = act(() => usedBy($('ma').value.trim()));
 $('ma').onchange = () => { mem = $('ma').value.trim(); tick(); };
 
 /* ---- Nearby: the object around a value, as a table of offsets ----
@@ -386,10 +409,11 @@ $('shd').onclick = act(async () => {
   const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => i.value));
   ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has('' + v.id)), pl = (await api('/api/patches')).filter(p => on.has('p' + p.id));
   if (!l.length && !pl.length) throw new Error('Tick at least one value.');
+  const from = new Set(l.flatMap(v => v.ways.map(w => w.replace(/^\[*/, '').replace(/\].*/, '')))), sg = ex.signatures.filter(g => g.version === ex.version && from.has(g.at));
   const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
-    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now })) } : {}) };
+    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now })) } : {}) };
   const a = el('a', { download: ((ex.title_id || 'game') + '_' + (f.game || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + '.memps.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2) + '\n'], { type: 'application/json' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
-  $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
+  $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (sg.length ? ' with signatures for updates' : '') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
 });
 $('shf').onchange = act(async () => {
   const file = $('shf').files[0]; if (!file) return;
@@ -399,18 +423,21 @@ $('shf').onchange = act(async () => {
   const now = await api('/api/table/export'), s = x => typeof x === 'string' ? x : '', gv = s(f.game_version);
   if (s(f.title_id) !== now.title_id && !confirm('This file is for ' + (s(f.title_id) || 'an unknown game') + (s(f.game) ? ' (' + s(f.game).slice(0, 80) + ')' : '') + ', but the open game is ' + (now.title_id || 'unknown') + '. The same game from another region can still work, any other can\'t. Import it anyway?')) return;
   const first = new Map(), bad = []; let n = 0, had = 0;
+  const sg = (Array.isArray(f.signatures) ? f.signatures : []).slice(0, 1000); let sn = 0;
+  for (const [k, g] of sg.entries()) try { await api('/api/table/sig', { at: s(g.at), add: +g.add || 0, disp: +g.disp || 0, end: +g.end || 0, bytes: s(g.bytes), version: gv.slice(0, 16), last: +(k === sg.length - 1) }); sn++; } catch { }
   for (const v of f.values.slice(0, 256)) {
     try {
       const id = +await api('/api/table/import', { name: s(v.name).slice(0, 60), type: s(v.type), len: +v.len || SIZE[v.type] || 1, value: s(v.value), version: gv.slice(0, 16), ways: (Array.isArray(v.ways) ? v.ways : []).filter(w => typeof w === 'string').slice(0, 256).join('\n'), like: first.get(v.group)?.id || 0, shift: first.has(v.group) ? v.shift - first.get(v.group).shift | 0 : 0 });
       if (!id) had++; else { n++; if (v.group && !first.has(v.group)) first.set(v.group, { id, shift: +v.shift || 0 }); }
     } catch (e) { bad.push((s(v?.name) || 'a value') + ': ' + e.message); }
   }
-  let pn = 0;
+  let pn = 0, moved = false;
+  if (n && sn && gv && now.version && gv !== now.version) try { await api('/api/table/anew', { id: 0 }); moved = true; } catch { }
   for (const p of (Array.isArray(f.patches) ? f.patches : []).slice(0, 128)) {
     try { if (+await api('/api/patch/import', { how: s(p.kind), at: s(p.at), was: s(p.was), bytes: s(p.now), name: s(p.name).slice(0, 60) })) pn++; } catch (e) { bad.push((s(p?.name) || 'a change') + ': ' + e.message); }
   }
   await shareList();
-  $('shm').textContent = [(pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. It may lead to wrong places.' : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
+  $('shm').textContent = [(pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. ' + (moved ? 'memps now looks in the code where things are in yours; what it found is said below.' : 'It may lead to wrong places.') : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
 });
 /* ---------- code ---------- */
 let cv = null, cPast = [];
@@ -435,7 +462,7 @@ function pick(i, tr) {
     let bytes = ''; if (how === 'bytes') { bytes = prompt('Bytes in hex, in place of ' + i.b.replace(/../g, '$& ') + '\nIf they end within an instruction, the rest of it becomes nop.', i.b.replace(/../g, '$& ').trim()); if (bytes === null) return; }
     await api('/api/patch/code', { a: i.a, how, bytes, name: name.value.trim() || i.t.slice(0, 60) }); await showCode('a=' + cv.rows[0].a, true, i.a);
   }) }, t);
-  tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', '')))));
+  tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', ''), el('button', { className: 's', title: 'Find the jumps, calls and pointers to this instruction', onclick: act(() => usedBy(i.s || i.a)) }, 'Who comes here'), ...(i.to ? [el('button', { className: 's', title: 'Find all instructions that use ' + (i.ts || i.to), onclick: act(() => usedBy(i.ts || i.to)) }, i.d === 'code' ? 'Who else goes there' : 'Who else uses it')] : [])))));
   name.focus();
 }
 let plKey = '';
@@ -486,19 +513,24 @@ async function around(a) {
 }
 let fFrom = 0, fTimer;
 const HEX = v => { const n = parseInt(v || '0', 16); return isNaN(n) ? 0 : n; };
-$('fk').onchange = () => { const b = $('fk').value === 'bytes'; $('fb1').hidden = !b; for (const i of ['fo1', 'fs1', 'fw1', 'fd1', 'fr1']) $(i).hidden = b; };
+$('fk').onchange = () => { const k = $('fk').value; $('fb1').hidden = k !== 'bytes'; $('fa1').hidden = k !== 'refs'; for (const i of ['fo1', 'fs1', 'fw1', 'fd1', 'fr1']) $(i).hidden = k === 'bytes' || k === 'refs'; };
+/* All instructions that use one address: for “Used in code” and “Who comes here”. */
+async function usedBy(a) {
+  $('code').hidden = false; $('fk').value = 'refs'; $('fk').onchange(); $('fa').value = a; $('ff').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  fFrom = 0; await api('/api/code/find', { kind: 'refs', v: a }); await foundList();
+}
 async function foundList() {
   clearTimeout(fTimer);
   const r = await api('/api/code/found?from=' + fFrom + '&n=50');
   $('fx').hidden = $('fp').hidden = !r.busy; $('fg').disabled = r.busy; $('fp').firstChild.style.width = (r.total ? Math.min(100, 100 * r.done / r.total) : 0) + '%';
-  $('fm').textContent = r.busy ? 'Reading the code…' : r.said ? 'Nothing: ' + r.said : r.what ? N.format(r.count) + ' found: ' + r.what + (r.capped ? '. There were too many to look at all of them; add a second offset or a size.' : r.count > 20000 ? '. The first 20,000 are shown.' : '') : '';
+  $('fm').textContent = r.busy ? 'Reading the code…' : r.said ? 'Nothing: ' + r.said : r.what ? N.format(r.count) + ' found: ' + r.what + (!r.count && r.what.startsWith('uses of') ? '. The code may name the beginning of a larger structure instead, or go there over a table of functions.' : r.capped ? '. There were too many to look at all of them; add a second offset or a size.' : r.count > 20000 ? '. The first 20,000 are shown.' : '') : '';
   $('fl').tBodies[0].replaceChildren(...(r.busy ? [] : r.rows).map(i => el('tr', { className: i.k }, el('td', {}, el('a', { className: i.s ? 'g' : '', tabIndex: 0, title: i.a, onclick: act(() => around(i.a)), onkeydown: e => e.key === 'Enter' && e.target.click() }, i.s || i.a)), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, i.t))));
   const last = Math.min(r.count, 20000); $('fn').hidden = r.busy || last <= 50; $('fnb').disabled = !fFrom; $('fnm').disabled = fFrom + 50 >= last;
   if (r.busy) fTimer = setTimeout(act(foundList), 500);
 }
 $('ff').onsubmit = act(async () => {
   const k = $('fk').value; fFrom = 0;
-  await api('/api/code/find', k === 'bytes' ? { kind: k, v: $('fb').value } : { kind: 'field', access: k, v: $('fo').value.trim(), size: $('fs').value, with: $('fw').value.trim(), within: HEX($('fd').value), same: +$('fr').checked });
+  await api('/api/code/find', k === 'bytes' ? { kind: k, v: $('fb').value } : k === 'refs' ? { kind: k, v: $('fa').value.trim() } : { kind: 'field', access: k, v: $('fo').value.trim(), size: $('fs').value, with: $('fw').value.trim(), within: HEX($('fd').value), same: +$('fr').checked });
   await foundList();
 });
 $('fx').onclick = act(() => api('/api/code/stop', {})); $('fnb').onclick = act(() => { fFrom = Math.max(0, fFrom - 50); return foundList(); }); $('fnm').onclick = act(() => { fFrom += 50; return foundList(); });

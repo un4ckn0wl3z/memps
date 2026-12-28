@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -108,7 +109,7 @@ char  *scan_results(uint64_t from, int n, size_t *len); /* JSON; free it */
 /* ---- mod.c ---- */
 #define PATH_MAX_STEPS 7
 #define PATHS          256 /* that vote; the others wait in a file */
-typedef struct { char mod[40]; uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; } path_t; /* a place in a module; then n times: follow, and add */
+typedef struct { char mod[40]; uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; int seen; } path_t; /* seen: 0 unknown, else 1 + how many of its n + 1 links the game's code has, see refs.c */ /* a place in a module; then n times: follow, and add */
 mod_t *mod_list(int pid, int *n);                    /* sorted by address; free it */
 const mod_t *mod_in(const mod_t *m, int n, uint64_t addr);
 uint64_t mod_base(int pid, const char *name);        /* 0: not loaded */
@@ -122,6 +123,7 @@ char  *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const c
 /* ---- find.c: searching the code ---- */
 int    find_bytes(int pid, const char *pattern, const char **err);   /* 0, or -1 */
 int    find_field(int pid, const char *off, int access, int size, const char *with, int within, int same, const char **err); /* access: 0 any, 1 writes, 2 reads, 3 reads and then writes */
+int    find_refs(int pid, uint64_t a, int span, const char **err);    /* what uses this address */
 char  *find_json(int from, int n, size_t *len);
 void   find_cancel(void);
 void   find_stop(void);                              /* waits for it, and forgets what was found */
@@ -149,7 +151,11 @@ uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 *
 /* Looks for ways to addr, or, with a file `in` of an earlier search, keeps those of it that lead
  * there now (and looks anew when none does). All of them go to the file `out` if there are more than
  * PATHS; p has the best n of `all`. `before` is how many `in` had, 0 for a new search. */
-typedef struct { const char *err; const path_t *p; int n, all, before; } ptr_done_t;
+typedef struct { const char *err; const path_t *p; int n, all, before, full; } ptr_done_t; /* full: of the n, all links are in the code; -1: not looked */
+/* Only looks which of these ways the code uses. */
+int    ptr_check(int pid, uint64_t addr, const path_t *p, int n, int id, void (*then)(int id, const ptr_done_t *r));
+/* Something else for the same thread, with the same progress; one at a time. It frees arg. */
+int    ptr_run(void (*fn)(void *arg, atomic_int *stop, atomic_ullong *done, atomic_ullong *total), void *arg);
 int    ptr_start(int pid, uint64_t addr, int pause, const char *in, const char *out, int id, void (*then)(int id, const ptr_done_t *r));
 void   ptr_cancel(void);
 void   ptr_stop(void);                               /* and waits for it */
@@ -157,6 +163,7 @@ size_t ptr_state(char *out, size_t cap);
 
 /* ---- table.c: the addresses kept, held at a value, and saved for next time ---- */
 void   table_run(void);
+const char *table_version(void);                     /* of the game that is open */
 void   table_open(int pid, const char *title_id, const char *name, const char *version); /* with what was saved for it */
 int    table_add_path(int pid, const path_t *p, int type, int len, const char *label); /* saved at once */
 /* For others who play the same game: the saved rows with their ways, as JSON; free it. */
@@ -169,6 +176,10 @@ int    table_where(int id, uint64_t *addr, path_t *way, int *saved);       /* 0,
 int    table_save(int id, int pause, char *err, size_t cap);
 int    table_same(int id, int now, int pause, char *err, size_t cap);
 int    table_trim(int id, int pause, char *err, size_t cap);              /* it is right now: drops the ways that lead elsewhere */
+int    table_check(int id, char *err, size_t cap);     /* which of its ways does the code use? */
+int    table_seen(int id, char *err, size_t cap);      /* keeps only those that it uses from end to end */
+int    table_anew(int id, char *err, size_t cap);      /* finds the static places by signatures; 0: of all rows from another version */
+char  *table_ways(int id, size_t *len);
 int    table_hold_saved(void);
 int    table_add(int pid, uint64_t addr, int type, int len, const char *label);  /* its id, or -1 */
 int    table_set(int id, const char *v, char *err, size_t cap);

@@ -217,3 +217,59 @@ uint64_t code_first(int pid, const uint8_t *want, int len) {
     free(ok);
     return at;
 }
+
+/* ---------- all of it ---------- */
+
+#define SWIN   (1u << 20)
+#define MARGIN 256 /* decoded before a part begins, to fall into step */
+typedef struct { int pid, steps; sweep_fn fn; void *me; const map_t *m; int maps; uint64_t from, to; atomic_int *stop; atomic_ullong *done; } sweep_t; /* from, to: counted over all areas */
+
+static void *sweep_part(void *arg) {
+    const sweep_t *p = arg;
+    uint8_t *b = calloc(1, SWIN + 80), *ok = malloc(SWIN / 4096 + 4);
+    uint64_t before = 0;
+    for (int i = 0; b && ok && i < p->maps; before += p->m[i].end - p->m[i].start, i++) {
+        uint64_t size = p->m[i].end - p->m[i].start;
+        if (p->to <= before || p->from >= before + size) continue;
+        uint64_t a = p->m[i].start + (p->from > before ? p->from - before : 0), z = p->to < before + size ? p->m[i].start + (p->to - before) : p->m[i].end, first = a;
+        size_t carry = 0;
+        if (p->steps && a - p->m[i].start >= MARGIN) a -= MARGIN;
+        for (; a < z; a += SWIN) {
+            if (atomic_load(p->stop)) goto out;
+            size_t own = z - a < SWIN ? (size_t)(z - a) : SWIN, n = p->m[i].end - a < own + 64 ? (size_t)(p->m[i].end - a) : own + 64;
+            if (!mem_read(p->pid, a, b, n, ok) && !sys_alive(p->pid)) goto out;
+            p->fn(p->me, a, b, n, own, &carry, first);
+            atomic_fetch_add(p->done, own);
+        }
+    }
+out:
+    free(b);
+    free(ok);
+    return NULL;
+}
+
+const char *code_sweep(int pid, int steps, sweep_fn fn, void *me[SWEEPERS], atomic_int *stop, atomic_ullong *done, atomic_ullong *total) {
+    int maps = 0, on[SWEEPERS];
+    map_t *m = code_areas(pid, &maps);
+    sweep_t p[SWEEPERS];
+    pthread_t t[SWEEPERS];
+    uint64_t sum = 0;
+    code_ready();
+    for (int i = 0; i < maps; i++) sum += m[i].end - m[i].start;
+    atomic_store(done, 0);
+    atomic_store(total, sum);
+    if (!sum) { free(m); return "the game's code wasn't found"; }
+    for (int i = 0; i < SWEEPERS; i++) {
+        p[i] = (sweep_t){ pid, steps, fn, me[i], m, maps, sum / SWEEPERS * (uint64_t)i, i == SWEEPERS - 1 ? sum : sum / SWEEPERS * (uint64_t)(i + 1), stop, done };
+        if (!(on[i] = pthread_create(&t[i], NULL, sweep_part, &p[i]) == 0)) sweep_part(&p[i]);
+    }
+    for (int i = 0; i < SWEEPERS; i++) if (on[i]) pthread_join(t[i], NULL);
+    free(m);
+    return atomic_load(stop) ? "stopped" : !sys_alive(pid) ? "the game is gone" : NULL;
+}
+
+int code_readable(int pid) {
+    map_t m;
+    uint8_t b;
+    return area_of(pid, 0, &m) && sys_read(pid, m.start, &b, 1) == 1;
+}

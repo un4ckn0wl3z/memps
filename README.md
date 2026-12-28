@@ -98,6 +98,8 @@ Name it, pause the game, press **Save**. memps now works backwards from the valu
 3. That goes on for up to 5 pointers. For the last one only the modules are read.
 4. If nothing at all was found, it tries once more with `4000` bytes.
 
+5. If the game's code can be read (**code: readable**, a beta feature), it is read once from end to end, and the ways that the code itself takes come first. Below, under *Code*.
+
 Step by step the progress is shown, and the **Log** has the numbers. Up to 400,000 ways are kept, the closest distances first if there are more.
 
 ### 3. Close the game, open it, throw out the wrong ones
@@ -138,7 +140,7 @@ The ways that were left all ended in `+328]+C`. When many end alike, that part i
 - **No way found, or none is left each time:** in **Settings**, take 7 pointers, or a distance of `1000`. It takes longer and finds more by chance, so narrow it down once more.
 - **It is right on some days only:** the value may be in a list whose order changes, such as inventory slots. Save it while the item is in its usual place.
 - **It follows the weapon you hold, or it doesn't:** both happen. Take the same weapon in your hands each time while you narrow it down. Stop holding the value before you change weapons.
-- **After an update of the game** the static part moves nearly always. Save it anew.
+- **After an update of the game** the static part moves nearly always. If the game's code can be read, memps finds it anew by itself, see *Code*. If not, save it anew.
 - Some games scramble their pointers or keep numbers in their place. No pointer scan finds those.
 
 ## Share with others
@@ -164,11 +166,15 @@ It is plain JSON, so you can read it, change it, and keep it on GitHub:
       "ways": ["[[[eboot.bin+D6BAAA8]+620]+328]+C"] },
     { "name": "SMG reserve", "type": "i32", "value": "174", "group": 1, "shift": 4,
       "ways": ["[[[eboot.bin+D6BAAA8]+620]+328]+10"] }
+  ],
+  "signatures": [
+    { "at": "eboot.bin+D6BAAA8", "add": 0, "disp": 3, "end": 7,
+      "bytes": "488b05????????488b8820060000488b9128030000" }
   ]
 }
 ```
 
-`type` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `text` or `bytes` (these two need `len`). `value` is what **Hold all saved** sets, and may be `null`. Up to 256 `ways` per value. `group` and `shift` tell which values lie beside each other and how many bytes apart; they can be left out.
+`type` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `text` or `bytes` (these two need `len`). `value` is what **Hold all saved** sets, and may be `null`. Up to 256 `ways` per value. `group` and `shift` tell which values lie beside each other and how many bytes apart; they can be left out. So can `signatures` (beta): the code around each use of a static place, by which someone with another version of the game finds it there.
 
 ## Nearby: find the rest without searching
 
@@ -209,11 +215,20 @@ Next to the game's name stands **code: readable** or **code: locked**. The kerne
 | | readable | locked |
 |---|---|---|
 | **Who writes** finds the instructions that write to a value | yes | their addresses |
-| **Code** shows instructions, and searches for bytes or for uses of an offset | yes | no |
+| **Code** shows instructions, and searches for bytes, or for uses of an offset or of an address | yes | no |
+| **Ways**: which pointer ways the code uses, and finding them again after an update | yes | no |
 | Changing instructions | yes | no |
 | Leading a function of an object elsewhere | yes | to another function of the game |
 
 **Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first.
+
+**Who uses an address.** In **Code**, search for *instructions that use an address*, or press **Used in code** in the memory view, or click an instruction and choose **Who comes here** or **Who else uses it**. You get every instruction that names a static address, and every jump and call to a place in the code. Calls over a table of functions don't show.
+
+**Ways.** Next to a saved value. A pointer way is a chain of steps, such as "use `eboot.bin+D6BAAA8`, then `+620`, then `+328`, then `+C`", and if the game goes that way itself, its code has the same steps. memps reads all code once and counts them: `4 of 4` is most likely a real one, while a way that fits by chance rarely has them all. Small offsets such as `8` or `10` say less, since all code is full of them, and fewer steps prove nothing, as compilers hide some. **Save** sorts by this already. **Keep only those the code uses** drops the rest; press it while the number is right. For values saved with an older memps, press **Check with the code** once.
+
+**After an update of the game.** With each static place memps keeps the code around up to three uses of it, with `??` for what moves: a signature. When the game's version is another one, memps looks for them on opening the game and puts the new places in. It says so above the list. Look whether the numbers are right before you hold them. If too much of the code has changed, nothing is replaced. **Share** takes the signatures along, so a file for one version can work in another.
+
+These three only read.
 
 **Changing code.** Click an instruction in **Code**: let it do nothing, let a jump be taken always or never, return at once, or give other bytes. With **Who writes** the first one is a button: the instruction that takes the ammo away does nothing, and shots are free.
 

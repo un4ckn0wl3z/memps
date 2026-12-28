@@ -12,6 +12,8 @@
  * need not be among the shortest. So they are all kept in a file, and each later start of the game
  * throws out those that lead elsewhere: Cheat Engine's "rescan". */
 #include "app.h"
+#include "refs.h"
+#include "sig.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -32,13 +34,13 @@ typedef struct { uint64_t at; uint32_t parent; int32_t off; } node_t; /* the poi
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t   worker;
 static int         started;
-static atomic_int  busy, stop, step;
+static atomic_int  busy, stop, step, in_code;
 static atomic_ullong done, total;
 
-typedef struct { int pid, pause; uint64_t addr; char in[256], out[256]; void (*then)(int id, const ptr_done_t *r); int id; } job_t;
+typedef struct { int pid, pause; uint64_t addr; char in[256], out[256]; void (*then)(int id, const ptr_done_t *r); int id; path_t *given; int ngiven; } job_t;
 
 /* A path_t in less space, for large numbers of them. */
-typedef struct { uint8_t mod, n; uint16_t zero; uint32_t base; int32_t off[PATH_MAX_STEPS]; } way_c;
+typedef struct { uint8_t mod, n; uint16_t seen; uint32_t base; int32_t off[PATH_MAX_STEPS]; } way_c;
 typedef struct { char mod[256][40]; int mods, n; way_c *w; } pool_t;
 
 static int by_at(const void *a, const void *b) { uint64_t x = ((const node_t *)a)->at, y = ((const node_t *)b)->at; return (x > y) - (x < y); }
@@ -46,6 +48,8 @@ static int by_off(const void *a, const void *b) { int32_t x = ((const node_t *)a
 static int64_t far(const way_c *p) { int64_t s = 0; for (int i = 0; i < p->n; i++) s += p->off[i]; return s; }
 static int by_worth(const void *a, const void *b) { /* short ones over short distances first; eboot.bin is mod 0 */
     const way_c *x = a, *y = b;
+    int u = x->seen ? x->n + 2 - x->seen : 0, v = y->seen ? y->n + 2 - y->seen : 0; /* what the code lacks */
+    if (u != v) return u - v;
     if (x->n != y->n) return x->n - y->n;
     int64_t p = far(x), q = far(y);
     if (p != q) return (p > q) - (p < q);
@@ -57,6 +61,7 @@ static void unpack(const pool_t *p, const way_c *w, path_t *out) {
     memcpy(out->mod, p->mod[w->mod], sizeof out->mod);
     out->base = w->base;
     out->n = w->n;
+    out->seen = w->seen;
     memcpy(out->off, w->off, sizeof out->off);
 }
 
@@ -133,6 +138,24 @@ static const char *pool_check(const job_t *j, pool_t *p, uint64_t addr) {
     free(data);
     if (!bad) p->n = k;
     return bad;
+}
+
+/* Which of the ways does the game's code take? Where the code can't be read, this stays unknown. */
+static refs_t *score(const job_t *j, pool_t *p, uint64_t *base) {
+    if (!p->n || !code_readable(j->pid)) return NULL;
+    refs_t *r = refs_new(p->n);
+    refs_way w;
+    atomic_store(&in_code, 1);
+    for (int i = 0; i < p->mods; i++) base[i] = mod_base(j->pid, p->mod[i]);
+#define WAY(i) (w.start = base[p->w[i].mod] ? base[p->w[i].mod] + p->w[i].base : 0, w.n = p->w[i].n, memcpy(w.off, p->w[i].off, sizeof w.off), &w)
+    for (int i = 0; r && i < p->n; i++) refs_want(r, WAY(i));
+    const char *bad = r ? refs_look(r, j->pid, &stop, &done, &total) : "out of memory";
+    if (bad) { app_log("pointers: the code wasn't looked at (%s)", bad); refs_free(r); r = NULL; }
+    int full = 0;
+    for (int i = 0; r && i < p->n; i++) { p->w[i].seen = (uint16_t)(1 + refs_seen(r, WAY(i))); full += p->w[i].seen == p->w[i].n + 2; }
+#undef WAY
+    if (r) app_log("pointers: %d of %d ways are in the code from end to end", full, p->n);
+    return r;
 }
 
 /* ---------- searching ---------- */
@@ -261,13 +284,25 @@ static void *work(void *arg) {
     ptr_done_t r = { 0 };
     if (p) p->w = malloc(WAYS * sizeof *p->w);
     if (!p || !p->w || !best) r.err = "out of memory";
+    r.full = -1;
+    for (int i = 0; !r.err && i < j->ngiven; i++) {
+        const path_t *g = &j->given[i];
+        int m = 0;
+        if (!p->mods) { strcpy(p->mod[0], "eboot.bin"); p->mods = 1; }
+        while (m < p->mods && strcmp(p->mod[m], g->mod)) m++;
+        if (m == 256 || g->base > UINT32_MAX) continue;
+        if (m == p->mods) memcpy(p->mod[p->mods++], g->mod, 40);
+        way_c *w = &p->w[p->n++];
+        *w = (way_c){ .mod = (uint8_t)m, .n = (uint8_t)g->n, .base = (uint32_t)g->base };
+        memcpy(w->off, g->off, sizeof w->off);
+    }
     int paused = j->pause && sys_pause(j->pid, 1) == 0;
     if (!r.err && *j->in) {
         if (pool_read(p, j->in) == 0) { r.before = p->n; r.err = pool_check(j, p, j->addr); }
         else { p->n = 0; app_log("pointers: %s can't be read", j->in); }
         if (r.before && !r.err) app_log("pointers: %d of %d ways are left", p->n, r.before);
     }
-    if (!r.err && !p->n) {
+    if (!r.err && !p->n && !j->ngiven) {
         int depth = settings_depth(), reach = settings_reach();
         r.before = 0;
         r.err = search(j, depth, reach, p);
@@ -276,6 +311,9 @@ static void *work(void *arg) {
         app_log("pointers: %s, %d ways", r.err ? r.err : "done", p->n);
     }
     if (paused) sys_pause(j->pid, 0);
+    uint64_t base[256];
+    refs_t *refs = r.err ? NULL : score(j, p, base);
+    if (atomic_load(&stop) && !r.err) r.err = "stopped";
     if (!r.err) {
         qsort(p->w, (size_t)p->n, sizeof *p->w, by_worth);
         if (p->n > PATHS && pool_write(p, j->out) != 0) { app_log("pointers: %s can't be written, only the best are kept", j->out); p->n = PATHS; }
@@ -283,35 +321,89 @@ static void *work(void *arg) {
         r.all = p->n;
         r.n = p->n > PATHS ? PATHS : p->n;
         for (int i = 0; i < r.n; i++) unpack(p, &p->w[i], &best[i]);
+        if (refs) {
+            uint64_t place[PATHS];
+            int k = 0;
+            r.full = 0;
+            for (int i = 0; i < r.n; i++) {
+                r.full += best[i].seen == best[i].n + 2;
+                uint64_t a = base[p->w[i].mod] + p->w[i].base;
+                int q = 0;
+                while (q < k && place[q] != a) q++;
+                if (q == k) place[k++] = a;
+            }
+            sig_make(j->pid, table_version(), place, k, refs, &stop, &done, &total);
+        }
     }
+    refs_free(refs);
+    atomic_store(&in_code, 0);
     j->then(j->id, &r);
     if (p) free(p->w);
     free(p);
     free(best);
+    free(j->given);
     free(j);
     atomic_store(&busy, 0);
     return NULL;
 }
 
-int ptr_start(int pid, uint64_t addr, int pause, const char *in, const char *out, int id, void (*then)(int, const ptr_done_t *)) {
+static int launch(void *(*fn)(void *), void *arg) {
     pthread_mutex_lock(&lock);
-    job_t *j = atomic_load(&busy) ? NULL : calloc(1, sizeof *j);
     int rc = -1;
-    if (j) {
+    if (!atomic_exchange(&busy, 1)) {
         if (started) { pthread_join(worker, NULL); started = 0; }
-        *j = (job_t){ .pid = pid, .pause = pause, .addr = addr, .then = then, .id = id };
-        snprintf(j->in, sizeof j->in, "%s", in ? in : "");
-        snprintf(j->out, sizeof j->out, "%s", out);
         atomic_store(&stop, 0);
         atomic_store(&step, 0);
+        atomic_store(&in_code, 0);
         atomic_store(&done, 0);
         atomic_store(&total, 0);
-        atomic_store(&busy, 1);
-        if (pthread_create(&worker, NULL, work, j) == 0) { started = 1; rc = 0; }
-        else { atomic_store(&busy, 0); free(j); }
+        if (pthread_create(&worker, NULL, fn, arg) == 0) { started = 1; rc = 0; } else atomic_store(&busy, 0);
     }
     pthread_mutex_unlock(&lock);
     return rc;
+}
+
+int ptr_start(int pid, uint64_t addr, int pause, const char *in, const char *out, int id, void (*then)(int, const ptr_done_t *)) {
+    job_t *j = calloc(1, sizeof *j);
+    if (!j) return -1;
+    *j = (job_t){ .pid = pid, .pause = pause, .addr = addr, .then = then, .id = id };
+    snprintf(j->in, sizeof j->in, "%s", in ? in : "");
+    snprintf(j->out, sizeof j->out, "%s", out);
+    if (launch(work, j) == 0) return 0;
+    free(j);
+    return -1;
+}
+
+int ptr_check(int pid, uint64_t addr, const path_t *p, int n, int id, void (*then)(int, const ptr_done_t *)) {
+    job_t *j = calloc(1, sizeof *j);
+    path_t *g = malloc((size_t)n * sizeof *g + 1);
+    if (j && g) {
+        memcpy(g, p, (size_t)n * sizeof *g);
+        *j = (job_t){ .pid = pid, .addr = addr, .then = then, .id = id, .given = g, .ngiven = n };
+        if (n > 0 && launch(work, j) == 0) return 0;
+    }
+    free(g);
+    free(j);
+    return -1;
+}
+
+typedef struct { void (*fn)(void *, atomic_int *, atomic_ullong *, atomic_ullong *); void *arg; } run_t;
+static void *run(void *arg) {
+    run_t r = *(run_t *)arg;
+    free(arg);
+    atomic_store(&in_code, 1);
+    r.fn(r.arg, &stop, &done, &total);
+    atomic_store(&in_code, 0);
+    atomic_store(&busy, 0);
+    return NULL;
+}
+int ptr_run(void (*fn)(void *, atomic_int *, atomic_ullong *, atomic_ullong *), void *arg) {
+    run_t *r = malloc(sizeof *r);
+    if (!r) return -1;
+    *r = (run_t){ fn, arg };
+    if (launch(run, r) == 0) return 0;
+    free(r);
+    return -1;
 }
 
 void ptr_stop(void) {
@@ -324,5 +416,5 @@ void ptr_stop(void) {
 void ptr_cancel(void) { atomic_store(&stop, 1); }
 
 size_t ptr_state(char *out, size_t cap) {
-    return (size_t)snprintf(out, cap, "{\"busy\":%s,\"step\":%d,\"steps\":%d,\"done\":%llu,\"total\":%llu}", atomic_load(&busy) ? "true" : "false", atomic_load(&step), settings_depth(), atomic_load(&done), atomic_load(&total));
+    return (size_t)snprintf(out, cap, "{\"busy\":%s,\"code\":%s,\"step\":%d,\"steps\":%d,\"done\":%llu,\"total\":%llu}", atomic_load(&busy) ? "true" : "false", atomic_load(&in_code) ? "true" : "false", atomic_load(&step), settings_depth(), atomic_load(&done), atomic_load(&total));
 }

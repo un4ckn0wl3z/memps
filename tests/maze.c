@@ -10,6 +10,8 @@
 #include <time.h>
 typedef struct node { char a[72]; struct node *next; int value; char b[900]; } node_t;
 static struct { long x[7]; node_t *first; uintptr_t scrambled; int *decoy[40]; int fixed; int *crowd[3000]; } game = { .fixed = 424242 };
+/* The code goes the way with 3 pointers, and never one from the crowd. */
+__attribute__((noinline, optimize("O1"))) int follow(void) { return game.first->next->next->value; }
 /* Each in the middle of a block, so that no pointer leads there by chance. */
 static void *some(size_t n) { for (int i = rand() % 9; i >= 0; i--) if (!malloc((size_t)rand() % 3000 + 16)) exit(1); return (char *)calloc(1, n + (1 << 16)) + (1 << 15); }
 int *lib_fixed(void);
@@ -31,6 +33,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < 8; i++) n[i] = 0;  /* the test's own array must not be a way */
     n[0] = 0;
     printf("%lx %lx %lx\n", (unsigned long)&last->value, (unsigned long)&game.fixed, (unsigned long)lib_fixed()); fflush(stdout);
+    if (argc > 9) return follow();
     for (int c; (c = getchar()) != EOF;) { if (c == 'm') { /* a new level: everything moves */
         node_t *f = some(sizeof *f); *f = *game.first; memset(game.first, 0, sizeof *f); game.first = f; node_t *e = f; while (e->next) e = e->next; printf("%lx\n", (unsigned long)&e->value); fflush(stdout); } }
 }

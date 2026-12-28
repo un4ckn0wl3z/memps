@@ -110,7 +110,11 @@ mod_t *sys_mods(int pid, int *count) {
     *count = n;
     return out;
 }
-void sys_version(const char *title_id, char out[17]) { snprintf(out, 17, "%s", *title_id ? "01.00" : ""); }
+void sys_version(const char *title_id, char out[17]) { /* 01.00, unless a test says otherwise */
+    snprintf(out, 17, "%s", *title_id ? "01.00" : "");
+    FILE *f = fopen("/tmp/memps-host/version", "r");
+    if (f) { if (fscanf(f, "%16s", out) != 1) *out = 0; fclose(f); }
+}
 
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
     size_t done = 0;
