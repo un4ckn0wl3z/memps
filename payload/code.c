@@ -2,6 +2,7 @@
  * hypervisor guards the code, that answers with an error and nothing else happens. The decoding is
  * done by Zydis. */
 #include "app.h"
+#include "code.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -9,9 +10,8 @@
 #include <string.h>
 #include <time.h>
 
-#include <Zydis/Zydis.h>
-
 #define ROWS_MAX 200
+#define ROW_LEN  420
 
 /* The parts of the game's own modules that can run, sorted by address. */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -42,6 +42,16 @@ static void look(int pid) {
     free(mods);
 }
 
+map_t *code_areas(int pid, int *n) {
+    pthread_mutex_lock(&lock);
+    look(pid);
+    map_t *out = malloc(((size_t)count + 1) * sizeof *out);
+    if (out && count) memcpy(out, areas, (size_t)count * sizeof *out);
+    *n = out ? count : 0;
+    pthread_mutex_unlock(&lock);
+    return out;
+}
+
 /* The area a is in; a == 0: the first one of eboot.bin. */
 static int area_of(int pid, uint64_t a, map_t *out) {
     uint64_t base = a ? 0 : mod_base(pid, "eboot.bin");
@@ -53,7 +63,7 @@ static int area_of(int pid, uint64_t a, map_t *out) {
     return found;
 }
 
-static ZydisDecoder   decoder;
+ZydisDecoder          decoder;
 static ZydisFormatter formatter;
 static void once(void) {
     ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
@@ -62,7 +72,9 @@ static void once(void) {
     ZydisFormatterSetProperty(&formatter, ZYDIS_FORMATTER_PROP_ADDR_PADDING_ABSOLUTE, ZYDIS_PADDING_DISABLED);
     ZydisFormatterSetProperty(&formatter, ZYDIS_FORMATTER_PROP_DISP_PADDING, ZYDIS_PADDING_DISABLED);
     ZydisFormatterSetProperty(&formatter, ZYDIS_FORMATTER_PROP_IMM_PADDING, ZYDIS_PADDING_DISABLED);
+    ZydisFormatterSetProperty(&formatter, ZYDIS_FORMATTER_PROP_IMM_SIGNEDNESS, ZYDIS_SIGNEDNESS_SIGNED); /* -8, not FFFFFFFFFFFFFFF8 */
 }
+void code_ready(void) { static pthread_once_t ready = PTHREAD_ONCE_INIT; pthread_once(&ready, once); }
 
 static int length_at(const uint8_t *b, size_t n) {
     ZydisDecodedInstruction in;
@@ -81,10 +93,61 @@ static size_t step_back(const uint8_t *b, size_t end, int rows) {
     return end > (size_t)rows ? end - (size_t)rows : 0;
 }
 
+/* One instruction as a JSON object, at most ROW_LEN long. *n: its bytes. 0 when b ends in the middle of it. */
+static int row_json(int pid, uint64_t here, const uint8_t *b, size_t have, int cut, char *out, int *n) {
+    ZydisDecodedInstruction ins;
+    ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
+    uint64_t target = 0;
+    char text[160], hex[32], s[72], to[72] = "";
+    const char *kind = "";
+    int data = 0;
+    *n = 1;
+    if (ZYAN_SUCCESS(ZydisDecoderDecodeFull(&decoder, b, have, &ins, op)) && ZYAN_SUCCESS(ZydisFormatterFormatInstruction(&formatter, &ins, op, ins.operand_count_visible, text, sizeof text, here, NULL))) {
+        *n = ins.length;
+        kind = ins.meta.category == ZYDIS_CATEGORY_CALL ? "call" : ins.meta.category == ZYDIS_CATEGORY_UNCOND_BR ? "jmp" : ins.meta.category == ZYDIS_CATEGORY_COND_BR ? "jcc" : ins.meta.category == ZYDIS_CATEGORY_RET ? "ret" : "";
+        for (int k = 0; k < ins.operand_count_visible && !target; k++) {
+            ZyanU64 t;
+            int rel = op[k].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && op[k].imm.is_relative, rip = op[k].type == ZYDIS_OPERAND_TYPE_MEMORY && op[k].mem.base == ZYDIS_REGISTER_RIP;
+            if ((rel || rip) && ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&ins, &op[k], here, &t))) { target = t; data = rip; }
+        }
+    } else {
+        if (cut && have < 15) return 0;
+        snprintf(text, sizeof text, "db %02X", b[0]);
+        kind = "bad";
+    }
+    for (int k = 0; k < *n; k++) sprintf(hex + k * 2, "%02x", b[k]);
+    mod_text(pid, here, s, sizeof s);
+    if (target) mod_text(pid, target, to, sizeof to);
+    int at = sprintf(out, "{\"a\":\"%llx\",\"s\":\"%s\",\"b\":\"%s\",\"t\":\"%s\",\"k\":\"%s\"", (unsigned long long)here, s, hex, text, kind);
+    if (target) at += sprintf(out + at, ",\"to\":\"%llx\",\"ts\":\"%s\",\"d\":%s", (unsigned long long)target, to, !data ? "\"code\"" : mem_ok(pid, target, 8, 0) ? "\"data\"" : "\"\"");
+    out[at++] = '}';
+    out[at] = 0;
+    return at;
+}
+
+/* Instructions at places from all over, as after a search. */
+char *code_rows(int pid, const uint64_t *a, int n, size_t *len) {
+    char *out = malloc((size_t)n * (ROW_LEN + 2) + 8);
+    size_t at = 0;
+    code_ready();
+    if (!out) return NULL;
+    out[at++] = '[';
+    for (int i = 0; i < n; i++) {
+        uint8_t b[16] = { 0 };
+        int l;
+        size_t got = sys_read(pid, a[i], b, 15);
+        if (i) out[at++] = ',';
+        at += (size_t)row_json(pid, a[i], b, got ? got : 1, 0, out + at, &l);
+    }
+    out[at++] = ']';
+    out[at] = 0;
+    *len = at;
+    return out;
+}
+
 /* `rows` instructions from a on, or those before it. a == 0: where the code of eboot.bin begins. */
 char *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const char **err) {
-    static pthread_once_t ready = PTHREAD_ONCE_INIT;
-    pthread_once(&ready, once);
+    code_ready();
     map_t in;
     if (rows < 1 || rows > ROWS_MAX) rows = 40;
     if (!area_of(pid, a, &in)) { *err = a ? "there is no code of the game at this address" : "the game's code wasn't found yet"; return NULL; }
@@ -94,40 +157,16 @@ char *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const ch
     size_t want = back + (before ? 16 : (size_t)rows * 15);
     if (in.end - (a - back) < want) want = in.end - (a - back);
     uint8_t *b = calloc(1, want + 32);
-    char *out = malloc((size_t)rows * 420 + 300);
+    char *out = malloc((size_t)rows * (ROW_LEN + 2) + 300);
     size_t got = b ? sys_read(pid, a - back, b, want) : 0, at = 0;
     if (!out || got <= back) { free(b); free(out); *err = got || !b || !out ? "this can't be read just now" : "the code can't be read: the console guards it"; return NULL; }
     size_t p = back ? step_back(b, back, rows) : 0, end = before ? back : got;
-    char s[72], to[72];
-    mod_text(pid, a, s, sizeof s);
     at += (size_t)sprintf(out, "{\"start\":\"%llx\",\"end\":\"%llx\",\"rows\":[", (unsigned long long)in.start, (unsigned long long)in.end);
     for (int i = 0; i < rows && p < end; i++) {
-        ZydisDecodedInstruction ins;
-        ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
-        uint64_t here = a - back + p, target = 0;
-        char text[160], hex[32];
-        const char *kind = "";
-        int n = 1, data = 0;
-        if (ZYAN_SUCCESS(ZydisDecoderDecodeFull(&decoder, b + p, got - p, &ins, op)) && ZYAN_SUCCESS(ZydisFormatterFormatInstruction(&formatter, &ins, op, ins.operand_count_visible, text, sizeof text, here, NULL))) {
-            n = ins.length;
-            kind = ins.meta.category == ZYDIS_CATEGORY_CALL ? "call" : ins.meta.category == ZYDIS_CATEGORY_UNCOND_BR ? "jmp" : ins.meta.category == ZYDIS_CATEGORY_COND_BR ? "jcc" : ins.meta.category == ZYDIS_CATEGORY_RET ? "ret" : "";
-            for (int k = 0; k < ins.operand_count_visible && !target; k++) {
-                ZyanU64 t;
-                int rel = op[k].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && op[k].imm.is_relative, rip = op[k].type == ZYDIS_OPERAND_TYPE_MEMORY && op[k].mem.base == ZYDIS_REGISTER_RIP;
-                if ((rel || rip) && ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&ins, &op[k], here, &t))) { target = t; data = rip; }
-            }
-        } else {
-            if (got - p < 15 && got < want) break; /* cut off, not wrong */
-            snprintf(text, sizeof text, "db %02X", b[p]);
-            kind = "bad";
-        }
-        for (int k = 0; k < n; k++) sprintf(hex + k * 2, "%02x", b[p + (size_t)k]);
-        mod_text(pid, here, s, sizeof s);
-        *to = 0;
-        if (target) mod_text(pid, target, to, sizeof to);
-        at += (size_t)sprintf(out + at, "%s{\"a\":\"%llx\",\"s\":\"%s\",\"b\":\"%s\",\"t\":\"%s\",\"k\":\"%s\"", i ? "," : "", (unsigned long long)here, s, hex, text, kind);
-        if (target) at += (size_t)sprintf(out + at, ",\"to\":\"%llx\",\"ts\":\"%s\",\"d\":%s", (unsigned long long)target, to, !data ? "\"code\"" : mem_ok(pid, target, 8, 0) ? "\"data\"" : "\"\"");
-        out[at++] = '}';
+        int n, k;
+        if (i) out[at++] = ',';
+        if (!(k = row_json(pid, a - back + p, b + p, got - p, got < want, out + at, &n))) { if (i) at--; break; }
+        at += (size_t)k;
         p += (size_t)n;
     }
     at += (size_t)sprintf(out + at, "],\"next\":\"%llx\"}", (unsigned long long)(a - back + p));

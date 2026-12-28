@@ -118,6 +118,13 @@ int    addr_parse(const char *text, uint64_t *addr, path_t *p);
 /* ---- code.c: the game's code, only to look at ---- */
 char  *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const char **err); /* free it; NULL: *err says why */
 
+/* ---- find.c: searching the code ---- */
+int    find_bytes(int pid, const char *pattern, const char **err);   /* 0, or -1 */
+int    find_field(int pid, const char *off, int access, int size, const char *with, int within, int same, const char **err); /* access: 0 any, 1 writes, 2 reads, 3 reads and then writes */
+char  *find_json(int from, int n, size_t *len);
+void   find_cancel(void);
+void   find_stop(void);                              /* waits for it, and forgets what was found */
+
 /* ---- ptr.c ---- */
 uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */
 /* Looks for ways to addr, or, with a file `in` of an earlier search, keeps those of it that lead

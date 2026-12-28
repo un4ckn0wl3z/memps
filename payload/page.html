@@ -31,7 +31,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
-#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
+#fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
@@ -98,6 +98,14 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><h2>Code</h2><input id="ca" class="m" style="width:min(320px,100%)" aria-label="Address of code" spellcheck="false" autocapitalize="off"><button class="s" id="cb" disabled>Back</button><button class="s" id="cu">Up</button><button class="s" id="cd">Down</button><span class="grow"></span><button class="s" id="cc">Copy</button><button class="s" id="cx">Close</button></div>
  <p class="d" id="cm">Only to look at: memps doesn't change code.</p>
  <div style="overflow-x:auto"><table id="cl" class="m"><tbody></tbody></table></div>
+ <h3>Search the code</h3>
+ <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="3">instructions that change an offset (count up or down)</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="bytes">bytes</option></select></label>
+  <label id="fo1">Offset <input id="fo" class="m" size="6" placeholder="0C" spellcheck="false" autocomplete="off"></label><label id="fs1">Size <select id="fs"><option value="0">any</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option></select></label>
+  <label id="fw1">and also uses <input id="fw" class="m" size="6" placeholder="10" spellcheck="false" autocomplete="off"></label><label id="fd1">within <input id="fd" class="m" size="5" value="100" spellcheck="false" autocomplete="off"></label><label id="fr1"><input type="checkbox" id="fr" checked> same register</label>
+  <label id="fb1" hidden style="flex:1">Bytes <input id="fb" class="m" placeholder="48 8B 40 ?? 89" spellcheck="false" autocomplete="off" autocapitalize="off"></label></div>
+  <div class="row" style="margin-top:8px"><button class="p" id="fg">Search</button><button type="button" id="fx" hidden>Stop</button><span id="fm" class="d grow"></span></div></form>
+ <div class="bar" id="fp" hidden style="margin-top:6px"><i></i></div>
+ <div style="overflow-x:auto"><table id="fl" class="m"><tbody></tbody></table></div><div class="row" id="fn" hidden><button class="s" id="fnb">Earlier</button><button class="s" id="fnm">More</button></div>
 </section>
 <section id="set" class="wide" hidden><div class="row"><h2 class="grow">Settings</h2><button class="s" id="setx">Close</button></div>
  <h3>How values are written</h3><div id="ways"></div><p class="d">It counts at once, for held values too, and stays for next time. The Log says whether it works and how long the first write took.</p>
@@ -145,7 +153,7 @@ async function show(st) {
   const on = st.pid > 0, sc = st.scan;
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
-  $('codeb').hidden = !(on && st.alive && st.code === 'readable'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; }
+  $('codeb').hidden = !(on && st.alive && st.code === 'readable'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; fFrom = 0; $('fm').textContent = ''; $('fn').hidden = true; $('fl').tBodies[0].replaceChildren(); }
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
@@ -393,7 +401,7 @@ $('shf').onchange = act(async () => {
 });
 /* ---------- code ---------- */
 let cv = null, cPast = [];
-async function showCode(q, keep) {
+async function showCode(q, keep, mark) {
   const r = await api('/api/code?n=40&' + q);
   if (!r.rows.length) throw new Error('This is the end of the code.');
   if (cv && !keep) { cPast.push(cv.rows[0].a); if (cPast.length > 100) cPast.shift(); }
@@ -402,9 +410,32 @@ async function showCode(q, keep) {
   $('ca').value = r.rows[0].s || r.rows[0].a;
   $('cl').tBodies[0].replaceChildren(...r.rows.map((i, n) => {
     const go = i.d === 'code' ? el('a', { tabIndex: 0, onclick: act(() => showCode('a=' + i.to)), onkeydown: e => e.key === 'Enter' && e.target.click() }, '→ ' + (i.ts || i.to)) : i.d === 'data' ? el('span', {}, '→ ', addr(i.to, i.ts)) : i.to ? '→ ' + (i.ts || i.to) : '';
-    return el('tr', { className: i.k + (n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', {}, i.t)), el('td', {}, go));
+    return el('tr', { className: i.k + (mark ? i.a === mark ? ' here' : '' : n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', {}, i.t)), el('td', {}, go));
   }));
 }
+/* With some lines before it, since what comes before says what it is. */
+async function around(a) {
+  const b = await api('/api/code?n=12&before=1&a=' + a).catch(() => null);
+  await showCode('a=' + (b?.rows.length ? b.rows[0].a : a), false, a); $('code').scrollIntoView({ block: 'start' });
+}
+let fFrom = 0, fTimer;
+const HEX = v => { const n = parseInt(v || '0', 16); return isNaN(n) ? 0 : n; };
+$('fk').onchange = () => { const b = $('fk').value === 'bytes'; $('fb1').hidden = !b; for (const i of ['fo1', 'fs1', 'fw1', 'fd1', 'fr1']) $(i).hidden = b; };
+async function foundList() {
+  clearTimeout(fTimer);
+  const r = await api('/api/code/found?from=' + fFrom + '&n=50');
+  $('fx').hidden = $('fp').hidden = !r.busy; $('fg').disabled = r.busy; $('fp').firstChild.style.width = (r.total ? Math.min(100, 100 * r.done / r.total) : 0) + '%';
+  $('fm').textContent = r.busy ? 'Reading the code…' : r.said ? 'Nothing: ' + r.said : r.what ? N.format(r.count) + ' found: ' + r.what + (r.capped ? '. There were too many to look at all of them; add a second offset or a size.' : r.count > 20000 ? '. The first 20,000 are shown.' : '') : '';
+  $('fl').tBodies[0].replaceChildren(...(r.busy ? [] : r.rows).map(i => el('tr', { className: i.k }, el('td', {}, el('a', { className: i.s ? 'g' : '', tabIndex: 0, title: i.a, onclick: act(() => around(i.a)), onkeydown: e => e.key === 'Enter' && e.target.click() }, i.s || i.a)), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, i.t))));
+  const last = Math.min(r.count, 20000); $('fn').hidden = r.busy || last <= 50; $('fnb').disabled = !fFrom; $('fnm').disabled = fFrom + 50 >= last;
+  if (r.busy) fTimer = setTimeout(act(foundList), 500);
+}
+$('ff').onsubmit = act(async () => {
+  const k = $('fk').value; fFrom = 0;
+  await api('/api/code/find', k === 'bytes' ? { kind: k, v: $('fb').value } : { kind: 'field', access: k, v: $('fo').value.trim(), size: $('fs').value, with: $('fw').value.trim(), within: HEX($('fd').value), same: +$('fr').checked });
+  await foundList();
+});
+$('fx').onclick = act(() => api('/api/code/stop', {})); $('fnb').onclick = act(() => { fFrom = Math.max(0, fFrom - 50); return foundList(); }); $('fnm').onclick = act(() => { fFrom += 50; return foundList(); });
 $('codeb').onclick = act(async () => { $('code').hidden = !$('code').hidden; if (!$('code').hidden && !cv) await showCode(''); });
 $('cx').onclick = () => $('code').hidden = true;
 $('ca').onchange = act(() => showCode('a=' + encodeURIComponent($('ca').value.trim())));

@@ -145,6 +145,7 @@ static int current(void) {
 
 /* With the lock held. */
 static void let_go(void) {
+    find_stop();
     ptr_stop();
     scan_reset();
     table_clear();
@@ -345,6 +346,15 @@ static void code(req_t *q) {
     free(b);
 }
 
+static void code_find(req_t *q) {
+    char kind[8] = "", v[256] = "", with[16] = "";
+    const char *err = "choose a game first";
+    int pid = current(), rc = -1;
+    if (form(q->body, "kind", kind, sizeof kind) < 0 || form(q->body, "v", v, sizeof v) < 0 || form(q->body, "with", with, sizeof with) < 0) err = "that is too long";
+    else if (pid) rc = !strcmp(kind, "bytes") ? find_bytes(pid, v, &err) : find_field(pid, v, form_int(q->body, "access", 0), form_int(q->body, "size", 0), with, form_int(q->body, "within", 0x100), form_int(q->body, "same", 0), &err);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
+}
+
 /* What lies before and after a value: raw bytes, and which of them are pointers. The page
  * makes the table, since it is the one that remembers how things were. */
 static void nearby(req_t *q) {
@@ -456,6 +466,13 @@ static void route(req_t *q) {
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
     if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
     if (get && !strcmp(p, "/api/code")) { code(q); return; }
+    if (get && !strcmp(p, "/api/code/found")) {
+        size_t n;
+        char *b = find_json(form_int(q->query, "from", 0), form_int(q->query, "n", 50), &n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/near")) { nearby(q); return; }
     if (get && !strcmp(p, "/api/table")) {
         size_t n;
@@ -497,6 +514,8 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/cancel")) { scan_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/scan/undo")) { if (scan_undo() == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "there is nothing to go back to"); return; }
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
+        if (!strcmp(p, "/api/code/stop")) { find_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/table/import")) { import(q); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
         if (!strcmp(p, "/api/settings")) {

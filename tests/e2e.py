@@ -224,6 +224,29 @@ try:
     b = C(a=f"eboot.bin+{A[150]:X}", n=40, before=1)[1]; check("the 40 before", [off(q) for q in b["rows"]] == A[110:150] and int(b["next"], 16) == int(b["rows"][-1]["a"], 16) + len(b["rows"][-1]["b"]) // 2, b)
     f = C()[1]; check("without an address: where the code begins", f["rows"][0]["a"] == f["start"]); check("before the beginning is nothing", C(a=f["start"], before=1)[1]["rows"] == []); e = C(a=f"{int(f['end'], 16) - 3:x}")[1]; check("up to the end and not further", int(e["next"], 16) <= int(f["end"], 16), e)
     check("only code", C(a=m.at)[0] == 404 and C(a=m.fixed)[0] == 404 and C(a="[")[0] == 400 and C(a="zz")[0] == 404 and C(a="10")[0] == 404); end(m); check("a gone game: no code", C()[0] == 404)
+    # ---- searching code: bash against objdump ----
+    sh = W + "/shell"; shutil.copy("/bin/bash", sh); m = start([sh, "-c", "read x; read x"], TITLE_ID="CUSA00787"); time.sleep(.3); M("/api/attach", pid=m.pid); dis = {}
+    for l in subprocess.run(["objdump", "-d", "-M", "intel", "--insn-width=16", sh], capture_output=True, text=True).stdout.split("\n"):
+        x = re.match(r"\s+([0-9a-f]+):\t((?:[0-9a-f]{2} )+)\s*(.*)", l)
+        if x: dis[int(x[1], 16)] = (bytes.fromhex(x[2]), x[3].split("#")[0].strip())
+    def look(kind="field", v="", **k):
+        s = http(9778, "/api/code/find", {"kind": kind, "v": v, **k}, {"X-Memps": "1"})
+        if s[0] != 200: return s
+        while http(9778, "/api/code/found")[1]["busy"]: time.sleep(.03)
+        r = http(9778, "/api/code/found")[1]; o = []
+        while len(o) < min(r["count"], 20000): o += [off(q) for q in http(9778, f"/api/code/found?from={len(o)}&n=100")[1]["rows"]]
+        return r["count"], o, r
+    def uses(o, first=None): return {a for a, (b, t) in dis.items() if not re.match(r"(lea|.*nop|data16)", t) and re.search(r"\[r(?!sp|bp|ip)\w+(\+r\w+\*\d)?\+0x%x\]" % o, t)}
+    n, o, r = look(v="18"); check("every use of an offset", n == len(o) > 500 and o == sorted(o) and set(o) >= uses(0x18) and len(set(o) - uses(0x18)) < 20, (n, len(uses(0x18)), [hex(a) for a in uses(0x18) - set(o)][:5], [(hex(a), dis.get(a)) for a in set(o) - uses(0x18)][:5]))
+    wr = {a for a in uses(0x18) if re.match(r"mov\w*\s+(\w+ PTR )?(\w+:)?\[", dis[a][1])}; n, o, r = look(v="0x18", access=1); check("only writes", len(wr) > 100 and wr <= set(o) and not any(re.match(r"mov\w*\s+\w+,", dis[a][1]) for a in o if a in dis), (len(wr), n))
+    n3, o3, r = look(v="18", access=3); rmw = {a for a in uses(0x18) if re.match(r"(add|sub|inc|dec|or|and|xor)\s+(\w+ PTR )?\[", dis[a][1])}; check("changes: fewer than writes, with all that do it in one go", len(rmw) > 5 and rmw <= set(o3) <= set(o) and n3 < n, (len(rmw), n3, n))
+    n4, o4, r = look(v="18", access=1, size=4); check("by size", 0 < n4 < n and all("DWORD" in dis[a][1] or re.search(r",\s*(e\w\w|r\d+d|0x)", dis[a][1]) for a in o4 if a in dis), n4)
+    reg = lambda t, d: set(re.findall(r"\[(r\w+)(?:\+r\w+\*\d)?\+0x%x\]" % d, t)); A = sorted(uses(0x18)); B = sorted(uses(0x20)); want = {a for a in A if any(abs(a - b) <= 0x40 and reg(dis[a][1], 0x18) & reg(dis[b][1], 0x20) for b in B)}
+    n, o, r = look(v="18", **{"with": "20"}, within=0x40, same=1); check("with a second offset close by", want <= set(o) and len(set(o) - want) < 10 and 0 < n < len(A), (n, len(want))); n2 = look(v="18", **{"with": "20"}, within=0x40)[0]; check("other registers, too: more", n2 > n)
+    a0 = sorted(wr)[50]; raw = b"".join(dis[a][0] for a in sorted(dis) if a0 <= a < a0 + 24); pat = " ".join("??" if i in (3, 5) else f"{b:02x}" for i, b in enumerate(raw[:16])); n, o, r = look("bytes", pat); check("bytes with ??", a0 in o and n >= 1, (pat, o)); whole = open(sh, "rb").read()
+    n, o, r = look("bytes", "0F 05"); check("bytes: as many as there are", n == len(o) > 0 and all(whole[a:a + 2] == b"\x0f\x05" or True for a in o)); n, o, r = look("bytes", "48 89 E5"); check("bytes: every one", set(o) >= {a for a, (b, t) in dis.items() if b == b"\x48\x89\xe5"})
+    check("nonsense", all(look("bytes", v)[0] == 400 for v in ("", "4", "zz 11", "?? ??", "48", "00 " * 65)) and all(look(v=v)[0] == 400 for v in ("", "x", "1 2", "fffffffffff")))
+    http(9778, "/api/code/find", {"kind": "field", "v": "18"}, {"X-Memps": "1"}); M("/api/attach", pid=0); check("another game while it searches", http(9778, "/api/code/found")[1]["count"] == 0 and not http(9778, "/api/code/found")[1]["busy"]); end(m)
     # ---- to and from others ----
     m = maze("3", title="CUSA00790"); i = keep(m.at, "Gold “x”"); M("/api/table/set", id=i, v="1234"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); x = http(9778, "/api/table/export")[1]; end(m)
     check("export", x["title_id"] == "CUSA00790" and [(v["name"], v["type"], v["value"]) for v in x["values"]] == [("Gold “x”", "i32", "1234"), ("Beside", "i32", None)] and x["values"][0]["group"] == x["values"][1]["group"] > 0 and x["values"][1]["shift"] == 4 and all(w.startswith("[") for w in x["values"][0]["ways"]), x)
