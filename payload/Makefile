@@ -17,20 +17,20 @@ all: memps.elf
 ifeq ($(wildcard zydis/dependencies/zycore/include),)
 $(error Zydis is missing: git submodule update --init --recursive)
 endif
-build/ps5/%.o: zydis/src/%.c
+build-ps5/%.o: zydis/src/%.c
 	@mkdir -p $(@D)
 	$(SDK_CC) -march=znver2 -Os -w $(ZFLAGS) -Izydis/src -c -o $@ $<
-build/host/%.o: zydis/src/%.c
+build-host/%.o: zydis/src/%.c
 	@mkdir -p $(@D)
 	$(CC) -Os -w $(ZFLAGS) -Izydis/src -c -o $@ $<
-memps.elf: $(Z:zydis/src/%.c=build/ps5/%.o) $(SRCS) $(PS5) ps5.h pages.h page.S page.html app.h ../VERSION Makefile
+memps.elf: $(Z:zydis/src/%.c=build-ps5/%.o) $(SRCS) $(PS5) ps5.h pages.h page.S page.html app.h ../VERSION Makefile
 	@test -n "$(PS5_PAYLOAD_SDK)" || { echo "set PS5_PAYLOAD_SDK"; exit 1; }
-	$(SDK_CC) $(CFLAGS) -march=znver2 -o $@ $(SRCS) $(PS5) page.S $(Z:zydis/src/%.c=build/ps5/%.o) -lSceNetCtl -lkernel_sys -lpthread
+	$(SDK_CC) $(CFLAGS) -march=znver2 -o $@ $(SRCS) $(PS5) page.S $(Z:zydis/src/%.c=build-ps5/%.o) -lSceNetCtl -lkernel_sys -lpthread
 host: memps-host
-memps-host: $(Z:zydis/src/%.c=build/host/%.o) $(SRCS) sys_host.c page.S page.html app.h ../VERSION Makefile
-	$(CC) $(CFLAGS) $(HOST_FLAGS) -o $@ $(SRCS) sys_host.c page.S $(Z:zydis/src/%.c=build/host/%.o) -lpthread -lm
+memps-host: $(Z:zydis/src/%.c=build-host/%.o) $(SRCS) sys_host.c page.S page.html app.h ../VERSION Makefile
+	$(CC) $(CFLAGS) $(HOST_FLAGS) -o $@ $(SRCS) sys_host.c page.S $(Z:zydis/src/%.c=build-host/%.o) -lpthread -lm
 send: memps.elf
 	nc -w 5 $(PS5_HOST) $(PS5_PORT) < memps.elf
 clean:
-	rm -rf memps.elf memps-host build
+	rm -rf memps.elf memps-host build-ps5 build-host
 .PHONY: all host send clean
