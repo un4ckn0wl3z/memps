@@ -39,6 +39,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
 | Nearby | the object around a value as a table of offsets, live; see below |
 | Share | saved values as a JSON file, for others to import; see below |
+| Trainer | a page with only switches, or a payload of its own; see below |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
 
@@ -268,6 +269,24 @@ All changes are listed with what was there before. They are saved, but never swi
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
 
+## Trainers (beta)
+
+<img src="docs/images/trainer.png" alt="The trainer page on a phone: a switch for each thing, and a number beside each value" width="300">
+
+When everything is found, playing needs only switches.
+
+**On memps' own page:** press **Trainer** at the top, or open `http://<PS5 IP>:9778/trainer` on your phone. It shows what is saved for the game: a switch for each change to the code, and a switch with a number for each value. The number can be changed at any time.
+
+**As a payload of its own:** under **Share**, tick what belongs in it, write the game and a note, and press **Make a trainer**. The browser puts it together out of memps itself; nothing is sent anywhere. Send the file as you sent memps, before the game or after it, and open port **9780**.
+
+- It doesn't need memps, and can run beside it.
+- It waits for that game, by title ID, and starts with everything off. The same when the game is started anew; only the numbers you have typed stay, until the trainer is stopped.
+- For another version of the game, values are looked for by their signatures. A change to the code is only offered where the old bytes are found.
+- One trainer runs at a time; a new one takes the place of the old one, which undoes its changes first.
+- Narrow the ways down before you make one, see above, or it may not find a value the next time.
+
+A trainer is a program with all rights on the console, like any payload. Take one only from someone you trust. The JSON file from **Export** does the same in memps and can be read before it is used.
+
 ## An AI as a helper (MCP, beta)
 
 memps speaks the Model Context Protocol at `http://<console>:9778/mcp`, so an AI program on your PC can read the running game's code and data, search them, see what you have found, and work out which instruction is behind a value.
@@ -301,7 +320,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
-- Hooks, assembly and MCP (0.9.0-beta.12 and 13) have only been tested on Linux so far.
+- Hooks, assembly, MCP and trainers (0.9.0-beta.12 to 14) have only been tested on Linux so far.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits

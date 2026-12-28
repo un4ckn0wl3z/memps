@@ -70,6 +70,7 @@ static void further(path_t *p, int n, int d) { for (int i = 0; i < n; i++) if (p
  * pool <number> <shift> <ways in its file> */
 static int store(void) {
     char p[256], tmp[260];
+    if (TRAINER) return 0;
     if (!*key) return -1;
     file_of(p, sizeof p);
     snprintf(tmp, sizeof tmp, "%s.new", p);
@@ -375,6 +376,26 @@ int table_hold(int id, int on) {
     int rc = -1;
     if (r && !on) { r->hold = r->bad = r->waits = 0; rc = 0; }
     else if (r && (rc = hold_row(r, 0)) == 0 && r->paths) store();
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
+/* For a switch and a number beside it. Nothing is written until most ways agree on where it is. */
+int table_keep(int id, int on, const char *s, char *err, size_t cap) {
+    pthread_mutex_lock(&lock);
+    row_t *r = find(id);
+    val_t v;
+    int rc = -1;
+    if (!r) snprintf(err, cap, "it isn't in the list any more");
+    else if (*s && (val_parse(r->type, s, &v) || (type_size(r->type) ? v.len != r->len : v.len > r->len))) snprintf(err, cap, "that value doesn't fit the type");
+    else if (!*s && on && !r->has_v) snprintf(err, cap, "say which number it should stay at");
+    else {
+        if (*s) { r->v = v; r->has_v = 1; }
+        if (!on || !r->hold) { r->bad = r->waits = 0; r->held_at = 0; }
+        r->hold = !!on;
+        if (r->paths) store();
+        rc = 0;
+    }
     pthread_mutex_unlock(&lock);
     return rc;
 }

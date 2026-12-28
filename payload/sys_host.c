@@ -13,7 +13,7 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 
-const char *const SYS_DATA_DIR = "/tmp/memps-host";
+const char *const SYS_DATA_DIR = TRAINER ? "/tmp/memps-trainer-host" : "/tmp/memps-host";
 const size_t      SYS_PAGE = 0x1000;
 
 void sys_boot(void) { app_log("boot: host build"); }

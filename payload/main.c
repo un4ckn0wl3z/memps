@@ -3,6 +3,7 @@
 #include "app.h"
 #include "mcp.h"
 #include "sig.h"
+#include "trainer.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -332,6 +333,7 @@ static void table(req_t *q, const char *what) {
     else if (!strcmp(what, "holdsaved")) { snprintf(err, sizeof err, "none of the saved values is there yet; go on in the game a little"); rc = table_hold_saved() < 0 ? -1 : 0; }
     else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");
     else if (!strcmp(what, "set")) rc = table_set(id, s, err, sizeof err);
+    else if (!strcmp(what, "keep")) { rc = table_keep(id, form_int(q->body, "on", 0), s, err, sizeof err); if (rc == 0 && *s) trainer_number(id, s); }
     else if (!strcmp(what, "hold")) { snprintf(err, sizeof err, "this address can't be held"); rc = table_hold(id, atoi(s)); }
     else if (!strcmp(what, "label")) rc = table_label(id, s);
     else if (!strcmp(what, "del")) rc = table_del(id);
@@ -578,7 +580,21 @@ static void route(req_t *q) {
     int get = !strcmp(q->method, "GET") || !strcmp(q->method, "HEAD"), post = !strcmp(q->method, "POST");
     const char *p = q->path;
     if (!host_ok(q->head)) { reply_text(q, 403, "open this page by the console's IP address"); return; }
+    if (TRAINER && !q->inside) { /* only what its page needs */
+        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit" };
+        int may = 0;
+        for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) may |= !strcmp(p, ok[i]);
+        if (!may) { reply_text(q, 404, "not found"); return; }
+        if (get && !strcmp(p, "/")) p = "/trainer";
+    }
     if (get && !strcmp(p, "/")) { reply(q, 200, "text/html; charset=utf-8", page_start, (size_t)(page_end - page_start)); return; }
+    if (get && !strcmp(p, "/trainer")) { reply(q, 200, "text/html; charset=utf-8", trainer_page, (size_t)(trainer_page_end - trainer_page)); return; }
+    if (get && !strcmp(p, "/trainer.elf") && !TRAINER) { reply(q, 200, "application/octet-stream\r\nContent-Encoding: gzip", trainer_elf, (size_t)(trainer_elf_end - trainer_elf)); return; }
+    if (get && !strcmp(p, "/api/trainer")) {
+        char b[4096];
+        reply(q, 200, "application/json", b, trainer_json(b, sizeof b));
+        return;
+    }
     if (get && !strcmp(p, "/api/state")) { state(q); return; }
     if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
@@ -727,18 +743,24 @@ int main(void) {
     }
     if (ls < 0) {
         app_log("port %d is taken (%s)", APP_PORT, strerror(errno));
-        sys_notify("memps: could not open its port");
+        sys_notify(TRAINER ? "Trainer: could not open its port" : "memps: could not open its port");
         return 1;
     }
     char path[256], ip[64] = "", msg[160];
     snprintf(path, sizeof path, "%s/log.txt", SYS_DATA_DIR);
     log_open(path);
-    app_log("memps " APP_VERSION);
+    app_log("%s " APP_VERSION, APP_NAME);
     scan_reset(); /* files from before */
-    settings_load();
+    if (!TRAINER) settings_load();
     table_run();
     if (sys_lan_ip(ip, sizeof ip) != 0) snprintf(ip, sizeof ip, "<PS5 IP>");
-    snprintf(msg, sizeof msg, "memps " APP_VERSION "\nhttp://%s:%d", ip, APP_PORT);
+    if (trainer_run(from_inside) != 0) {
+        app_log("trainer: there is nothing inside. Make one on the page of memps");
+        sys_notify("This trainer is empty. Make one on the page of memps");
+        return 1;
+    }
+    if (TRAINER) snprintf(msg, sizeof msg, "Trainer: %.70s\nhttp://%s:%d", trainer_game(), ip, APP_PORT);
+    else snprintf(msg, sizeof msg, "memps " APP_VERSION "\nhttp://%s:%d", ip, APP_PORT);
     sys_notify(msg);
     app_log("open http://%s:%d", ip, APP_PORT);
 

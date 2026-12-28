@@ -8,7 +8,12 @@
 #ifndef APP_VERSION /* the Makefile takes it from ../VERSION */
 #define APP_VERSION "dev"
 #endif
-#define APP_PORT 9778
+/* 1 when this is built as a trainer, see trainer.c. It keeps nothing on the disk but its log. */
+#ifndef TRAINER
+#define TRAINER 0
+#endif
+#define APP_PORT (TRAINER ? 9780 : 9778)
+#define APP_NAME (TRAINER ? "trainer" : "memps")
 
 /* ---- log.c ---- */
 void   log_open(const char *path);
@@ -187,6 +192,7 @@ int    table_hold_saved(void);
 int    table_add(int pid, uint64_t addr, int type, int len, const char *label);  /* its id, or -1 */
 int    table_set(int id, const char *v, char *err, size_t cap);
 int    table_hold(int id, int on);
+int    table_keep(int id, int on, const char *v, char *err, size_t cap);  /* the number it is held at: v, or if empty the last one. Doesn't have to be there yet */
 int    table_label(int id, const char *label);
 int    table_del(int id);
 void   table_clear(void);
@@ -196,4 +202,4 @@ char  *table_json(size_t *len);
 size_t json_str(char *out, size_t cap, const char *s);
 
 /* ---- page.S ---- */
-extern const char page_start[], page_end[];
+extern const char page_start[], page_end[], trainer_page[], trainer_page_end[], trainer_elf[], trainer_elf_end[];

@@ -168,7 +168,7 @@ static int parts_read(const char *t, patch_t *x) {
 static void store(void) {
     static char parts[PARTS_TEXT];
     char f1[256], f2[264], a[LONG * 2 + 1], b[LONG * 2 + 1];
-    if (!*key) return;
+    if (!*key || TRAINER) return;
     file_of(f1, sizeof f1);
     if (!count) { unlink(f1); return; }
     snprintf(f2, sizeof f2, "%s.new", f1);

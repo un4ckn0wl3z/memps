@@ -27,7 +27,7 @@ def found():
     return out
 def start(cmd, **env): p = subprocess.Popen(cmd, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); procs.append(p); return p
 try:
-    shutil.rmtree("/tmp/memps-host", ignore_errors=True)
+    shutil.rmtree("/tmp/memps-host", ignore_errors=True); shutil.rmtree("/tmp/memps-trainer-host", ignore_errors=True)
     procs.append(subprocess.Popen([ROOT + "/payload/memps-host"], stdout=open(W + "/log", "w"), stderr=subprocess.STDOUT)); start([ROOT + "/target/target-host"], TITLE_ID="CUSA99999")
     for _ in range(100):
         try: M("/api/state"); T(); break
@@ -467,6 +467,37 @@ try:
     check("mistakes are said", tool("nothing")[0] and tool("read_code")[0] and tool("read_code", address="zz")[0] and tool("read_code", address=["x"])[0] and tool("propose_change", address=E(su), how="x", name="x")[0] and "code" in rpc("no/such") and L() == [])
     bad = [b"", b"{", b"[]", b"{}x", b'{"a":}', b'{"id":1,"method":"tools/call","params":{"name":"read_code","arguments":{"address":"\\u12"}}}', b"[" * 5000, b'{"id":' + b"9" * 500 + b',"method":"ping"}', b'{"id":1,"method":"tools/call","params":{"name":"read_code","arguments":"x"}}', b'{"id":1,"method":"tools/call"}', b'"', b'{"method']; r = [raw(z)[0] for z in bad]; check("nonsense", all(q in (200, 202) for q in r) and M("/api/state")[0] == 200, r)
     check("mcp: other web sites can't", raw({"id": 1, "method": "ping"}, **{"Content-Type": "text/plain"})[0] == 415 and raw({"id": 1, "method": "ping"}, Origin="http://evil.example")[0] == 403 and raw({"id": 1, "method": "ping"}, Host="evil.example")[0] == 403 and raw({"id": 1, "method": "ping"}, Origin="http://127.0.0.1:9778")[0] == 200 and http(9778, "/mcp")[0] == 405)
+    # ---- a trainer: made as the page does it, then on its own ----
+    M("/api/attach", pid=0); [p.kill() or p.wait() for p in procs[1:]]; t9 = start([ROOT + "/target/target-host"], TITLE_ID="CUSA99999"); time.sleep(.5); g = [{"pid": t9.pid}]
+    M("/api/attach", pid=t9.pid); [P("del", id=q["id"]) for q in L()]; [M("/api/table/del", id=q["id"]) for q in rows()]; time.sleep(.5); hp_ = f"[[eboot.bin+{sym['image'] + 32:X}]+38]+10"
+    M("/api/table/add", a=hp_, type="i32", label="Health"); M("/api/table/add", a=hp_[:-2] + "18", type="f32", label="Stamina"); K = lambda port, **k: http(port, "/api/table/keep", k, {"X-Memps": "1"}); h_, s_ = rows()
+    check("a switch without a number: asks for one", h_["last"] == "" and K(9778, id=h_["id"], on=1)[0] == 400 and not rows()[0]["hold"]); check("only a number, not on", K(9778, id=h_["id"], on=0, v="77")[0] == 200 and rows()[0]["last"] == "77" and (time.sleep(.2) or T()["health"]) != 77)
+    check("on, then another number, then off", K(9778, id=h_["id"], on=1)[0] == 200 and (time.sleep(.3) or T()["health"]) == 77 and K(9778, id=h_["id"], on=1, v="66")[0] == 200 and (time.sleep(.3) or T()["health"]) == 66 and K(9778, id=h_["id"], on=0)[0] == 200 and T("hit")["health"] == 59 and (time.sleep(.2) or T()["health"]) == 59)
+    check("a number that isn't one", K(9778, id=h_["id"], on=1, v="x")[0] == 400 and K(9778, id=h_["id"], on=1, v="99999999999")[0] == 400 and not rows()[0]["hold"] and K(9778, id=999, on=1, v="1")[0] == 400)
+    P("hook", a=E(ea), how="asm", code="add qword ptr [rdi+20], 5\nold", name="More & more ก", off=1); P("code", a=E(su), how="nop", name="Endless ammo", off=1); x = http(9778, "/api/table/export")[1]; pl_ = L(); en = urllib.parse.urlencode
+    elf = urllib.request.urlopen("http://127.0.0.1:9778/trainer.elf"); check("memps carries a trainer", elf.headers["Content-Encoding"] == "gzip"); elf = bytearray(__import__("gzip").decompress(elf.read())); at_ = elf.find(b"MEMPS-TRAINER-DATA-1"); check("with one empty place", at_ > 0 and elf.find(b"MEMPS-TRAINER-DATA-1", at_ + 1) < 0 and not any(elf[at_ + 20:at_ + 24 + 262144 - 24]))
+    def make(name, lines): e = bytearray(elf); t = "\n".join(lines).encode(); e[at_ + 20:at_ + 24] = len(t).to_bytes(4, "little"); e[at_ + 24:at_ + 24 + len(t)] = t; open(W + "/" + name, "wb").write(e); os.chmod(W + "/" + name, 0o755); return [W + "/" + name]
+    lines_ = ["info " + en({"title_id": "CUSA99999", "name": "target-host", "version": x["version"], "game": "Practice “1”", "note": "by me"})] + ["patch " + en({"how": q["kind"], "at": q["at"], "was": q["was"], "bytes": q["now"], "parts": q.get("parts", ""), "name": q["name"]}) for q in pl_] + ["value " + en({"name": q["name"], "type": q["type"], "len": q["len"], "value": q["value"] or "", "version": x["version"], "ways": "\n".join(q["ways"])}) for q in x["values"]]
+    lines_.append("patch " + en({"how": "code", "at": sh_, "was": "1122", "bytes": "9090", "name": "Another version"})); [P("del", id=q["id"]) for q in L()]; M("/api/attach", pid=0)
+    e_ = subprocess.run(make("empty", []), capture_output=True, text=True, timeout=20); check("an empty one says so", e_.returncode == 1 and "nothing inside" in e_.stdout, e_)
+    t9.kill(); t9.wait(); open(W + "/log3", "w").close(); tr_ = subprocess.Popen(make("trainer", lines_), stdout=open(W + "/log3", "a"), stderr=subprocess.STDOUT); procs.append(tr_); TR = lambda path, **k: http(9780, path, k or None, {"X-Memps": "1"})
+    def until(fn, s=12):
+        for _ in range(s * 10):
+            try:
+                if fn(): return True
+            except OSError: pass
+            time.sleep(.1)
+        return False
+    check("a trainer waits for its game", until(lambda: TR("/api/state")[1]["pid"] == 0) and TR("/api/trainer")[1] == {"trainer": True, "game": "Practice “1”", "wants": "CUSA99999", "made_for": x["version"], "note": "by me", "version": open(ROOT + "/VERSION").read().strip()}, TR("/api/trainer")); check("its own page, and nothing else", "role" in TR("/")[1] and all(TR(q)[0] == 404 for q in ("/api/mem?a=" + sh_, "/api/code", "/api/procs", "/api/settings", "/mcp", "/trainer.elf")) and TR("/api/patch/code", a=sh_, how="nop")[0] == 404 and TR("/api/attach", pid=1)[0] == 404 and http(9780, "/api/table/keep", {"id": 1, "on": 1})[0] == 403)
+    for turn in (1, 2):
+        t9 = start([ROOT + "/target/target-host"], TITLE_ID="CUSA99999"); pr = lambda: {q["name"]: q for q in TR("/api/patches")[1]}; vr = lambda: {q["label"]: q for q in TR("/api/table")[1]["rows"]}
+        check(f"start {turn}: all there, all off", until(lambda: len(pr()) == 3 and len(vr()) == 2 and vr()["Health"]["now"]) and [pr()[q]["state"] for q in ("More & more ก", "Endless ammo", "Another version")] == ["off", "off", "other"] and not any(q["hold"] for q in vr().values()) and T()["health"] == 100, (pr(), vr()))
+        check(f"start {turn}: the number", vr()["Health"]["last"] == ("77" if turn == 1 else "42").replace("77", x["values"][0]["value"]) and vr()["Stamina"]["last"] == "", vr()); x0 = int(T()["xp"]); n0 = T()["ammo"]
+        check(f"start {turn}: changes to code", TR("/api/patch/on", id=pr()["More & more ก"]["id"], v=1)[0] == 200 and int(T("gold")["xp"]) == x0 + 105 and TR("/api/patch/on", id=pr()["Endless ammo"]["id"], v=1)[0] == 200 and T("shoot")["ammo"] == n0 and TR("/api/patch/on", id=pr()["Another version"]["id"], v=1)[0] == 400, pr())
+        check(f"start {turn}: a number", TR("/api/table/keep", id=vr()["Health"]["id"], on=1, v="42")[0] == 200 and (time.sleep(.3) or T()["health"]) == 42 and T("hit") and (time.sleep(.3) or T()["health"]) == 42, T())
+        if turn == 1: t9.kill(); t9.wait(); check("the game ends: it waits again", until(lambda: TR("/api/state")[1]["pid"] == 0 and TR("/api/table")[1]["rows"] == []))
+    M("/api/attach", pid=t9.pid); check("beside memps", M("/api/state")[1]["pid"] == t9.pid and T()["health"] == 42); M("/api/attach", pid=0); t2_ = subprocess.Popen(make("trainer2", lines_), stdout=open(W + "/log3", "a"), stderr=subprocess.STDOUT); procs.append(t2_); check("a second trainer takes over, and the first undoes its changes", tr_.wait(10) == 0 and until(lambda: len(vr()) == 2 and vr()["Health"]["now"]) and pr()["Endless ammo"]["state"] == "off" and T("hit")["health"] == 35, (pr(), T()))
+    check("kept nothing on the disk but the log", sorted(os.listdir("/tmp/memps-trainer-host")) == ["log.txt", "log.txt.old", "saved"] and os.listdir("/tmp/memps-trainer-host/saved") == [], os.listdir("/tmp/memps-trainer-host")); r = TR("/api/quit", x=1); check("stops", t2_.wait(10) == 0); g = [{"pid": t9.pid}]
     # ---- who may ask ----
     check("other web sites can't", http(9778, "/api/quit", {})[0] == 403 and http(9778, "/", None, {"Host": "evil.example"})[0] == 403)
     M("/api/attach", pid=g[0]["pid"]); M("/api/pause", on=1); p2 = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=open(W + "/log2", "w"), stderr=subprocess.STDOUT); procs.append(p2)
@@ -475,6 +506,6 @@ try:
     check("the setting is still there", M("/api/settings")[1]["write"] == "ptrace")
 finally:
     for p in procs: p.kill()
-    L = open(W + "/log").read() + (open(W + "/log2").read() if os.path.exists(W + "/log2") else "")
+    L = open(W + "/log").read() + (open(W + "/log2").read() if os.path.exists(W + "/log2") else "") + (open(W + "/log3").read() if os.path.exists(W + "/log3") else "")
     if "Sanitizer" in L or "runtime error" in L: print(L[-6000:]); fails.append("sanitizer")
 print(f"\n{len(fails)} failed"); sys.exit(bool(fails))

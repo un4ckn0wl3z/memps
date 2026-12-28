@@ -58,6 +58,7 @@ static void file_of(char *out, size_t cap) { snprintf(out, cap, "%s/saved/%s.sig
 int sig_store(void) {
     char p[256], t[264], b[SIG_LONG * 2 + 1];
     int bad = 1;
+    if (TRAINER) return 0;
     pthread_mutex_lock(&lock);
     if (*key && count) {
         file_of(p, sizeof p);

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainer</title>
+<style>
+:root{--bg:#0e1015;--panel:#161a22;--line:#272d38;--text:#d6dbe4;--dim:#8d96a6;--accent:#e0a33e;--ok:#66d08f;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0 auto;max-width:620px;padding:18px 14px 40px;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:22px;line-height:1.25;margin:0;color:#fff;overflow-wrap:anywhere}p{margin:6px 0}.d{color:var(--dim);font-size:14px}.w{color:var(--accent);font-size:14px}
+#st{display:flex;gap:8px;align-items:center}#st i{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}#st.on i{background:var(--ok)}
+#say{background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;margin:12px 0}
+ul{list-style:none;margin:16px 0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+li{display:flex;gap:12px;align-items:center;padding:13px 14px;border-top:1px solid var(--line);min-height:64px}li:first-child{border-top:0}
+li>div{flex:1;min-width:0;overflow-wrap:anywhere}li b{font-weight:500;color:#fff;display:block}
+.sw{appearance:none;width:52px;height:30px;border-radius:15px;background:#313947;position:relative;flex:none;cursor:pointer;margin:0;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw:checked{background:#2f9d61}.sw:checked::after{transform:translateX(22px)}.sw:disabled{opacity:.4;cursor:default}
+@media(prefers-reduced-motion:reduce){.sw,.sw::after{transition:none}}
+.no{width:96px;font:inherit;text-align:right;border-radius:8px;border:1px solid #313947;background:#0b0d11;color:#fff;padding:7px 9px;flex:none}
+button,a.b{font:inherit;font-size:15px;border-radius:8px;border:1px solid #313947;padding:8px 13px;background:#1f2530;color:var(--text);cursor:pointer;text-decoration:none;display:inline-block}
+#procs button{display:block;width:100%;text-align:left;margin-top:8px;padding:12px 14px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+</style>
+</head>
+<body>
+<h1 id="game">Trainer</h1>
+<p id="st" class="d" role="status"><i></i><span>Asking the console…</span></p>
+<div id="say" role="alert" hidden></div>
+<div id="procs"></div>
+<ul id="l" hidden></ul>
+<p id="note" class="d" hidden></p>
+<p class="d" id="hint" hidden>Save your game before you switch something on. Everything is off again when the game is started anew. For games you play alone.</p>
+<footer><a class="b" id="back" href="/" hidden>Back to memps</a><button id="quit" hidden>Stop the trainer</button><span class="d" id="ver"></span></footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (t, p, ...c) => { const e = document.createElement(t); for (const [k, v] of Object.entries(p || {})) k.includes('-') || k === 'role' ? e.setAttribute(k, v) : e[k] = v; e.append(...c); return e; };
+let T = null, shown = '', timer, busy = false, gone = false;
+async function api(p, body) {
+  let r;
+  try { r = await fetch(p, body === undefined ? {} : { method: 'POST', headers: { 'X-Memps': '1' }, body: new URLSearchParams(body) }); }
+  catch { throw new Error('The console doesn\'t answer. Is the ' + (T?.trainer === false ? 'payload' : 'trainer') + ' still running?'); }
+  const t = await r.text(); if (!r.ok) throw new Error(t || 'error ' + r.status);
+  return r.headers.get('content-type').startsWith('application/json') ? JSON.parse(t) : t;
+}
+const say = t => { $('say').hidden = !t; $('say').textContent = t || ''; };
+/* The switch goes back to how things are when it wasn't possible. */
+const act = f => async e => { try { await f(e); say(''); } catch (x) { say(x.message); shown = ''; } tick(); };
+const TEXT = ['text', 'bytes'];
+function item(id, name) {
+  const li = el('li', { id }), sw = el('input', { type: 'checkbox', className: 'sw', role: 'switch', 'aria-label': name }), sub = el('span', { className: 'd' });
+  li.append(el('div', {}, el('b', {}, name), sub), sw); return { li, sw, sub };
+}
+function code(p) {
+  const { li, sw, sub } = item('p' + p.id, p.name || p.at);
+  sw.onchange = act(() => api('/api/patch/on', { id: p.id, v: +sw.checked }));
+  li.now = p => { const no = p.state === 'other' ? 'Doesn\'t fit this version of the game' : p.state === 'away' ? 'Not there now' : ''; sw.checked = p.state === 'on'; sw.disabled = !!no; sub.textContent = no; sub.className = p.state === 'other' ? 'w' : 'd'; };
+  return li;
+}
+function value(r) {
+  const { li, sw, sub } = item('v' + r.id, r.label || r.way), no = el('input', { className: 'no', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', 'aria-label': 'Number for ' + (r.label || r.way), inputMode: r.type[0] === 'f' ? 'decimal' : TEXT.includes(r.type) ? 'text' : 'numeric' });
+  const send = (on, v) => api('/api/table/keep', { id: r.id, on: +on, v });
+  sw.onchange = act(() => send(sw.checked, no.value.trim())); no.onchange = act(() => send(sw.checked, no.value.trim())); no.onkeydown = e => e.key === 'Enter' && no.blur();
+  sw.before(no);
+  li.now = r => {
+    if (document.activeElement !== no) no.value = r.last !== '' ? r.last : r.now ?? ''; sw.checked = r.hold;
+    sub.className = r.waits || r.bad && r.now !== null ? 'w' : 'd';
+    sub.textContent = r.now === null ? 'Not found yet. Go on in the game until you can play.' : r.waits ? 'It has moved. Looking for it…' : 'Now ' + r.now + (r.bad ? '. The console refused to change it.' : r.agree <= r.saved / 2 ? '. Is that right? If not, leave it off.' : '');
+  };
+  return li;
+}
+async function look() {
+  const s = await api('/api/state'), on = s.pid && s.alive, wants = T.wants;
+  $('st').className = on ? 'on' : 'd';
+  $('game').textContent = T.trainer ? T.game : on ? s.name || s.title_id : 'Trainer';
+  $('st').lastElementChild.textContent = on ? (T.trainer ? 'The game is running' : s.title_id || 'Running') : T.trainer ? 'Waiting for ' + (wants === T.game ? 'the game' : wants) + '. Start it, and the switches appear here.' : 'Start a game, then choose it.';
+  $('hint').hidden = !on;
+  if (!on) {
+    $('l').hidden = true; shown = '';
+    if (!T.trainer) { const l = await api('/api/procs'); $('procs').replaceChildren(...l.map(p => el('button', { onclick: act(() => api('/api/attach', { pid: p.pid })) }, (p.name || 'Unknown') + (p.title_id ? ' · ' + p.title_id : '')))); }
+    return;
+  }
+  $('procs').replaceChildren();
+  const pl = await api('/api/patches'), rows = (await api('/api/table')).rows.filter(r => r.saved), key = JSON.stringify([s.pid, pl.map(p => [p.id, p.name]), rows.map(r => [r.id, r.label])]);
+  if (key !== shown && !$('l').contains(document.activeElement?.matches?.('.no') ? document.activeElement : null)) { $('l').replaceChildren(...pl.map(code), ...rows.map(value)); shown = key; }
+  $('l').hidden = !(pl.length + rows.length);
+  if (!T.trainer && $('l').hidden) $('st').lastElementChild.textContent = 'Nothing is saved for this game yet. Find something in memps and press Save.';
+  for (const x of [...pl.map(p => ['p' + p.id, p]), ...rows.map(r => ['v' + r.id, r])]) $(x[0])?.now(x[1]);
+}
+async function tick() {
+  if (busy || gone) return;
+  busy = true; clearTimeout(timer);
+  try {
+    if (!T) { T = await api('/api/trainer'); $('back').hidden = T.trainer; $('quit').hidden = !T.trainer; document.title = T.trainer ? T.game + ' · trainer' : 'Trainer · memps'; $('ver').textContent = (T.made_for ? 'For game version ' + T.made_for + ' · ' : '') + 'memps ' + T.version; if (T.note) { $('note').hidden = false; $('note').textContent = T.note; } }
+    await look(); if ($('say').textContent.startsWith('The console doesn\'t')) say('');
+  } catch (e) { say(e.message); }
+  busy = false; timer = setTimeout(tick, document.hidden ? 4000 : 1000);
+}
+$('quit').onclick = async () => { if (!confirm('Stop the trainer on the console? Everything is switched off.')) return; gone = true; try { await api('/api/quit', {}); } catch { } $('l').hidden = $('hint').hidden = $('quit').hidden = true; $('st').className = 'd'; $('st').lastElementChild.textContent = 'Stopped. Send the file again to start it.'; };
+tick();
+</script>
+</body>
+</html>

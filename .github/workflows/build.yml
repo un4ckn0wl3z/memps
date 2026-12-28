@@ -55,6 +55,7 @@ jobs:
           cat > notes.md <<N
           Send \`memps.elf\` to your PS5's ELF loader (port 9021), then open \`http://<PS5 IP>:9778\`.
           \`memps-target.elf\` is something to practise on: port 9779.
+          A trainer that memps makes for you answers on port 9780.
           N
           PRE=(); [[ "$V" == *-beta.* ]] && PRE=(--prerelease --latest=false)
           gh release create "v$V" dist/* "${PRE[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "memps $V" --notes-file notes.md

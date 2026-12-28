@@ -33,7 +33,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 #wl,#gl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#wl td,#gl td{border:0;padding:4px 14px 4px 0;white-space:pre;vertical-align:top}#cl tr:not(.do):hover td{background:#ffffff0a}#cl td:nth-child(3){cursor:pointer}#cl .do td{padding:6px 0 12px;white-space:normal}#cl .do .row{gap:8px;flex-wrap:wrap}#cl .do input{width:150px}.ide{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);width:min(640px,calc(100vw - 54px));position:sticky;left:0;font-family:system-ui,sans-serif}#cl .ide input[type=checkbox]{width:auto}.ide textarea{font:14px/1.5 ui-monospace,Consolas,Menlo,monospace;width:100%;background:#0b0d11;color:#fff;border:1px solid #313947;border-radius:7px;padding:8px 10px;resize:vertical;tab-size:2}.ide pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.ide ul{margin:6px 0 0;padding-left:18px}.ide li{margin:3px 0;white-space:normal}#gf{align-items:end}#pl td{vertical-align:top}#pl .m{font-size:13px}#gl select{width:auto;padding:4px 6px}
 #fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto;max-width:100%;min-width:0}#ff{grid-template-columns:minmax(0,1fr)}#ff label{max-width:100%;flex-wrap:wrap}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
-.btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
+.btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}a.btn{color:inherit;text-decoration:none;background:#1f2530;border-color:#313947;padding:7px 11px}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
@@ -43,7 +43,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </head>
 <body>
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
-<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="codeb" hidden>Code</button><button id="setb">Settings</button><button id="logb">Log</button></header>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="codeb" hidden>Code</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
 <section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><label><input type="checkbox" id="every"> Show all processes</label><button id="again">Look again</button></div><div id="procs"></div>
@@ -72,7 +72,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <div id="share" hidden><div class="row"><h3 class="grow">Share saved values</h3><button class="s" id="shx">Close</button></div>
   <div id="shl"></div>
   <div id="she" class="two" style="margin-top:10px"><label>Game <input id="shg" maxlength="80" placeholder="for example its name and region"></label><label>Note <input id="shn" maxlength="300" placeholder="what works, who made it"></label></div>
-  <div class="row"><button id="shd" class="p">Export to a file</button><label class="btn">Import a file<input type="file" id="shf" accept=".json,application/json"></label></div>
+  <div class="row"><button id="shd" class="p">Export to a file</button><button id="sht" title="A payload of its own with only the ticked things, which works without memps">Make a trainer</button><label class="btn">Import a file<input type="file" id="shf" accept=".json,application/json"></label></div>
   <p class="d" id="shm"></p></div>
  <p class="d" id="none">Press Keep on a result, then change or hold it here. Save makes memps find it by itself next time.</p>
  <div id="look" hidden style="margin-top:8px"><div class="row"><span class="d grow"></span><button class="s" id="lstop">Stop</button></div><div class="bar" style="margin-top:6px"><i></i></div></div>
@@ -406,19 +406,43 @@ async function shareList(again) { /* again: the values have changed meanwhile, o
   const off = new Set(again ? [...$('shl').querySelectorAll('input:not(:checked)')].map(i => i.dataset.n) : []), box = (value, n) => el('input', { type: 'checkbox', checked: !off.has(n), value, 'data-n': n });
   ex = await api('/api/table/export'); ex.patches = await api('/api/patches');
   $('shl').replaceChildren(...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
-  const any = ex.values.length + ex.patches.length; $('she').hidden = $('shd').hidden = !any;
+  const any = ex.values.length + ex.patches.length; $('she').hidden = $('shd').hidden = $('sht').hidden = !any;
   if (!again) $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
 }
 $('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
-$('shd').onclick = act(async () => {
+/* What is ticked: values, changes, and the signatures that belong to the values. */
+async function ticked() {
   const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => i.value));
   ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has('' + v.id)), pl = (await api('/api/patches')).filter(p => on.has('p' + p.id));
   if (!l.length && !pl.length) throw new Error('Tick at least one value.');
   const from = new Set(l.flatMap(v => v.ways.map(w => w.replace(/^\[*/, '').replace(/\].*/, '')))), sg = ex.signatures.filter(g => g.version === ex.version && from.has(g.at));
+  return { l, pl, sg };
+}
+const fileName = end => ((ex.title_id || 'game') + '_' + ($('shg').value.trim() || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + end;
+function download(name, parts, type) { const a = el('a', { download: name }); a.href = URL.createObjectURL(new Blob(parts, { type })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); }
+$('shd').onclick = act(async () => {
+  const { l, pl, sg } = await ticked();
   const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
     values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now, ...(p.parts ? { parts: p.parts } : {}) })) } : {}) };
-  const a = el('a', { download: ((ex.title_id || 'game') + '_' + (f.game || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + '.memps.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2) + '\n'], { type: 'application/json' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
+  download(fileName('.memps.json'), [JSON.stringify(f, null, 2) + '\n'], 'application/json');
   $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (sg.length ? ' with signatures for updates' : '') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
+});
+/* trainer.elf as it comes with memps has an empty place in it. What it is for is put there, here in the browser. */
+$('sht').onclick = act(async () => {
+  const { l, pl, sg } = await ticked(), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
+  if (many && !confirm((many === 1 ? 'One value has' : many + ' values have') + ' more than 256 ways left, so a trainer may not find ' + (many === 1 ? 'it' : 'them') + ' next time. Better start the game anew once or twice first and say where the value is. Make it anyway?')) return;
+  const lines = ['info ' + enc({ title_id: ex.title_id, name: S.name.slice(0, 60), version: ex.version, game: $('shg').value.trim(), note: $('shn').value.trim() }),
+    ...sg.map(g => 'sig ' + enc({ at: g.at, add: g.add, disp: g.disp, end: g.end, bytes: g.bytes, version: ex.version })),
+    ...pl.map(p => 'patch ' + enc({ how: p.kind, at: p.at, was: p.was, bytes: p.now, parts: p.parts || '', name: p.name.slice(0, 60) })),
+    ...l.map(v => 'value ' + enc({ name: v.name, type: v.type, len: v.len, value: v.value ?? '', version: ex.version, ways: v.ways.slice(0, 64).join('\n') }))];
+  const text = new TextEncoder().encode(lines.join('\n')), r = await fetch('/trainer.elf'); if (!r.ok) throw new Error('memps has no trainer in it.');
+  const elf = new Uint8Array(await r.arrayBuffer()), mark = [...'MEMPS-TRAINER-DATA-1'].map(c => c.charCodeAt(0));
+  let at = elf.indexOf(mark[0]); while (at >= 0 && !mark.every((c, i) => elf[at + i] === c)) at = elf.indexOf(mark[0], at + 1);
+  if (at < 0) throw new Error('memps has no trainer in it.');
+  if (text.length >= 256 * 1024) throw new Error('That is too much for a trainer. Untick something, or narrow the ways down first.');
+  new DataView(elf.buffer).setUint32(at + 20, text.length, true); elf.set(text, at + 24);
+  download(fileName('_trainer.elf'), [elf], 'application/octet-stream');
+  $('shm').textContent = 'Send this file to the console as you did with memps, and open port 9780 instead of 9778. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (l.some(v => v.value === null) ? ' Values without a number get one there.' : '');
 });
 $('shf').onchange = act(async () => {
   const file = $('shf').files[0]; if (!file) return;

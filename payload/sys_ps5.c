@@ -17,7 +17,7 @@
 
 #include <ps5/kernel.h>
 
-const char *const SYS_DATA_DIR = "/data/memps";
+const char *const SYS_DATA_DIR = TRAINER ? "/data/memps-trainer" : "/data/memps"; /* both can run at once */
 const size_t      SYS_PAGE = 0x4000;
 
 typedef struct {
