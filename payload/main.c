@@ -1,0 +1,467 @@
+/* memps payload: a web page on the console to look for values in a running game's memory,
+ * change them, and hold them. Made for one's own console and for games played alone. */
+#include "app.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#define REQ_CAP   (16 * 1024)
+#define MAX_CONNS 24
+
+static atomic_int conns;
+
+/* The process that is being looked at. */
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static proc_t          game;
+static int             paused;
+
+/* ---------- small helpers ---------- */
+
+typedef struct {
+    int  fd;
+    char method[8];
+    char path[1024];
+    char query[512];
+    char head[REQ_CAP];
+    char body[8 * 1024];
+} req_t;
+
+static int send_all(int fd, const void *p, size_t n) {
+    const char *b = p;
+    while (n) {
+        ssize_t r = send(fd, b, n, MSG_NOSIGNAL);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) return -1;
+        b += r;
+        n -= (size_t)r;
+    }
+    return 0;
+}
+
+static void reply(req_t *q, int status, const char *type, const void *body, size_t n) {
+    char h[512];
+    int m = snprintf(h, sizeof h,
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                     "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
+                     status, status < 300 ? "OK" : "Error", type, n);
+    if (send_all(q->fd, h, (size_t)m) == 0 && strcmp(q->method, "HEAD") != 0) send_all(q->fd, body, n);
+}
+
+static void reply_text(req_t *q, int status, const char *s) {
+    reply(q, status, "text/plain; charset=utf-8", s, strlen(s));
+}
+
+static int header(const char *head, const char *name, char *out, size_t cap) {
+    size_t n = strlen(name);
+    for (const char *l = strstr(head, "\r\n"); l; l = strstr(l, "\r\n")) {
+        l += 2;
+        if (strncasecmp(l, name, n) == 0 && l[n] == ':') {
+            l += n + 1;
+            while (*l == ' ' || *l == '\t') l++;
+            size_t k = strcspn(l, "\r\n");
+            if (k >= cap) return -1;
+            memcpy(out, l, k);
+            out[k] = 0;
+            return 1;
+        }
+    }
+    *out = 0;
+    return 0;
+}
+
+static int hexval(int c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10
+         : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+/* One value out of a=b&c=d, decoded. 1 found, 0 not there, -1 too long. */
+static int form(const char *s, const char *name, char *out, size_t cap) {
+    size_t n = strlen(name);
+    *out = 0;
+    while (*s) {
+        size_t len = strcspn(s, "&");
+        if (len > n && !strncmp(s, name, n) && s[n] == '=') {
+            size_t o = 0;
+            for (size_t i = n + 1; i < len; i++) {
+                int c = (unsigned char)s[i];
+                if (c == '+') c = ' ';
+                else if (c == '%' && i + 2 < len && hexval(s[i + 1]) >= 0 && hexval(s[i + 2]) >= 0) {
+                    c = hexval(s[i + 1]) << 4 | hexval(s[i + 2]);
+                    i += 2;
+                }
+                if (!c || o + 1 >= cap) return -1;
+                out[o++] = (char)c;
+            }
+            out[o] = 0;
+            return 1;
+        }
+        if (len == n + 1 && !strncmp(s, name, n) && s[n] == '=') return 1;
+        s += len;
+        if (*s) s++;
+    }
+    return 0;
+}
+
+static int only(const char *s, const char *set) { return *s && s[strspn(s, set)] == 0; }
+
+size_t json_str(char *out, size_t cap, const char *s) {
+    size_t o = 0;
+    for (; *s && o + 8 < cap; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
+        else if (c < 0x20) o += (size_t)snprintf(out + o, cap - o, "\\u%04x", c);
+        else out[o++] = (char)c;
+    }
+    out[o] = 0;
+    return o;
+}
+
+/* ---------- the API ---------- */
+
+static int form_int(const char *s, const char *name, int none) {
+    char b[16];
+    return form(s, name, b, sizeof b) == 1 && *b ? atoi(b) : none;
+}
+
+static int form_addr(const char *s, uint64_t *out) {
+    char b[24];
+    if (form(s, "a", b, sizeof b) != 1) return -1;
+    const char *p = b[0] == '0' && (b[1] == 'x' || b[1] == 'X') ? b + 2 : b;
+    if (!only(p, "0123456789abcdefABCDEF") || strlen(p) > 16) return -1;
+    *out = strtoull(p, NULL, 16);
+    return 0;
+}
+
+static int current(void) {
+    pthread_mutex_lock(&lock);
+    int pid = game.pid;
+    pthread_mutex_unlock(&lock);
+    return pid;
+}
+
+/* With the lock held. */
+static void let_go(void) {
+    scan_reset();
+    table_clear();
+    if (paused && game.pid && sys_alive(game.pid)) sys_pause(game.pid, 0);
+    paused = 0;
+    memset(&game, 0, sizeof game);
+}
+
+static void state(req_t *q) {
+    char out[2048], s[900], name[400];
+    scan_state(s, sizeof s);
+    pthread_mutex_lock(&lock);
+    json_str(name, sizeof name, game.name);
+    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"scan\":%s}",
+                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", s);
+    pthread_mutex_unlock(&lock);
+    reply(q, 200, "application/json", out, (size_t)n);
+}
+
+static void procs(req_t *q) {
+    int n = 0;
+    proc_t *p = sys_procs(&n);
+    char *out = p ? malloc((size_t)n * 500 + 16) : NULL;
+    if (!out) { free(p); reply_text(q, 500, "the console gave no list of what is running"); return; }
+    size_t at = 1;
+    out[0] = '[';
+    for (int i = 0; i < n; i++) {
+        if (p[i].system) continue;
+        char name[400];
+        json_str(name, sizeof name, p[i].name);
+        at += (size_t)sprintf(out + at, "%s{\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"size\":%llu}", at > 1 ? "," : "", p[i].pid, name, p[i].title_id, (unsigned long long)p[i].resident);
+    }
+    out[at++] = ']';
+    reply(q, 200, "application/json", out, at);
+    free(out);
+    free(p);
+}
+
+static void attach(req_t *q) {
+    int pid = form_int(q->body, "pid", 0), n = 0, found = 0;
+    proc_t *p = pid > 0 ? sys_procs(&n) : NULL;
+    pthread_mutex_lock(&lock);
+    if (pid == 0) { let_go(); found = 1; }
+    for (int i = 0; i < n; i++) if (p[i].pid == pid && !p[i].system) {
+        let_go();
+        game = p[i];
+        found = 1;
+        app_log("looking at %s %s (%d)", game.title_id, game.name, pid);
+    }
+    pthread_mutex_unlock(&lock);
+    free(p);
+    if (found) reply_text(q, 200, "ok"); else reply_text(q, 404, "it isn't running any more");
+}
+
+static void do_pause(req_t *q) {
+    int on = form_int(q->body, "on", 0), rc = -1;
+    pthread_mutex_lock(&lock);
+    if (game.pid && sys_alive(game.pid) && (rc = sys_pause(game.pid, on)) == 0) paused = on;
+    pthread_mutex_unlock(&lock);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "the game could not be paused");
+}
+
+static void do_scan(req_t *q) {
+    char type[8], op[12], v[512], v2[64], err[200] = "bad request";
+    int t, o = -1, rc = -1;
+    if (form(q->body, "type", type, sizeof type) < 0 || form(q->body, "op", op, sizeof op) != 1 || form(q->body, "v", v, sizeof v) < 0 || form(q->body, "v2", v2, sizeof v2) < 0) { reply_text(q, 400, "that is too long"); return; }
+    for (int i = 0; i < OP_COUNT; i++) if (!strcmp(op, OP_NAMES[i])) o = i;
+    pthread_mutex_lock(&lock);
+    int pid = game.pid, stopped = paused;
+    pthread_mutex_unlock(&lock);
+    int hold = form_int(q->body, "pause", 0) && !stopped; /* paused by hand stays paused */
+    if (!pid) snprintf(err, sizeof err, "choose a game first");
+    else if (o >= 0 && form_int(q->body, "first", 0)) { if ((t = type_of(type)) >= 0) rc = scan_start(pid, t, o, v, v2, form_int(q->body, "aligned", 1), hold, err, sizeof err); }
+    else if (o >= 0) rc = scan_next(o, v, v2, hold, err, sizeof err);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
+}
+
+static void results(req_t *q) {
+    char f[24] = "";
+    int n = form_int(q->query, "n", 50);
+    form(q->query, "from", f, sizeof f);
+    size_t len;
+    char *b = scan_results(strtoull(f, NULL, 10), n < 1 ? 1 : n > 200 ? 200 : n, &len);
+    if (b) reply(q, 200, "application/json", b, len); else reply_text(q, 500, "out of memory");
+    free(b);
+}
+
+static void table(req_t *q, const char *what) {
+    char s[512], type[8], err[200] = "it isn't in the list any more";
+    int id = form_int(q->body, "id", 0), rc = -1, t;
+    uint64_t a;
+    if (!strcmp(what, "add")) {
+        snprintf(err, sizeof err, "there is no data that can be changed at this address");
+        if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form_addr(q->body, &a) == 0 && form(q->body, "label", s, 64) >= 0 && current())
+            rc = table_add(current(), a, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
+    } else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");
+    else if (!strcmp(what, "set")) rc = table_set(id, s, err, sizeof err);
+    else if (!strcmp(what, "hold")) { snprintf(err, sizeof err, "this address can't be held"); rc = table_hold(id, atoi(s)); }
+    else if (!strcmp(what, "label")) rc = table_label(id, s);
+    else if (!strcmp(what, "del")) rc = table_del(id);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
+}
+
+/* 256 bytes from an address on; -- where nothing is. */
+static void memory(req_t *q) {
+    uint64_t a;
+    int pid = current();
+    if (!pid || form_addr(q->query, &a) != 0) { reply_text(q, 400, "not an address"); return; }
+    a &= ~15ull;
+    char out[256 * 2 + 64];
+    int at = snprintf(out, sizeof out, "{\"a\":\"%llx\",\"b\":\"", (unsigned long long)a), any = 0;
+    for (int i = 0; i < 256; i += 16) {
+        uint8_t b[16];
+        int ok = mem_ok(pid, a + (uint64_t)i, 16, 0) && sys_read(pid, a + (uint64_t)i, b, 16) == 16;
+        any |= ok;
+        for (int k = 0; k < 16; k++) at += ok ? sprintf(out + at, "%02x", b[k]) : sprintf(out + at, "--");
+    }
+    at += sprintf(out + at, "\"}");
+    if (any) reply(q, 200, "application/json", out, (size_t)at); else reply_text(q, 404, "there is no data at this address");
+}
+
+static void quit(req_t *q) {
+    pthread_mutex_lock(&lock);
+    let_go();
+    app_log("stopped by request");
+    reply_text(q, 200, "bye");
+    shutdown(q->fd, SHUT_RDWR);
+    close(q->fd);
+    _exit(0);
+}
+
+/* ---------- requests ---------- */
+
+/* Only an IP address or localhost: a web site that points its own name at the
+ * console (DNS rebinding) is turned away. */
+static int host_ok(const char *head) {
+    char h[128];
+    if (header(head, "Host", h, sizeof h) != 1) return 0;
+    h[strcspn(h, ":")] = 0;
+    return !strcmp(h, "localhost") || only(h, "0123456789.");
+}
+
+static int read_request(req_t *q) {
+    size_t n = 0;
+    char *end;
+    for (;;) {
+        ssize_t r = recv(q->fd, q->head + n, sizeof q->head - 1 - n, 0);
+        if (r <= 0) return -1;
+        n += (size_t)r;
+        q->head[n] = 0;
+        if ((end = strstr(q->head, "\r\n\r\n"))) break;
+        if (n + 1 >= sizeof q->head) return -1;
+    }
+    size_t body_at = (size_t)(end + 4 - q->head), have = n - body_at;
+    char len[24];
+    char target[1536];
+    if (sscanf(q->head, "%7s %1535s", q->method, target) != 2) return -1;
+    char *qm = strchr(target, '?');
+    if (qm) *qm++ = 0;
+    if (strlen(target) >= sizeof q->path || (qm && strlen(qm) >= sizeof q->query)) return -1;
+    strcpy(q->path, target);
+    strcpy(q->query, qm ? qm : "");
+    size_t want = header(q->head, "Content-Length", len, sizeof len) == 1 ? strtoul(len, NULL, 10) : 0;
+    if (want >= sizeof q->body || have > want) return -1;
+    memcpy(q->body, q->head + body_at, have);
+    while (have < want) {
+        ssize_t r = recv(q->fd, q->body + have, want - have, 0);
+        if (r <= 0) return -1;
+        have += (size_t)r;
+    }
+    q->body[want] = 0;
+    end[2] = 0; /* the head alone from here on */
+    return 0;
+}
+
+static void route(req_t *q) {
+    int get = !strcmp(q->method, "GET") || !strcmp(q->method, "HEAD"), post = !strcmp(q->method, "POST");
+    const char *p = q->path;
+    if (!host_ok(q->head)) { reply_text(q, 403, "open this page by the console's IP address"); return; }
+    if (get && !strcmp(p, "/")) { reply(q, 200, "text/html; charset=utf-8", page_start, (size_t)(page_end - page_start)); return; }
+    if (get && !strcmp(p, "/api/state")) { state(q); return; }
+    if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
+    if (get && !strcmp(p, "/api/results")) { results(q); return; }
+    if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
+    if (get && !strcmp(p, "/api/table")) {
+        size_t n;
+        char *b = table_json(&n);
+        if (b) reply(q, 200, "application/json", b, n);
+        free(b);
+        return;
+    }
+    if (get && !strcmp(p, "/api/log")) {
+        char *b = malloc(48 * 1024);
+        if (b) reply(q, 200, "text/plain; charset=utf-8", b, log_tail(b, 48 * 1024));
+        free(b);
+        return;
+    }
+    if (post) {
+        /* A page from another site cannot add this header without asking first. */
+        char x[8];
+        if (header(q->head, "X-Memps", x, sizeof x) != 1) { reply_text(q, 403, "missing X-Memps header"); return; }
+        if (!strcmp(p, "/api/attach")) { attach(q); return; }
+        if (!strcmp(p, "/api/pause")) { do_pause(q); return; }
+        if (!strcmp(p, "/api/scan")) { do_scan(q); return; }
+        if (!strcmp(p, "/api/scan/cancel")) { scan_cancel(); reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/scan/undo")) { if (scan_undo() == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "there is nothing to go back to"); return; }
+        if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
+        if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
+        if (!strcmp(p, "/api/quit")) { quit(q); return; }
+    }
+    reply_text(q, 404, "not found");
+}
+
+static void *serve(void *arg) {
+    req_t *q = arg;
+    if (read_request(q) == 0) route(q);
+    shutdown(q->fd, SHUT_WR);
+    close(q->fd);
+    free(q);
+    atomic_fetch_sub(&conns, 1);
+    return NULL;
+}
+
+/* ---------- start ---------- */
+
+static int listen_on(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    if (fd < 0) return -1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(APP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(fd, 32) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* An older copy still running is asked to leave. */
+static void ask_to_leave(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(APP_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    static const char r[] = "POST /api/quit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Memps: 1\r\nContent-Length: 0\r\n\r\n";
+    char b[64];
+    struct timeval tv = { .tv_sec = 5 };
+    if (fd < 0) return;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0 && send_all(fd, r, sizeof r - 1) == 0) while (recv(fd, b, sizeof b, 0) > 0) {}
+    close(fd);
+}
+
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    sys_boot();
+    mkdir(SYS_DATA_DIR, 0755);
+    int ls = listen_on();
+    for (int i = 0; ls < 0 && i < 20; i++) {
+        if (i == 0) ask_to_leave();
+        usleep(250 * 1000);
+        ls = listen_on();
+    }
+    if (ls < 0) {
+        app_log("port %d is taken (%s)", APP_PORT, strerror(errno));
+        sys_notify("memps: could not open its port");
+        return 1;
+    }
+    char path[256], ip[64] = "", msg[160];
+    snprintf(path, sizeof path, "%s/log.txt", SYS_DATA_DIR);
+    log_open(path);
+    app_log("memps " APP_VERSION);
+    scan_reset(); /* files from before */
+    table_run();
+    if (sys_lan_ip(ip, sizeof ip) != 0) snprintf(ip, sizeof ip, "<PS5 IP>");
+    snprintf(msg, sizeof msg, "memps " APP_VERSION "\nhttp://%s:%d", ip, APP_PORT);
+    sys_notify(msg);
+    app_log("open http://%s:%d", ip, APP_PORT);
+
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&at, 512 * 1024);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) {
+            /* Rest mode takes the network away and can leave the listener dead. */
+            if (errno == EINTR || errno == ECONNABORTED) continue;
+            app_log("accept: %s, opening the port again", strerror(errno));
+            close(ls);
+            while ((ls = listen_on()) < 0) sleep(1);
+            continue;
+        }
+        struct timeval tv = { .tv_sec = 20 };
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+        req_t *q = atomic_load(&conns) < MAX_CONNS ? calloc(1, sizeof *q) : NULL;
+        if (!q) { close(fd); continue; }
+        q->fd = fd;
+        atomic_fetch_add(&conns, 1);
+        pthread_t t;
+        if (pthread_create(&t, &at, serve, q) != 0) {
+            atomic_fetch_sub(&conns, 1);
+            close(fd);
+            free(q);
+        }
+    }
+}

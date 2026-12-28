@@ -1,0 +1,75 @@
+/* What may be touched.
+ *
+ * Only data: areas that can be read and written and hold no code. Firmware 14 keeps the
+ * code of PS5 games where nothing can read it, and there is nothing to find there anyway. */
+#include "app.h"
+
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* Firmware 14 puts a page of the system's own code here in every process. */
+#define SYSTEM_PAGE     0x800000000ull
+#define SYSTEM_PAGE_END 0x800004000ull
+
+static int data_area(const map_t *m) {
+    return (m->prot & (MAP_R | MAP_W | MAP_X)) == (MAP_R | MAP_W) && m->end > m->start &&
+           !(m->start < SYSTEM_PAGE_END && m->end > SYSTEM_PAGE);
+}
+
+map_t *mem_data(int pid, int *n) {
+    int all = 0, k = 0;
+    map_t *m = sys_maps(pid, &all);
+    if (!m) return NULL;
+    for (int i = 0; i < all; i++) {
+        if (!data_area(&m[i])) continue;
+        if (k && m[k - 1].end == m[i].start) m[k - 1].end = m[i].end;
+        else m[k++] = m[i];
+    }
+    *n = k;
+    return m;
+}
+
+int mem_ok(int pid, uint64_t addr, size_t len, int write) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static map_t *maps;
+    static int count, of;
+    static time_t when;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    (void)write; /* the same areas for both, for now */
+    if (!len || addr + len < addr) return 0;
+    pthread_mutex_lock(&lock);
+    if (!maps || of != pid || now.tv_sec - when >= 2) {
+        free(maps);
+        maps = mem_data(pid, &count);
+        of = pid;
+        when = now.tv_sec;
+    }
+    int ok = 0;
+    for (int lo = 0, hi = maps ? count - 1 : -1; lo <= hi;) {
+        int mid = (lo + hi) / 2;
+        if (addr < maps[mid].start) hi = mid - 1;
+        else if (addr >= maps[mid].end) lo = mid + 1;
+        else { ok = addr + len <= maps[mid].end; break; }
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok) {
+    size_t at = 0, good = 0, pages = (len + SYS_PAGE - 1) / SYS_PAGE;
+    memset(ok, 0, pages);
+    while (at < len) {
+        size_t got = sys_read(pid, addr + at, buf + at, len - at);
+        size_t end = at + got == len ? len : (at + got) / SYS_PAGE * SYS_PAGE;
+        for (; at < end; at += SYS_PAGE) { ok[at / SYS_PAGE] = 1; good++; }
+        if (at >= len) break;
+        /* This page isn't there: go on behind it. */
+        size_t skip = SYS_PAGE < len - at ? SYS_PAGE : len - at;
+        memset(buf + at, 0, skip);
+        at += skip;
+    }
+    return good;
+}

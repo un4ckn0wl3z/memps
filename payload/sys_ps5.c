@@ -1,0 +1,195 @@
+/* Everything that is only true on the console. */
+#include "app.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/param.h>
+#include <sys/mount.h>
+#include <sys/proc.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <unistd.h>
+
+#include <ps5/kernel.h>
+
+const char *const SYS_DATA_DIR = "/data/memps";
+const size_t      SYS_PAGE = 0x4000;
+
+#define AUTHID_SYSTEM   0x4801000000000013ull
+#define AUTHID_COREDUMP 0x4800000000000006ull /* the one that mdbg_call answers to */
+
+typedef struct {
+    char reserved[45];
+    char message[3075];
+} notify_t;
+
+typedef struct {
+    uint32_t app_id;
+    uint64_t unknown1;
+    uint32_t app_type;
+    char     title_id[10];
+    char     unknown2[0x3c];
+} app_info_t;
+
+typedef struct { unsigned long type, op; } mdbg_cmd_t;
+typedef struct { int pid; unsigned long addr, buf, len; } mdbg_args_t;
+typedef struct { int status; unsigned long len; } mdbg_res_t;
+
+int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
+int sceKernelGetAppInfo(pid_t, app_info_t *);
+int sceNetCtlInit(void);
+int sceNetCtlGetInfo(int, void *);
+int mdbg_call(mdbg_cmd_t *, mdbg_args_t *, mdbg_res_t *);
+
+/* Only this process: root, the real file system, a system identity. */
+void sys_boot(void) {
+    pid_t pid = getpid();
+    int uid = getuid(), rc = 0;
+    if (uid != 0) {
+        rc |= kernel_set_ucred_uid(pid, 0);
+        rc |= kernel_set_ucred_ruid(pid, 0);
+        rc |= kernel_set_ucred_svuid(pid, 0);
+    }
+    if (access("/user/app", F_OK) != 0) {
+        intptr_t root = kernel_get_root_vnode();
+        if (root) {
+            rc |= kernel_set_proc_rootdir(pid, root);
+            rc |= kernel_set_proc_jaildir(pid, 0);
+        }
+    }
+    rc |= kernel_set_ucred_authid(pid, AUTHID_SYSTEM);
+    uint8_t caps[16];
+    memset(caps, 0xff, sizeof caps);
+    rc |= kernel_set_ucred_caps(pid, caps);
+    app_log("boot: fw=%08x uid=%d files=%s rc=%d", kernel_get_fw_version(), uid, access("/user/app", F_OK) == 0 ? "ok" : "NO", rc);
+}
+
+void sys_notify(const char *text) {
+    static notify_t r;
+    memset(&r, 0, sizeof r);
+    snprintf(r.message, sizeof r.message, "%s", text);
+    sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
+}
+
+int sys_lan_ip(char *out, size_t cap) {
+    char info[512];
+    memset(info, 0, sizeof info);
+    sceNetCtlInit(); /* an error means it is up already */
+    if (sceNetCtlGetInfo(14 /* IP address */, info) != 0 || !info[0]) return -1;
+    info[sizeof info - 1] = 0;
+    snprintf(out, cap, "%s", info);
+    return 0;
+}
+
+long long sys_free_bytes(const char *path) {
+    struct statfs st;
+    return statfs(path, &st) == 0 ? (long long)st.f_bavail * (long long)st.f_bsize : -1;
+}
+
+/* The system hands these lists out one at a time. */
+static pthread_mutex_t list_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint8_t *query(int what, int arg, size_t *len) {
+    int mib[4] = { CTL_KERN, KERN_PROC, what, arg };
+    uint8_t *b = NULL;
+    pthread_mutex_lock(&list_lock);
+    for (int i = 0; i < 4; i++) {
+        size_t n = 0;
+        if (sysctl(mib, 4, NULL, &n, NULL, 0) != 0 || !n || n > 64u << 20) break;
+        n += n / 4 + 4096; /* it may grow until the second call */
+        if (!(b = calloc(1, n))) break;
+        if (sysctl(mib, 4, b, &n, NULL, 0) == 0) { *len = n; break; }
+        free(b);
+        b = NULL;
+        if (errno != ENOMEM) break;
+    }
+    pthread_mutex_unlock(&list_lock);
+    return b;
+}
+
+proc_t *sys_procs(int *count) {
+    size_t len = 0;
+    uint8_t *b = query(KERN_PROC_PROC, 0, &len);
+    if (!b) return NULL;
+    proc_t *out = NULL;
+    int n = 0;
+    for (size_t at = 0; at + sizeof(struct kinfo_proc) <= len;) {
+        const struct kinfo_proc *k = (const void *)(b + at);
+        if (k->ki_structsize < (int)sizeof *k) break;
+        at += (size_t)k->ki_structsize;
+        if (k->ki_pid <= 0 || k->ki_pid == getpid() || k->ki_stat == SZOMB) continue;
+        proc_t *o = realloc(out, (size_t)(n + 1) * sizeof *o);
+        if (!o) break;
+        out = o;
+        proc_t *p = &out[n++];
+        memset(p, 0, sizeof *p);
+        p->pid = k->ki_pid;
+        snprintf(p->name, sizeof p->name, "%s", k->ki_comm);
+        p->resident = (uint64_t)k->ki_rssize * PAGE_SIZE;
+        app_info_t a;
+        memset(&a, 0, sizeof a);
+        if (sceKernelGetAppInfo(k->ki_pid, &a) == 0 && (!strncmp(a.title_id, "CUSA", 4) || !strncmp(a.title_id, "PPSA", 4)))
+            snprintf(p->title_id, sizeof p->title_id, "%.9s", a.title_id);
+        /* The rest, but for payloads, is the console's own. */
+        p->system = !*p->title_id && !strstr(p->name, ".elf") && !strstr(p->name, "payload") && !strstr(p->name, "homebrew") && !strstr(p->name, "memps");
+    }
+    free(b);
+    *count = n;
+    return out ? out : calloc(1, sizeof *out);
+}
+
+int sys_alive(int pid) { return kill(pid, 0) == 0 || errno == EPERM; }
+
+map_t *sys_maps(int pid, int *count) {
+    size_t len = 0;
+    uint8_t *b = query(KERN_PROC_VMMAP, pid, &len);
+    if (!b) return NULL;
+    map_t *out = NULL;
+    int n = 0, cap = 0;
+    for (size_t at = 0; at + offsetof(struct kinfo_vmentry, kve_path) <= len;) {
+        const struct kinfo_vmentry *k = (const void *)(b + at);
+        if (k->kve_structsize < (int)offsetof(struct kinfo_vmentry, kve_path)) break; /* the empty end */
+        at += (size_t)k->kve_structsize;
+        if (k->kve_end <= k->kve_start) continue;
+        if (n == cap) {
+            map_t *o = realloc(out, (size_t)(cap = cap ? cap * 2 : 256) * sizeof *o);
+            if (!o) break;
+            out = o;
+        }
+        out[n++] = (map_t){ k->kve_start, k->kve_end, (k->kve_protection & KVME_PROT_READ ? MAP_R : 0) | (k->kve_protection & KVME_PROT_WRITE ? MAP_W : 0) | (k->kve_protection & KVME_PROT_EXEC ? MAP_X : 0) };
+    }
+    free(b);
+    *count = n;
+    return out ? out : calloc(1, sizeof *out);
+}
+
+/* The system's own way to look into a process. It checks each page and answers with an error
+ * where nothing may be read. Going to physical memory instead would be faster, but touching
+ * the protected code of firmware 14 that way turns the console off.
+ *
+ * The SDK has mdbg_copyout for this, but that says "fine" when only a part was read. */
+static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t len) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* the identity belongs to the whole process */
+    size_t done = 0;
+    pthread_mutex_lock(&lock);
+    if (kernel_set_ucred_authid(getpid(), AUTHID_COREDUMP) == 0) {
+        while (done < len) {
+            mdbg_cmd_t c = { 1, op };
+            mdbg_args_t a = { pid, addr + done, (unsigned long)buf + done, len - done };
+            mdbg_res_t r = { 0, 0 };
+            if (mdbg_call(&c, &a, &r) != 0 || !r.len || r.len > len - done) break;
+            done += r.len;
+        }
+        kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
+    }
+    pthread_mutex_unlock(&lock);
+    return done;
+}
+
+size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) { return memop(0x12, pid, addr, buf, len); }
+size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) { return memop(0x13, pid, addr, (void *)(uintptr_t)buf, len); }
+int    sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }

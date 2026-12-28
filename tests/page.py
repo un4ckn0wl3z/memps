@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""The page in a real browser, by hand (needs playwright): the practice target from the first scan
+to a held value. Leaves pictures in the folder given."""
+import os, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = sys.argv[1]
+t = subprocess.Popen([R + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); h = subprocess.Popen([R + "/payload/memps-host"], stdout=subprocess.DEVNULL); time.sleep(.6)
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(); g = b.new_page(viewport={"width": 460, "height": 480}); g.goto("http://127.0.0.1:9779")
+        w = b.new_page(viewport={"width": 1180, "height": 760}); errs = []; w.on("pageerror", lambda e: errs.append(str(e))); w.on("console", lambda m: m.type == "error" and errs.append(m.text))
+        w.goto("http://127.0.0.1:9778"); w.wait_for_selector(".proc"); w.screenshot(path=out + "/pick.png"); w.click(".proc")
+        w.wait_for_selector("#scan:visible"); w.fill("#v", "100"); w.click("#go"); w.wait_for_selector("text=/found in/")
+        g.click("text=Take damage"); g.wait_for_selector("text=93"); w.fill("#v", "93"); w.click("#go"); w.wait_for_function("document.querySelector('#go').textContent=='Next scan' && document.querySelectorAll('#res tbody tr').length==1")
+        w.click("#res button:has-text('Keep')"); w.fill("#t .lb", "Health"); w.press("#t .lb", "Tab"); w.wait_for_timeout(300)
+        w.fill("#t .ed", "9999"); w.press("#t .ed", "Enter"); w.wait_for_timeout(300); w.check("#t input[type=checkbox]"); w.wait_for_timeout(300)
+        g.click("text=Take damage"); g.wait_for_timeout(900); assert "9999" in g.inner_text("#v"), g.inner_text("#v")
+        w.click("#res a.m"); w.wait_for_selector("#hex .h"); w.wait_for_timeout(1300); w.mouse.move(5, 5); w.screenshot(path=out + "/page.png")
+        g.screenshot(path=out + "/target.png")
+        m = b.new_page(viewport={"width": 390, "height": 800}, device_scale_factor=2); m.goto("http://127.0.0.1:9778"); m.wait_for_selector("#t tbody tr"); m.screenshot(path=out + "/phone.png")
+        assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide for a phone"
+        w.select_option("#op", "between"); assert w.is_visible("#v2"); w.click("#undo"); w.wait_for_timeout(500); w.click("#reset"); w.wait_for_timeout(500); w.select_option("#op", "unknown"); assert not w.is_visible("#v")
+        w.click("#go"); w.wait_for_function("document.querySelector('#go').textContent=='Next scan' && !document.querySelector('#go').disabled"); w.wait_for_timeout(600); w.click("text=More >> nth=-1"); w.wait_for_timeout(500); assert "51 to 100" in w.inner_text("#res")
+        w.fill("#ma", "zz"); w.press("#ma", "Enter"); w.wait_for_timeout(500); assert "not an address" in w.inner_text("#hex")
+        w.click("#leave"); w.wait_for_selector(".proc"); assert not errs, errs; print("ok"); b.close()
+finally: t.kill(); h.kill()

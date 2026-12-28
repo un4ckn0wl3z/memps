@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""The payload's Linux build against processes of known content: every scan is worked out
+a second time here with numpy. HOST_FLAGS="-fsanitize=address,undefined -g" checks memory use."""
+import json, mmap, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import numpy as np
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); W = tempfile.mkdtemp(prefix="memps-"); procs, fails = [], []
+def check(name, ok, extra=""):
+    print(("ok   " if ok else "FAIL ") + name + (f"  {extra}" if not ok else ""), flush=True); ok or fails.append(name)
+subprocess.run(["make", "-s", "-B", "-C", ROOT + "/payload", "host", "HOST_FLAGS=" + os.environ.get("HOST_FLAGS", "")], check=True)
+subprocess.run(["make", "-s", "-C", ROOT + "/target", "host"], check=True); subprocess.run(["cc", "-O1", "-o", W + "/blob", ROOT + "/tests/blob.c"], check=True)
+def http(port, path, body=None, headers={}):
+    q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=None if body is None else urllib.parse.urlencode(body).encode(), headers=headers)
+    try: r = urllib.request.urlopen(q, timeout=30); b, c = r.read(), r.status
+    except urllib.error.HTTPError as e: b, c = e.read(), e.code
+    return c, json.loads(b) if b[:1] in b"[{" and b else b.decode()
+def M(path, **body): return http(9778, path, body if body or path.split("?")[0].split("/")[2] in ("scan", "attach", "pause", "table", "quit") and path != "/api/table" else None, {"X-Memps": "1"})
+def T(do=None): return http(9779, "/do/" + do if do else "/state", {} if do else None)[1]
+def wait():
+    while (s := M("/api/state")[1]["scan"])["busy"]: time.sleep(.02)
+    return s
+def scan(op, v="", **k):
+    c, t = M("/api/scan", op=op, v=v, **k); return wait() if c == 200 else {"error": t, "count": -1}
+def found():
+    n, out = M("/api/results?n=1")[1]["count"], []
+    while len(out) < n: out += M(f"/api/results?n=200&from={len(out)}")[1]["items"]
+    return out
+def start(cmd, **env): p = subprocess.Popen(cmd, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); procs.append(p); return p
+try:
+    shutil.rmtree("/tmp/memps-host", ignore_errors=True)
+    procs.append(subprocess.Popen([ROOT + "/payload/memps-host"], stdout=open(W + "/log", "w"), stderr=subprocess.STDOUT)); start([ROOT + "/target/target-host"], TITLE_ID="CUSA99999")
+    for _ in range(100):
+        try: M("/api/state"); T(); break
+        except OSError: time.sleep(.05)
+    # ---- the practice target, as a person would ----
+    l = M("/api/procs")[1]; g = [p for p in l if p["title_id"] == "CUSA99999"]
+    check("the list shows games, not the system's processes", len(g) == 1 and not any(p["name"] in ("systemd", "bash", "python3") for p in l), l)
+    check("a system process can't be opened", M("/api/attach", pid=os.getpid())[0] == 404)
+    check("no scan without a game", "choose a game" in scan("exact", "1", type="i32", first=1)["error"])
+    check("open it", M("/api/attach", pid=g[0]["pid"])[0] == 200)
+    s = scan("exact", "100", type="i32", first=1); T("hit"); s2 = scan("exact", "93"); T("hit"); s3 = scan("exact", "86")
+    r = found(); check("health: found by three scans", s["count"] >= s2["count"] >= s3["count"] == 1 and r[0]["now"] == "86", (s, s2, s3, r))
+    A = r[0]["a"]; check("undo goes one step back, once", M("/api/scan/undo")[0] == 200 and M("/api/state")[1]["scan"]["count"] == s2["count"] and M("/api/scan/undo")[0] == 409)
+    check("keep it", M("/api/table/add", a=A, type="i32", label="Health")[0] == 200); row = M("/api/table")[1][0]
+    check("change it", M("/api/table/set", id=row["id"], v="9999")[0] == 200 and T()["health"] == 9999)
+    check("hold it", M("/api/table/hold", id=row["id"], v=1)[0] == 200 and T("hit")["health"] == 9992 and (time.sleep(.2) or T()["health"]) == 9999)
+    check("a new value while held", M("/api/table/set", id=row["id"], v="50")[0] == 200 and T("hit") and (time.sleep(.2) or T()["health"]) == 50)
+    M("/api/table/hold", id=row["id"], v=0); T("hit"); time.sleep(.2); check("let go", T()["health"] == 43)
+    check("bad values are refused", all(M("/api/table/set", id=row["id"], v=v)[0] == 400 for v in ("", "x", "1.5", "99999999999", "5 5")) and T()["health"] == 43)
+    m = M(f"/api/mem?a={int(A, 16) - 64:x}")[1]; off = int(A, 16) - int(m["a"], 16); check("the memory view shows it", m["b"][off * 2:off * 2 + 8] == "2b000000" and "Practice Hero".encode().hex() in m["b"], m)
+    check("no memory view of what isn't data", M("/api/mem?a=0")[0] == 404 and M("/api/mem?a=zz")[0] == 400 and M("/api/mem?a=ffffffffffffffff")[0] == 404)
+    M("/api/scan/reset"); s = scan("unknown", type="f32", first=1); n0 = s["count"]; T("run"); scan("down"); time.sleep(.5); scan("up"); T("run"); scan("down"); time.sleep(.5); s = scan("up"); st = T()["stamina"]
+    r = [x for x in found() if x["now"] and abs(float(x["now"]) - st) < 1.5]; check("stamina: unknown value, by up and down", n0 > 1000 and s["count"] < 60 and r, (n0, s, st, r))
+    M("/api/scan/reset"); scan("exact", "Practice Hero", type="text", first=1); r = [x for x in found() if x["now"] == "Practice Hero"]
+    for x in r: M("/api/table/add", a=x["a"], type="text", len=13, label="")
+    for x in M("/api/table")[1]: x["type"] == "text" and M("/api/table/set", id=x["id"], v="Winner!!")
+    check("text", T()["name"] == "Winner!! Hero" , T())
+    M("/api/pause", on=1); a = T.__name__ and M("/api/state")[1]["paused"]; g1 = open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0]; M("/api/pause", on=0); time.sleep(.1); g2 = open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0]
+    check("pause and go on", a and g1 == "T" and g2 != "T", (a, g1, g2))
+    M("/api/scan/reset"); s = scan("exact", "43", type="i32", first=1, pause=1); check("a scan with a pause lets it run again", s["count"] > 0 and not M("/api/state")[1]["paused"] and T()["health"] == 43)
+
+    # ---- known content, worked out twice ----
+    MB, n = 1 << 20, 24; path = W + "/data"; rng = np.random.default_rng(5); d = np.zeros(n * MB, np.uint8)
+    d[2 * MB:3 * MB].view(np.int32)[:] = rng.integers(-50, 50, MB // 4); d[3 * MB:5 * MB] = rng.integers(0, 256, 2 * MB); f = rng.normal(100, 40, MB // 4).astype(np.float32); f[::97] = np.nan; f[::101] = np.inf; d[6 * MB:7 * MB] = f.view(np.uint8)
+    d[8 * MB:12 * MB] = rng.integers(0, 4, 4 * MB); d[14 * MB:15 * MB].view(np.float64)[:] = rng.normal(0, 5, MB // 8); d[20 * MB - 3:20 * MB + 5] = np.frombuffer(b"\x11\x22\x33\x44\x55\x66\x77\x88", np.uint8); d[-8:] = 7
+    d.tofile(path); mm = np.memmap(path, np.uint8, "r+"); b = start([W + "/blob", str(n), path], TITLE_ID="PPSA00001"); base = int(b.stdout.readline(), 16)
+    M("/api/attach", pid=b.pid); bad = [(5 * MB, 5 * MB + 8192), (9 * MB, 9 * MB + 4096), (11 * MB, 11 * MB + 4096)]
+    P = {"i8": np.int8, "i16": np.int16, "i32": np.int32, "i64": np.int64, "f32": np.float32, "f64": np.float64}
+    def places(t, step):
+        size = np.dtype(P[t]).itemsize; o = np.arange(0, n * MB - size + 1, step); keep = np.ones(len(o), bool)
+        for a, z in bad: keep &= (o + size <= a) | (o >= z)
+        return o[keep], size
+    def vals(o, t, size): return np.lib.stride_tricks.sliding_window_view(np.array(mm), size)[o].copy().view(P[t])[:, 0]
+    def mine(t):  # what was found inside the known area
+        return {int(x["a"], 16) - base for x in found() if base <= int(x["a"], 16) < base + n * MB}
+    def known(t, first, nexts, aligned=1, limit=60000):
+        M("/api/scan/reset"); step = 1 if not aligned else min(np.dtype(P[t]).itemsize, 4); o, size = places(t, step); cur = vals(o, t, size)
+        with np.errstate(all="ignore"):
+            k = first[2](cur); o, old = o[k], cur[k]; s = scan(first[0], *first[1][:1], type=t, first=1, aligned=aligned, **({"v2": first[1][1]} if len(first[1]) > 1 else {})); out = [(s["count"], len(o))]
+            for change, op, v, fn in nexts:
+                change and change(); cur = vals(o, t, size); k = fn(cur, old); o, old = o[k], cur[k]; s = scan(op, *v[:1], **({"v2": v[1]} if len(v) > 1 else {})); out.append((s["count"], len(o)))
+        if s["count"] > limit: return False, ("too many to compare", out)
+        got = mine(t); return got == set(o.tolist()), (out, len(got), len(o), list(got ^ set(o.tolist()))[:5])
+    def bump(a, z, by):
+        def go(): v = np.array(mm[a:z]).view(np.int32); v[::50] += by; mm[a:z] = v.view(np.uint8); mm.flush()
+        return go
+    def scale(): v = np.array(mm[6 * MB:7 * MB]).view(np.float32); v[::20] += 2.5; mm[6 * MB:7 * MB] = v.view(np.uint8); mm.flush()
+    for name, a in {
+        "i32 exact, then up by": ("i32", ("exact", ["-7"], lambda c: c == -7), [(bump(2 * MB, 3 * MB, 3), "up_by", ["3"], lambda c, o: c - o == 3)]),
+        "i32 unaligned": ("i32", ("between", ["100000000", "110000000"], lambda c: (c >= 100000000) & (c <= 110000000)), [(None, "same", [], lambda c, o: c == o)], 0),
+        "i32 unknown, changed, down by": ("i32", ("unknown", [], lambda c: c == c), [(bump(2 * MB, 3 * MB, 9), "changed", [], lambda c, o: c != o), (bump(2 * MB, 3 * MB, -4), "down_by", ["4"], lambda c, o: o - c == 4)]),
+        "i32 unknown, same, down": ("i32", ("unknown", [], lambda c: c == c), [(None, "same", [], lambda c, o: c == o), (bump(3 * MB, 5 * MB, -100), "down", [], lambda c, o: c < o)]),
+        "i8": ("i8", ("exact", ["-99"], lambda c: c == -99), [(None, "same", [], lambda c, o: c == o)]),
+        "i16 less, more": ("i16", ("less", ["-32000"], lambda c: c < -32000), [(None, "greater", ["-32500"], lambda c, o: c > -32500)], 0),
+        "i64 over a window's edge": ("i64", ("exact", [str(0x8877665544332211 - (1 << 64))], lambda c: c == 0x8877665544332211 - (1 << 64)), [(None, "same", [], lambda c, o: c == o)], 0),
+        "f32 as typed": ("f32", ("exact", ["100.5"], lambda c: np.abs(c - np.float32(100.5)) <= np.float32(.05)), [(None, "same", [], lambda c, o: c == o)]),
+        "f32 unknown, up, up by": ("f32", ("unknown", [], lambda c: c.view(np.int32) == c.view(np.int32)), [(scale, "up", [], lambda c, o: (c > o) & np.isfinite(c)), (scale, "up_by", ["2.5"], lambda c, o: np.abs((c - o) - np.float32(2.5)) <= np.float32(.05))]),
+        "f64 between": ("f64", ("between", ["3", "3.1"], lambda c: (c >= 3) & (c <= 3.1)), [(None, "greater", ["3.05"], lambda c, o: c > 3.05)]),
+    }.items():
+        ok, why = known(*a); check(name, ok, why)
+    M("/api/scan/reset"); scan("exact", "11 22 ?? 44 55", type="bytes", first=1); check("bytes with ??, over a window's edge", 20 * MB - 3 in mine("i8"))
+    M("/api/scan/reset"); scan("exact", "07 07 07 07 07 07 07 07", type="bytes", first=1); check("the very last bytes", n * MB - 8 in mine("i8"))
+    check("what can't be written can't be kept", M("/api/table/add", a=hex(base + 11 * MB), type="i32", label="")[0] == 400 and M("/api/table/add", a=hex(base + 9 * MB - 2), type="i32", label="")[0] == 400)
+    M("/api/table/add", a=hex(base + 20 * MB - 3), type="bytes", len=5, label=""); i = M("/api/table")[1][-1]["id"]; M("/api/table/set", id=i, v="aa ?? bb"); mm2 = bytes(np.array(mm[20 * MB - 3:20 * MB + 2])); check("?? leaves a byte alone", mm2 == b"\xaa\x22\xbb\x44\x55", mm2)
+    M("/api/scan/reset"); scan("unknown", type="i32", first=1); c, _ = M("/api/scan", op="same"); M("/api/scan/cancel"); s = wait(); check("stop keeps the results from before", s["there"] and (s["error"] == "stopped" or s["scans"] == 2), s)
+    check("a next scan needs a next scan's question", M("/api/scan", op="unknown")[0] == 400 and M("/api/scan", op="up", first=1, type="i32")[0] == 400 and M("/api/scan", op="nonsense")[0] == 400)
+    b.kill(); b.wait(); s = scan("same"); check("a game that ended is noticed", s["error"] == "the game is gone" and not M("/api/state")[1]["alive"], s)
+
+    # ---- who may ask ----
+    check("other web sites can't", http(9778, "/api/quit", {})[0] == 403 and http(9778, "/", None, {"Host": "evil.example"})[0] == 403)
+    M("/api/attach", pid=g[0]["pid"]); M("/api/pause", on=1); p2 = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=open(W + "/log2", "w"), stderr=subprocess.STDOUT); procs.append(p2)
+    check("a newer copy takes over", procs[0].wait(10) == 0); time.sleep(.6)
+    check("and the game wasn't left paused", open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0] != "T" and M("/api/state")[1]["pid"] == 0)
+finally:
+    for p in procs: p.kill()
+    L = open(W + "/log").read() + (open(W + "/log2").read() if os.path.exists(W + "/log2") else "")
+    if "Sanitizer" in L or "runtime error" in L: print(L[-6000:]); fails.append("sanitizer")
+print(f"\n{len(fails)} failed"); sys.exit(bool(fails))

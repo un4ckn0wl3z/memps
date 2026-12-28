@@ -1,0 +1,56 @@
+name: build
+# Every push is built and tested. A push to main whose VERSION has no release yet is released
+# too, so a release is: raise VERSION, push.
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # The PS5 payload SDK at the commit that added firmware 14.42.
+  SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs: { version: "${{ steps.v.outputs.version }}", release: "${{ steps.v.outputs.release }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat VERSION); [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          R=false
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            OUT=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" 2>&1) || { grep -q "HTTP 404" <<<"$OUT" && R=true || { echo "$OUT"; exit 1; }; }
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"; echo "release=$R" >> "$GITHUB_OUTPUT"
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 llvm-18 python3-numpy
+      - name: Tests
+        run: |
+          sudo /usr/bin/python3 tests/e2e.py
+          sudo HOST_FLAGS="-fsanitize=address,undefined -Wno-format-overflow" /usr/bin/python3 tests/e2e.py
+      - name: PS5
+        run: |
+          git clone -q https://github.com/ps5-payload-dev/sdk /tmp/sdk && git -C /tmp/sdk checkout -q "$SDK_COMMIT"
+          make -s -C /tmp/sdk DESTDIR=/tmp/ps5 LLVM_CONFIG=/usr/bin/llvm-config-18 install
+          export PS5_PAYLOAD_SDK=/tmp/ps5 LLVM_CONFIG=/usr/bin/llvm-config-18
+          make -s -C payload && make -s -C target
+          mkdir dist && cp payload/memps.elf target/memps-target.elf dist/ && cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        with: { name: memps, path: dist }
+  release:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: memps, path: dist }
+      - env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.build.outputs.version }}" }
+        run: |
+          cat > notes.md <<N
+          Send \`memps.elf\` to your PS5's ELF loader (port 9021), then open \`http://<PS5 IP>:9778\`.
+          \`memps-target.elf\` is something to practise on: port 9779.
+          N
+          gh release create "v$V" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "memps $V" --notes-file notes.md

@@ -1,0 +1,100 @@
+/* Stands in for the console on Linux, for the tests. */
+#define _GNU_SOURCE
+#include "app.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/uio.h>
+#include <sys/vfs.h>
+#include <unistd.h>
+
+const char *const SYS_DATA_DIR = "/tmp/memps-host";
+const size_t      SYS_PAGE = 0x1000;
+
+void sys_boot(void) { app_log("boot: host build"); }
+void sys_notify(const char *t) { app_log("notify: %s", t); }
+int  sys_lan_ip(char *o, size_t n) { snprintf(o, n, "127.0.0.1"); return 0; }
+long long sys_free_bytes(const char *path) {
+    struct statfs st;
+    return statfs(path, &st) == 0 ? (long long)st.f_bavail * (long long)st.f_bsize : -1;
+}
+
+static size_t slurp(int pid, const char *what, char *b, size_t cap) {
+    char p[64];
+    snprintf(p, sizeof p, "/proc/%d/%s", pid, what);
+    FILE *f = fopen(p, "r");
+    size_t n = f ? fread(b, 1, cap - 1, f) : 0;
+    b[n] = 0;
+    if (f) fclose(f);
+    return n;
+}
+
+proc_t *sys_procs(int *count) {
+    DIR *d = opendir("/proc");
+    if (!d) return NULL;
+    proc_t *out = calloc(4096, sizeof *out);
+    int n = 0;
+    static char env[256 * 1024];
+    for (struct dirent *e; out && n < 4096 && (e = readdir(d));) {
+        if (!isdigit((unsigned char)*e->d_name) || atoi(e->d_name) == getpid()) continue;
+        proc_t *p = &out[n];
+        p->pid = atoi(e->d_name);
+        if (!slurp(p->pid, "comm", p->name, sizeof p->name)) continue;
+        p->name[strcspn(p->name, "\n")] = 0;
+        size_t k = slurp(p->pid, "environ", env, sizeof env);
+        for (size_t i = 0; i < k; i += strlen(env + i) + 1) if (!strncmp(env + i, "TITLE_ID=", 9)) snprintf(p->title_id, sizeof p->title_id, "%.9s", env + i + 9);
+        long pages = 0;
+        if (slurp(p->pid, "statm", env, sizeof env)) sscanf(env, "%*d %ld", &pages);
+        p->resident = (uint64_t)pages * SYS_PAGE;
+        p->system = !*p->title_id && !strstr(p->name, "target");
+        n++;
+    }
+    closedir(d);
+    *count = n;
+    return out;
+}
+
+int sys_alive(int pid) {
+    char b[512], *p;
+    return slurp(pid, "stat", b, sizeof b) && (p = strrchr(b, ')')) && p[2] != 'Z';
+}
+
+map_t *sys_maps(int pid, int *count) {
+    char p[64], l[4400];
+    snprintf(p, sizeof p, "/proc/%d/maps", pid);
+    FILE *f = fopen(p, "r");
+    if (!f) return NULL;
+    map_t *out = calloc(65536, sizeof *out);
+    int n = 0;
+    while (out && n < 65536 && fgets(l, sizeof l, f)) {
+        unsigned long a, b;
+        char r[5];
+        if (sscanf(l, "%lx-%lx %4s", &a, &b, r) != 3 || strstr(l, "[v")) continue;
+        out[n++] = (map_t){ a, b, (r[0] == 'r' ? MAP_R : 0) | (r[1] == 'w' ? MAP_W : 0) | (r[2] == 'x' ? MAP_X : 0) };
+    }
+    fclose(f);
+    *count = n;
+    return out;
+}
+
+size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
+    size_t done = 0;
+    while (done < len) { /* page by page at the end of what is there, as the console does */
+        struct iovec l = { (char *)buf + done, len - done }, r = { (void *)(addr + done), len - done };
+        ssize_t n = process_vm_readv(pid, &l, 1, &r, 1, 0);
+        if (n <= 0) break;
+        done += (size_t)n;
+    }
+    return done;
+}
+size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
+    struct iovec l = { (void *)(uintptr_t)buf, len }, r = { (void *)addr, len };
+    ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);
+    return n < 0 ? 0 : (size_t)n;
+}
+int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }

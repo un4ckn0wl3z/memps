@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>memps</title>
+<style>
+:root{--bg:#0e1015;--panel:#161a22;--line:#272d38;--text:#d6dbe4;--dim:#8d96a6;--accent:#e0a33e;--ok:#66d08f;--bad:#ff7d7d;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#12151b;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+h1{font-size:17px;margin:0;color:#fff}h2{font-size:15px;margin:0;color:#fff}
+#game{flex:1;min-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{max-width:1240px;margin:0 auto;padding:14px;display:grid;gap:14px;grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.wide{grid-column:1/-1}
+button,select,input{font:inherit;border-radius:7px;border:1px solid #313947;padding:7px 11px;background:#1f2530;color:var(--text);min-width:0;max-width:100%}
+input:not([type=checkbox]),select{background:#0b0d11;color:#fff}button{cursor:pointer}button:hover{background:#28303d}
+button.p{background:#a8741c;border-color:#a8741c;color:#fff}button.p:hover{background:#bb8425}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.s{padding:4px 9px;font-size:13px}.d{color:var(--dim);font-size:13px}.g{color:var(--ok)}.b{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+form{display:grid;gap:10px;margin-top:10px}form label{color:var(--dim);font-size:13px}form label>select,form label>input:not([type=checkbox]){display:block;width:100%;margin-top:3px;font-size:15px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;gap:7px;align-items:center}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{text-align:left;color:var(--dim);font-weight:400;font-size:13px}
+td,th{padding:5px 6px;border-top:1px solid var(--line)}thead th{border:0}
+code,.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}td.v{color:#fff;overflow-wrap:anywhere}td.n{white-space:nowrap;width:1%;text-align:right}
+a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
+.bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
+#say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
+.proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
+pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
+@media(max-width:480px){.was{display:none}}
+</style>
+</head>
+<body>
+<header><h1>memps</h1><div id="game" class="d">No game chosen</div>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="logb">Log</button></header>
+<main>
+<div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
+<section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><button id="again">Look again</button></div><div id="procs"></div>
+<p class="d">Start the game on the console first. Use this with games you play alone: changing online games hurts other players and gets consoles banned.</p></section>
+
+<section id="scan" hidden>
+ <div class="row"><h2 class="grow">Find a value</h2><button class="s" id="undo" hidden>Undo</button><button class="s" id="reset" hidden>New search</button></div>
+ <form id="f">
+  <div class="two">
+   <label>Type <select id="type"><option value="i32">Whole number, 4 bytes</option><option value="f32">Decimal, float</option><option value="i16">Whole number, 2 bytes</option><option value="i8">Whole number, 1 byte</option><option value="i64">Whole number, 8 bytes</option><option value="f64">Decimal, double</option><option value="text">Text</option><option value="bytes">Bytes (48 8b ?? 05)</option></select></label>
+   <label>Look for <select id="op"></select></label>
+  </div>
+  <div class="two" id="vals"><label id="l1"><span>Value</span> <input id="v" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label id="l2" hidden>and <input id="v2" inputmode="decimal" autocomplete="off"></label></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="al" checked> Aligned only (faster)</label><label class="chk"><input type="checkbox" id="ps"> Pause the game while scanning</label></div>
+  <div class="row"><button class="p" id="go">First scan</button><button type="button" id="stop" hidden>Stop</button><span id="st" class="d"></span></div>
+  <div class="bar" id="bar" hidden><i></i></div>
+ </form>
+ <div id="res" style="margin-top:12px"></div>
+</section>
+
+<section id="tab" hidden>
+ <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="byhand">Add by hand</button></div>
+ <p class="d" id="none">Press Keep on a result, then change or hold it here.</p>
+ <table id="t" hidden><thead><tr><th>Name</th><th>Value</th><th>Hold</th><th></th></tr></thead><tbody></tbody></table>
+</section>
+
+<section id="mem" class="wide" hidden>
+ <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:170px" aria-label="Address" spellcheck="false"><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
+ <pre id="hex" class="m"></pre>
+</section>
+<section id="log" class="wide" hidden><div class="row"><h2 class="grow">Log</h2><button class="s" id="quit">Stop memps</button></div><pre class="m"></pre></section>
+</main>
+<script>
+const $ = i => document.getElementById(i), N = new Intl.NumberFormat('en');
+const el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const n in a) n.startsWith('on') ? e[n] = a[n] : n in e && n !== 'type' ? e[n] = a[n] : e.setAttribute(n, a[n]); e.append(...k); return e; };
+const say = t => { $('say').hidden = !t; $('say').firstChild.textContent = t || ''; };
+async function api(p, body) {
+  let r;
+  try { r = await fetch(p, body === undefined ? {} : { method: 'POST', headers: { 'X-Memps': '1' }, body: new URLSearchParams(body) }); }
+  catch { throw new Error('memps doesn\'t answer. Is the payload still running?'); }
+  const t = await r.text();
+  if (!r.ok) throw new Error(t || 'error ' + r.status);
+  return r.headers.get('content-type').startsWith('application/json') ? JSON.parse(t) : t;
+}
+const act = f => async e => { e?.preventDefault?.(); try { await f(e); say(''); } catch (x) { say(x.message); } tick(); };
+
+const FIRST = [['exact', 'This value'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than'], ['unknown', 'Unknown value']];
+const NEXT = [['exact', 'This value'], ['changed', 'Has changed'], ['same', 'Has not changed'], ['up', 'Has gone up'], ['down', 'Has gone down'], ['up_by', 'Has gone up by'], ['down_by', 'Has gone down by'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than']];
+const VALUE = ['exact', 'between', 'greater', 'less', 'up_by', 'down_by'], RAW = ['text', 'bytes'];
+let S = null, from = 0, seen = '', opsFor = '', mem = '', busy = false;
+
+function ops() {
+  const next = S?.scan.there, raw = RAW.includes(next ? S.scan.type : $('type').value), key = next + '|' + raw;
+  if (key !== opsFor) {
+    opsFor = key;
+    const was = $('op').value, l = (next ? NEXT : FIRST).filter(o => !raw || ['exact', 'changed', 'same'].includes(o[0]));
+    $('op').replaceChildren(...l.map(o => el('option', { value: o[0] }, o[1])));
+    if (l.some(o => o[0] === was)) $('op').value = was;
+  }
+  const op = $('op').value;
+  $('l1').hidden = !VALUE.includes(op); $('l2').hidden = op !== 'between';
+  $('l1').firstChild.textContent = op === 'between' ? 'Between' : 'Value';
+  $('v').inputMode = raw ? 'text' : 'decimal';
+}
+$('type').onchange = $('op').onchange = ops;
+
+async function show(st) {
+  S = st;
+  const on = st.pid > 0, sc = st.scan;
+  $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more');
+  $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
+  $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
+  $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
+  if (!on) $('mem').hidden = true;
+  $('type').disabled = $('al').disabled = sc.there || sc.busy;
+  if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
+  if (!sc.busy) ops();
+  $('go').textContent = sc.there ? 'Next scan' : 'First scan'; $('go').disabled = sc.busy;
+  $('stop').hidden = $('bar').hidden = !sc.busy; $('undo').hidden = !sc.undo || sc.busy; $('reset').hidden = !sc.there || sc.busy;
+  $('bar').firstChild.style.width = (sc.total ? 100 * sc.done / sc.total : 0) + '%';
+  $('st').textContent = sc.busy ? 'Scanning… ' + N.format(sc.count) + ' so far' : sc.error ? sc.error : sc.there ? N.format(sc.count) + ' found in ' + sc.took.toFixed(1) + ' s' : '';
+  $('st').className = !sc.busy && sc.error ? 'b' : 'd';
+  const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
+  if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); }
+}
+
+async function results() {
+  if (!S.scan.there) return $('res').replaceChildren();
+  const r = await api('/api/results?n=50&from=' + from), len = r.size;
+  $('res').replaceChildren(r.count ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Address'), el('th', { className: 'was' }, 'Found as'), el('th', {}, 'Now'), el('th'))),
+    el('tbody', {}, ...r.items.map(i => el('tr', {}, el('td', {}, addr(i.a)), el('td', { className: 'was d' }, i.was), el('td', { className: 'v' + (i.now !== i.was ? ' g' : '') }, i.now ?? 'gone'),
+      el('td', { className: 'n' }, el('button', { className: 's', 'aria-label': 'Keep ' + i.a, onclick: act(() => api('/api/table/add', { a: i.a, type: S.scan.type, len, label: '' })) }, 'Keep')))))) : el('p', { className: 'd' }, 'Nothing fits any more. Undo goes one step back.'),
+    ...(r.count > 50 ? [el('div', { className: 'row', style: 'margin-top:8px' }, el('button', { className: 's', disabled: !from, onclick: () => { from = Math.max(0, from - 50); tick(); } }, 'Back'),
+      el('button', { className: 's', disabled: from + 50 >= r.count, onclick: () => { from += 50; tick(); } }, 'More'), el('span', { className: 'd' }, N.format(from + 1) + ' to ' + N.format(Math.min(from + 50, r.count)) + ' of ' + N.format(r.count)))] : []));
+}
+const addr = a => el('a', { className: 'm', tabIndex: 0, title: 'Show the memory here', onclick: () => { mem = a; $('ma').value = a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
+
+async function kept() {
+  const l = await api('/api/table'), b = $('t').tBodies[0];
+  $('none').hidden = l.length > 0; $('t').hidden = !l.length;
+  /* Rows stay where they are, so that typing isn't interrupted. */
+  for (const r of [...b.rows]) if (!l.some(i => i.id == r.dataset.id)) r.remove();
+  for (const i of l) {
+    let r = [...b.rows].find(r => r.dataset.id == i.id);
+    if (!r) {
+      const set = act(() => api('/api/table/set', { id: i.id, v: val.value }));
+      const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
+      const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
+      const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, addr(i.a), ' ' + i.type)), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', 'aria-label': 'Remove', onclick: act(() => api('/api/table/del', { id: i.id })) }, '✕')));
+      r.dataset.id = i.id; b.append(r);
+    }
+    const [lab, val, h] = r.querySelectorAll('input');
+    if (document.activeElement !== lab) lab.value = i.label;
+    if (document.activeElement !== val) { val.value = i.now ?? 'gone'; val.dataset.now = i.now ?? ''; }
+    val.className = 'ed' + (i.bad || i.now === null ? ' b' : ''); h.checked = i.hold;
+  }
+}
+
+/* a few lines before it, too */
+const near = () => { let a; try { a = BigInt('0x' + mem.replace(/^0x/i, '')); } catch { throw new Error('not an address'); } return (a > 64n ? a - 64n : 0n).toString(16); };
+async function hex() {
+  let r;
+  try { r = await api('/api/mem?a=' + near()); } catch (e) { $('hex').textContent = e.message; return; }
+  const b = r.b.match(/../g), at = BigInt('0x' + r.a), t = BigInt('0x' + mem.replace(/^0x/i, '')) - at, out = [];
+  for (let i = 0; i < 256; i += 16) {
+    const l = b.slice(i, i + 16);
+    out.push(el('span', { className: 'z' }, (at + BigInt(i)).toString(16).padStart(10, '0') + '  '));
+    l.forEach((x, k) => out.push(BigInt(i + k) === t ? el('span', { className: 'h' }, x) : x === '00' || x === '--' ? el('span', { className: 'z' }, x) : x, k === 7 ? '  ' : ' '));
+    out.push(' ' + l.map(x => { const c = parseInt(x, 16); return c > 31 && c < 127 ? String.fromCharCode(c) : '·'; }).join('') + '\n');
+  }
+  $('hex').replaceChildren(...out);
+}
+const move = d => () => { mem = (BigInt('0x' + mem.replace(/^0x/i, '')) + BigInt(d)).toString(16); $('ma').value = mem; tick(); };
+$('up').onclick = move(-256); $('dn').onclick = move(256); $('mx').onclick = () => $('mem').hidden = true;
+$('ma').onchange = () => { mem = $('ma').value.trim(); tick(); };
+
+async function look() {
+  const l = (await api('/api/procs')).sort((a, b) => (b.title_id > '') - (a.title_id > '') || b.size - a.size);
+  $('procs').replaceChildren(...l.map(p => el('button', { className: 'proc', onclick: act(() => api('/api/attach', { pid: p.pid })) }, el('b', { className: 'grow' }, (p.title_id ? p.title_id + ' · ' : '') + p.name), el('span', { className: 'd' }, N.format(Math.round(p.size / 1048576)) + ' MB'))),
+    ...(l.length ? [] : [el('p', { className: 'd' }, 'No game is running.')]));
+}
+$('again').onclick = act(look); $('sayx').onclick = () => say('');
+$('leave').onclick = act(async () => { await api('/api/attach', { pid: 0 }); await look(); });
+$('pause').onclick = act(() => api('/api/pause', { on: +!S.paused }));
+$('f').onsubmit = act(() => api('/api/scan', { first: +!S.scan.there, type: $('type').value, op: $('op').value, v: $('v').value, v2: $('v2').value, aligned: +$('al').checked, pause: +$('ps').checked }));
+$('stop').onclick = act(() => api('/api/scan/cancel', {})); $('undo').onclick = act(() => api('/api/scan/undo', {})); $('reset').onclick = act(() => api('/api/scan/reset', {}));
+$('byhand').onclick = act(async () => { const a = prompt('Address, in hex'); if (!a) return; const t = prompt('Type: i8 i16 i32 i64 f32 f64 text bytes', 'i32'); if (!t) return; await api('/api/table/add', { a: a.trim(), type: t.trim(), len: RAW.includes(t.trim()) ? prompt('How many bytes?', '16') : 0, label: '' }); });
+$('logb').onclick = act(async () => { $('log').hidden = !$('log').hidden; if (!$('log').hidden) $('log').lastElementChild.textContent = await api('/api/log'); });
+$('quit').onclick = act(async () => { if (confirm('Stop memps on the console? Held values are let go.')) await api('/api/quit', {}); });
+
+let timer, off = false;
+async function tick() {
+  if (busy) { off = true; return; }
+  busy = true; clearTimeout(timer);
+  try { await show(await api('/api/state')); if ($('say').textContent.startsWith('memps doesn\'t')) say(''); } catch (e) { say(e.message); }
+  busy = false;
+  if (off) { off = false; return tick(); }
+  timer = setTimeout(tick, document.hidden ? 4000 : S?.scan.busy ? 300 : 1000);
+}
+look().catch(e => say(e.message)); tick();
+</script>
+</body>
+</html>

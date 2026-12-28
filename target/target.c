@@ -1,0 +1,125 @@
+/* Something to practise on: a "game" that is nothing but a few numbers in memory and a
+ * page to watch them on, http://<console>:9779. Find them with memps and change them. */
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#define PORT 9779
+
+typedef struct {
+    char    name[16];
+    int32_t health;
+    int32_t gold;
+    float   stamina;
+    int64_t xp;
+    double  x;
+} player_t;
+
+static player_t *volatile player; /* static, and points to the heap: for pointer scans later on */
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+static const char PAGE[] =
+"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>memps target</title>"
+"<style>body{font:17px/1.6 system-ui;background:#101318;color:#dfe4ec;max-width:460px;margin:30px auto;padding:0 16px}b{float:right;font-variant-numeric:tabular-nums}"
+"p{border-bottom:1px solid #2a303b;margin:0;padding:8px 0}button{font:inherit;padding:9px 14px;margin:14px 6px 0 0;border-radius:8px;border:1px solid #3a4454;background:#1d232d;color:#fff}</style>"
+"<h2>Practice target</h2><div id=v></div><button onclick=go('hit')>Take damage</button><button onclick=go('gold')>Pick up gold</button><button onclick=go('run')>Run</button><button onclick=go('new')>New game</button>"
+"<p style='border:0;color:#8b94a4'>Health is int32, gold int32, stamina float, xp int64, x double.</p>"
+"<script>const go=async a=>{const r=await fetch(a?'/do/'+a:'/state',{method:a?'POST':'GET'});const s=await r.json();"
+"v.innerHTML=Object.entries(s).map(([k,x])=>'<p>'+k+'<b>'+x+'</b></p>').join('')};go();setInterval(()=>go(),700)</script>";
+
+static void fresh(void) {
+    player_t *p = calloc(1, sizeof *p), *old = player;
+    if (!p) return;
+    strcpy(p->name, "Practice Hero");
+    p->health = 100;
+    p->gold = 1250;
+    p->stamina = 87.5f;
+    p->xp = 5000000000ll;
+    p->x = 12.25;
+    player = p;
+    if (old) { memset(old, 0, sizeof *old); free(old); }
+}
+
+static void *tick(void *a) { /* stamina comes back by itself */
+    (void)a;
+    for (;;) {
+        usleep(100 * 1000);
+        pthread_mutex_lock(&lock);
+        volatile player_t *p = player;
+        if (p->stamina < 100) p->stamina = p->stamina + 0.5f;
+        pthread_mutex_unlock(&lock);
+    }
+    return NULL;
+}
+
+static void answer(int fd) {
+    char b[2048], out[600];
+    ssize_t n = recv(fd, b, sizeof b - 1, 0);
+    if (n <= 0) return;
+    b[n] = 0;
+    const char *body = PAGE, *type = "text/html";
+    if (strncmp(b, "GET / ", 6) != 0) {
+        pthread_mutex_lock(&lock);
+        volatile player_t *p = player;
+        if (!strncmp(b, "POST /do/hit", 12)) p->health = p->health > 7 ? p->health - 7 : 0;
+        if (!strncmp(b, "POST /do/gold", 13)) { p->gold = p->gold + 25; p->xp = p->xp + 100; }
+        if (!strncmp(b, "POST /do/run", 12)) { p->stamina = p->stamina - 20; p->x = p->x + 1.5; }
+        if (!strncmp(b, "POST /do/new", 12)) fresh();
+        p = player;
+        char name[17] = "";
+        for (int i = 0; i < 16 && p->name[i]; i++) name[i] = p->name[i] >= ' ' && p->name[i] != '"' && p->name[i] != '\\' && p->name[i] != '<' && p->name[i] > 0 ? p->name[i] : '?';
+        snprintf(out, sizeof out, "{\"name\":\"%s\",\"health\":%d,\"gold\":%d,\"stamina\":%.1f,\"xp\":\"%lld\",\"x\":%.2f}", name, p->health, p->gold, (double)p->stamina, (long long)p->xp, p->x);
+        pthread_mutex_unlock(&lock);
+        body = out;
+        type = "application/json";
+    }
+    char h[200];
+    int m = snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", type, strlen(body));
+    if (send(fd, h, (size_t)m, 0) == m) send(fd, body, strlen(body), 0);
+}
+
+#ifdef PS5
+typedef struct { char reserved[45], message[3075]; } notify_t;
+int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
+int sceKernelSetProcessName(const char *);
+static void hello(void) {
+    static notify_t r;
+    sceKernelSetProcessName("memps-target.elf");
+    snprintf(r.message, sizeof r.message, "memps practice target\nopen port %d in a browser", PORT);
+    sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
+}
+#else
+static void hello(void) {}
+#endif
+
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    fresh();
+    int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(PORT);
+    if (!player || bind(ls, (struct sockaddr *)&a, sizeof a) != 0 || listen(ls, 16) != 0) return 1;
+    hello();
+    pthread_t t;
+    pthread_create(&t, NULL, tick, NULL);
+    for (;;) {
+        int fd = accept(ls, NULL, NULL);
+        if (fd < 0) { usleep(200 * 1000); continue; }
+        struct timeval tv = { .tv_sec = 5 };
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        answer(fd);
+        shutdown(fd, SHUT_WR);
+        close(fd);
+    }
+}
