@@ -149,6 +149,8 @@ static void vote(row_t *r) {
 
 /* ---------- values ---------- */
 
+#define REFUSED (-2)
+
 /* ?? in bytes leaves that byte as it is. */
 static int poke(const row_t *r, const val_t *v) {
     uint8_t b[VAL_MAX], is[VAL_MAX];
@@ -156,7 +158,7 @@ static int poke(const row_t *r, const val_t *v) {
     memcpy(b, v->b, (size_t)v->len);
     if (v->type == T_BYTES) for (int i = 0; i < v->len; i++) if (!v->mask[i]) b[i] = is[i];
     if (!memcmp(b, is, (size_t)v->len)) return 0;
-    return sys_write(r->pid, r->addr, b, (size_t)v->len) == (size_t)v->len ? 0 : -1;
+    return sys_write(r->pid, r->addr, b, (size_t)v->len) == (size_t)v->len ? 0 : REFUSED;
 }
 
 static void *hold(void *arg) {
@@ -164,6 +166,7 @@ static void *hold(void *arg) {
     for (unsigned turn = 1;; turn++) {
         usleep(50 * 1000);
         pthread_mutex_lock(&lock);
+        sys_write_together(1);
         for (int i = 0; i < count; i++) {
             row_t *r = &rows[i];
             if (r->paths && (turn + (unsigned)i) % 60 == 0) vote(r);
@@ -172,6 +175,7 @@ static void *hold(void *arg) {
             if (r->paths && r->addr && ptr_walk(r->pid, &r->best) != r->addr) { vote(r); continue; }
             r->bad = poke(r, &r->v) != 0;
         }
+        sys_write_together(0);
         pthread_mutex_unlock(&lock);
     }
     return NULL;
@@ -294,11 +298,11 @@ int table_set(int id, const char *s, char *err, size_t cap) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);
     val_t v;
-    int rc = -1;
+    int rc = -1, p;
     if (!r) snprintf(err, cap, "it isn't in the list any more");
     else if (val_parse(r->type, s, &v)) snprintf(err, cap, "that value doesn't fit the type");
     else if (v.len > r->len && !type_size(r->type)) snprintf(err, cap, "at most %d bytes fit here", r->len);
-    else if (poke(r, &v)) snprintf(err, cap, "this address can't be written to");
+    else if ((p = poke(r, &v))) snprintf(err, cap, p == REFUSED ? "the console refused to write; the Log says why" : "there is no data that can be changed at this address now");
     else {
         rc = 0;
         if (type_size(r->type)) { r->v = v; r->has_v = 1; if (r->paths) store(); }

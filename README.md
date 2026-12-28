@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
+> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work; writing there is new in 0.5.1 and not confirmed yet. Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -91,7 +91,7 @@ A game keeps what belongs together in one object. If the health is at offset `1A
 
 - **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
 - Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
-- Reading goes through the system's own debug call, which answers with an error for protected pages. Reading physical memory instead would be faster, but touching protected code that way turns a console on firmware 14 off.
+- Reading goes through the system's own debug call, which answers with an error for protected pages. Since firmware 8.40 that call no longer writes, so memps attaches as a debugger for a moment when a value has to be changed: the game stops for some milliseconds. Holding a value that the game changes all the time can make it stutter. Reading physical memory instead would be faster, but touching protected code that way turns a console on firmware 14 off.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
 - A wrong value can crash the game or spoil a save.
 

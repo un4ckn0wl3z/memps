@@ -10,8 +10,11 @@
 #include <sys/param.h>
 #include <sys/mount.h>
 #include <sys/proc.h>
+#include <sys/ptrace.h>
+#include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
@@ -20,6 +23,7 @@ const char *const SYS_DATA_DIR = "/data/memps";
 const size_t      SYS_PAGE = 0x4000;
 
 #define AUTHID_SYSTEM   0x4801000000000013ull
+#define AUTHID_DEBUGGER 0x4800000000010003ull
 #define AUTHID_COREDUMP 0x4800000000000006ull /* the one that mdbg_call answers to */
 
 typedef struct {
@@ -256,24 +260,111 @@ void sys_version(const char *id, char out[17]) {
  * the protected code of firmware 14 that way turns the console off.
  *
  * The SDK has mdbg_copyout for this, but that says "fine" when only a part was read. */
-static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t len) {
-    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; /* the identity belongs to the whole process */
+static pthread_mutex_t identity = PTHREAD_MUTEX_INITIALIZER; /* it belongs to the whole process */
+
+/* With the lock held. *why is the error when not all went through. */
+static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int *why) {
     size_t done = 0;
-    pthread_mutex_lock(&lock);
-    if (kernel_set_ucred_authid(getpid(), AUTHID_COREDUMP) == 0) {
-        while (done < len) {
-            mdbg_cmd_t c = { 1, op };
-            mdbg_args_t a = { pid, addr + done, (unsigned long)buf + done, len - done };
-            mdbg_res_t r = { 0, 0 };
-            if (mdbg_call(&c, &a, &r) != 0 || !r.len || r.len > len - done) break;
-            done += r.len;
-        }
-        kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
+    *why = 0;
+    if (kernel_set_ucred_authid(getpid(), AUTHID_COREDUMP) != 0) return 0;
+    while (done < len) {
+        mdbg_cmd_t c = { 1, op };
+        mdbg_args_t a = { pid, addr + done, (unsigned long)buf + done, len - done };
+        mdbg_res_t r = { 0, 0 };
+        errno = 0;
+        int rc = mdbg_call(&c, &a, &r);
+        if (rc != 0 || !r.len || r.len > len - done) { *why = !rc ? r.status : errno ? errno : rc; break; }
+        done += r.len;
     }
-    pthread_mutex_unlock(&lock);
+    kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
     return done;
 }
 
-size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) { return memop(0x12, pid, addr, buf, len); }
-size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) { return memop(0x13, pid, addr, (void *)(uintptr_t)buf, len); }
-int    sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }
+size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
+    int why;
+    pthread_mutex_lock(&identity);
+    size_t n = memop(0x12, pid, addr, buf, len, &why);
+    pthread_mutex_unlock(&identity);
+    return n;
+}
+
+/* Since firmware 8.40 the system refuses writes on that way, but not to a debugger. So memps
+ * becomes one for a moment: attach, which stops the game, write, let it go. The game would be
+ * killed if memps ended in between, so all of it happens under the lock. */
+static int attached;    /* pid, or 0 */
+static int together;
+static int paused_pid;  /* stopped by the user; being let go must not wake it */
+
+long __crt_syscall(long, ...); /* in the SDK, in no header */
+
+static int trace(int what, int pid, void *addr, int data) {
+    if (kernel_set_ucred_authid(getpid(), AUTHID_DEBUGGER) != 0) return -1;
+    errno = 0;
+    /* Through libkernel, where system calls are allowed to come from. It returns the error itself. */
+    int rc = (int)__crt_syscall(SYS_ptrace, what, pid, addr, data), e = errno ? errno : rc;
+    kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
+    errno = e;
+    return rc;
+}
+
+static void detach(void) {
+    if (!attached) return;
+    int pid = attached;
+    attached = 0;
+    if (trace(PT_DETACH, pid, NULL, 0) != 0) app_log("write: the game could not be let go (%s)", strerror(errno));
+    if (paused_pid == pid) kill(pid, SIGSTOP);
+}
+
+static int attach(int pid) {
+    if (attached == pid) return 0;
+    detach();
+    if (trace(PT_ATTACH, pid, NULL, 0) != 0) return -1;
+    attached = pid;
+    for (int i = 0; i < 1000; i++) { /* a second at most */
+        int st, r = waitpid(pid, &st, WNOHANG | WUNTRACED);
+        if (r == pid && WIFSTOPPED(st)) return 0;
+        if (r == pid || (r < 0 && errno != EINTR)) { int e = errno; if (r == pid) attached = 0; else detach(); errno = r == pid ? ESRCH : e; return -1; }
+        usleep(1000);
+    }
+    detach();
+    errno = ETIMEDOUT;
+    return -1;
+}
+
+size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
+    static int direct = 1, told;
+    int why = 0;
+    size_t n = 0;
+    pthread_mutex_lock(&identity);
+    if (direct) {
+        n = memop(0x13, pid, addr, (void *)(uintptr_t)buf, len, &why);
+        if (n != len && !told) app_log("write: refused directly (error %d), trying as a debugger", why);
+    }
+    if (n != len) {
+        n = 0;
+        if (attach(pid) != 0) { if (told != 1) app_log("write: can't attach to the game (%s)", strerror(errno)); told = 1; }
+        else {
+            struct ptrace_io_desc d = { .piod_op = PIOD_WRITE_D, .piod_offs = (void *)addr, .piod_addr = (void *)(uintptr_t)buf, .piod_len = len };
+            if (trace(PT_IO, pid, &d, 0) == 0) { n = d.piod_len; direct = 0; if (told != 3) app_log("write: works as a debugger"); told = 3; }
+            else { if (told != 2) app_log("write: refused as a debugger, too (%s)", strerror(errno)); told = 2; }
+        }
+        if (!together) detach();
+    }
+    pthread_mutex_unlock(&identity);
+    return n;
+}
+
+void sys_write_together(int on) {
+    pthread_mutex_lock(&identity);
+    together = on;
+    if (!on) detach();
+    pthread_mutex_unlock(&identity);
+}
+
+int sys_pause(int pid, int on) {
+    pthread_mutex_lock(&identity);
+    int rc = kill(pid, on ? SIGSTOP : SIGCONT);
+    if (rc == 0) paused_pid = on ? pid : 0;
+    pthread_mutex_unlock(&identity);
+    return rc;
+}
