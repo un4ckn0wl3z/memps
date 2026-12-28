@@ -19,7 +19,7 @@
 #define USED 0x7fffffff /* the link from a static place to nowhere: it is used at all */
 #define SPAN 0x1000     /* a static place may be named by the beginning of the structure it is in */
 
-enum { NEAR = 3, FAR = 2 }; /* uses that are kept for each static place: of itself, and of a structure it is in */
+enum { NEAR = 4, FAR = 2 }; /* uses that are kept for each static place: of itself, and of a structure it is in */
 typedef struct { uint64_t key; atomic_uint n; } link_t;
 typedef struct { uint64_t start; atomic_uint n, far; ref_t at[NEAR], from[FAR]; } start_t;
 struct refs { link_t *link; start_t *st; size_t links, starts, nl, ns; uint8_t first[8192], page[8192]; uint64_t lo, hi; };
@@ -120,7 +120,12 @@ static void one(me_t *m, uint64_t a, const uint8_t *b, size_t n) {
         uint64_t named = rip ? a + in.length + (uint64_t)d : 0;
         if (x->type == ZYDIS_MEMOP_TYPE_AGEN) {
             if (rip && in.mnemonic == ZYDIS_MNEMONIC_LEA && named <= r->hi && named + SPAN > r->lo) got = (from_t){ NAMED, named, a };
-            if (rip && place(r, named)) { count(r, key_of(1, named, USED)); }
+            start_t *s = rip ? place(r, named) : NULL; /* often it only hands the address on to a function */
+            if (s) {
+                unsigned i = in.mnemonic == ZYDIS_MNEMONIC_LEA ? atomic_fetch_add(&s->n, 1) : NEAR;
+                if (i < NEAR) s->at[i] = (ref_t){ a, 0 };
+                count(r, key_of(1, named, USED));
+            }
             break;
         }
         if (x->type != ZYDIS_MEMOP_TYPE_MEM) break;
@@ -128,6 +133,7 @@ static void one(me_t *m, uint64_t a, const uint8_t *b, size_t n) {
         int32_t add = 0;
         if (base >= 0 && m->reg[base].kind == NAMED && x->index == ZYDIS_REGISTER_NONE && d >= 0 && d < SPAN) { named = m->reg[base].v + (uint64_t)d; at = m->reg[base].at; add = (int32_t)d; }
         start_t *s = named ? place(r, named) : NULL;
+        if (s && at != a && !add) { count(r, key_of(1, named, USED)); if (load) got = (from_t){ PLACE, named, a }; break; } /* the lea is noted already */
         if (s) {
             unsigned i = add ? atomic_fetch_add(&s->far, 1) : atomic_fetch_add(&s->n, 1);
             if (i < (add ? FAR : NEAR)) (add ? s->from : s->at)[i] = (ref_t){ at, add };

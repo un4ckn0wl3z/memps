@@ -370,13 +370,16 @@ size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
 int sceKernelLoadStartModule(const char *, size_t, const void *, uint32_t, void *, int *);
 int sceKernelDlsym(int, const char *, void *);
 
+/* ps5debug-NG calls this after each stop. It runs inside SceShellCore, though, and firmware 13.42 is said to
+ * refuse this call to every other program. Up to now it was never even found from here (14.42), so nothing
+ * relies on it. What a stop as a debugger leaves behind, paused reading from the disk, stays that way. */
 void app_continue(int pid) {
     static int (*app_of)(int, int *), (*go_on)(int), tried;
     if (!tried) {
         tried = 1;
         int h = sceKernelLoadStartModule("/system/common/lib/libSceSysCore.sprx", 0, NULL, 0, NULL, NULL);
         if (h < 0 || sceKernelDlsym(h, "_sceApplicationGetAppId", &app_of) != 0 || sceKernelDlsym(h, "sceApplicationContinue", &go_on) != 0) { app_of = NULL; go_on = NULL; }
-        app_log("app: %s (%x)", go_on ? "can be told to go on" : "can't be told to go on", h);
+        app_log(go_on ? "app: sceApplicationContinue was found" : "app: sceApplicationContinue isn't there for memps, as expected; a game may not load from the disk any more after a stop as a debugger");
     }
     int id = 0;
     if (app_of && go_on && app_of(pid, &id) == 0) go_on(id);

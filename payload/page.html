@@ -183,7 +183,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -398,11 +398,15 @@ $('hand').onsubmit = act(async () => { await api('/api/table/add', { a: $('ha').
 $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick = act(() => api('/api/table/stop', {}));
 /* A file for others who play the same game: names, types, values and pointer ways, readable for people, too. */
 let ex = null;
-async function shareList() {
+let shKey = '';
+const shareKey = () => JSON.stringify([S?.pid, rowsNow.filter(r => r.saved).map(r => [r.id, r.label, r.type, r.saved, r.all]), plKey]);
+async function shareList(again) { /* again: the values have changed meanwhile, or the game was started anew */
+  shKey = shareKey();
+  const off = new Set(again ? [...$('shl').querySelectorAll('input:not(:checked)')].map(i => i.dataset.n) : []), box = (value, n) => el('input', { type: 'checkbox', checked: !off.has(n), value, 'data-n': n });
   ex = await api('/api/table/export'); ex.patches = await api('/api/patches');
-  $('shl').replaceChildren(...ex.patches.map(p => el('label', {}, el('input', { type: 'checkbox', checked: true, value: 'p' + p.id }), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, el('input', { type: 'checkbox', checked: true, value: v.id }), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
+  $('shl').replaceChildren(...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
   const any = ex.values.length + ex.patches.length; $('she').hidden = $('shd').hidden = !any;
-  $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
+  if (!again) $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
 }
 $('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
 $('shd').onclick = act(async () => {
@@ -478,7 +482,7 @@ async function changes() {
 let watching = false, warned = false, wType = 'i32';
 async function who(id) {
   const r = rowsNow.find(r => r.id === id); if (!r) return;
-  if (!warned && !confirm('memps becomes the debugger of the game for up to 30 seconds and stops it at every write to this part of its memory. The game can stutter badly, and it can crash.\n\nSave your game first. Go on?')) return;
+  if (!warned && !confirm('memps becomes the debugger of the game for up to 30 seconds and stops it at every write to this part of its memory. The game can stutter badly, and it can crash. After it, a real PS5 game may no longer load anything from the disk until you start it anew.\n\nOffsets can often be found without it: Code, Search the code. Save your game first, and don\'t do it while something loads. Go on?')) return;
   warned = true; wType = r.type;
   await api('/api/watch', { id, len: SIZE[r.type] || 4 });
   watching = true; $('wat').hidden = false; $('wn').textContent = r.label || r.way || r.a; $('wl').tBodies[0].replaceChildren(); await writers(); $('wat').scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -4,7 +4,7 @@ to a held value. Leaves pictures in the folder given."""
 import json, os, re, shutil, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = sys.argv[1]
-game = lambda: subprocess.Popen([R + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"})
+game = lambda R=R: subprocess.Popen([R + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"})
 shutil.rmtree("/tmp/memps-host", ignore_errors=True); t = game(); h = subprocess.Popen([R + "/payload/memps-host"], stdout=subprocess.DEVNULL); time.sleep(.6)
 try:
     with sync_playwright() as p:
@@ -61,6 +61,11 @@ try:
             f = w.input_value("#ca"); w.click("#cd"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f)
         w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/code.png"); f = w.input_value("#ca"); w.click("#cl .call a >> nth=0"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f); w.click("#cb"); w.wait_for_function("f => document.querySelector('#ca').value === f", arg=f); w.fill("#fo", "18"); w.select_option("#fk", "0"); w.click("#fg"); w.wait_for_selector("#fl tr"); assert "found: uses of [reg+18]" in w.inner_text("#fm"), w.inner_text("#fm"); w.click("#fl a >> nth=0"); w.wait_for_selector("#cl .here"); w.wait_for_timeout(500); w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/find.png")
         w.select_option("#fk", "bytes"); assert not w.is_visible("#fo"); w.fill("#fb", "F3 0F 10 ?? 18"); w.click("#fg"); w.wait_for_selector("text=/found: bytes F3 0F 10/"); m.reload(); m.click("#codeb"); m.wait_for_selector("#cl tr"); m.wait_for_timeout(400); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide"; m.click("#cx"); w.click("#cx")
+        # the game is started anew while Share is open: the list is of the new one, and what was unticked stays so
+        w.click("#shb"); w.wait_for_selector("#shl input"); n_ = w.locator("#shl input").count(); w.locator("#shl input").first.uncheck(); t.kill(); t.wait(); t = game(); time.sleep(.5); w.click("#leave"); w.wait_for_selector(".proc"); w.click(".proc"); w.wait_for_selector("#t tbody tr"); w.wait_for_timeout(2500)
+        assert w.locator("#shl input").count() == n_ and not w.locator("#shl input").first.is_checked(), w.inner_text("#share"); w.locator("#shl input").first.check(); w.wait_for_timeout(1200); assert w.locator("#shl input").first.is_checked()
+        with w.expect_download() as d: w.click("#shd")
+        d.value.save_as(out + "/anew.json"); assert len(json.load(open(out + "/anew.json"))["values"]) == n_; assert "exported" in w.inner_text("#shm"); w.wait_for_timeout(1300); assert "exported" in w.inner_text("#shm"); w.click("#shx")
         # the ways to a value, and who uses its static place
         w.locator("#t tbody tr:has(.wb:visible)").first.locator(".wb").click(); w.wait_for_selector("#wyl tbody tr"); assert "2 of 2 ways" in w.inner_text("#t") and "?" in w.inner_text("#wyl"), w.inner_text("#wy"); w.click("#wyc"); w.wait_for_function("/of 3/.test(document.querySelector('#wyl').innerText)"); w.wait_for_selector("text=/The game.s code uses/"); w.wait_for_timeout(1100); w.mouse.move(5, 5); w.locator("#wy").screenshot(path=out + "/ways.png")
         m.wait_for_timeout(1200); m.locator("#t tbody tr:has(.wb:visible)").first.locator(".wb").click(); m.wait_for_selector("#wyl tbody tr"); m.wait_for_timeout(300); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide"; m.locator("#wy").screenshot(path=out + "/ways-phone.png"); m.click("#wyx")

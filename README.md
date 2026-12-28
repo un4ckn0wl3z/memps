@@ -220,7 +220,7 @@ Next to the game's name stands **code: readable** or **code: locked**. The kerne
 | Changing instructions | yes | no |
 | Leading a function of an object elsewhere | yes | to another function of the game |
 
-**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first.
+**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first. On a real PS5 game there is one more thing: a stop by a debugger pauses its reading from the disk, and letting go doesn't start it again, as others have found on 13.20. The game may run on but load nothing more until you start it anew. So try **Code → Search the code** with the value's offset first, which only reads, and don't use **Who writes** while something loads.
 
 **Who uses an address.** In **Code**, search for *instructions that use an address*, or press **Used in code** in the memory view, or click an instruction and choose **Who comes here** or **Who else uses it**. You get every instruction that names a static address, and every jump and call to a place in the code. Calls over a table of functions don't show.
 

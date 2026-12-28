@@ -2,6 +2,7 @@
  * "decoys", 40 more static pointers lead there today; with "elsewhere", to something else.
  * "crowd" and "crowd2" do the same with 3000 of them, so the true way isn't among the best 256.
  * With "lib" it begins in libgame.so.
+ * With "boxed" it begins in a place that the code only hands on to a function.
  * With "hidden" the first pointer is scrambled, so there is no way at all. */
 #include <stdint.h>
 #include <stdio.h>
@@ -12,6 +13,9 @@ typedef struct node { char a[72]; struct node *next; int value; char b[900]; } n
 static struct { long x[7]; node_t *first; uintptr_t scrambled; int *decoy[40]; int fixed; int *crowd[3000]; } game = { .fixed = 424242 };
 /* The code goes the way with 3 pointers, and never one from the crowd. */
 __attribute__((noinline, optimize("O1"))) int follow(void) { return game.first->next->next->value; }
+/* A static place that the code only names with lea and hands on. */
+static node_t *box;
+__attribute__((noinline, optimize("O1"))) void put(node_t **where, node_t *n) { *where = n; }
 /* Each in the middle of a block, so that no pointer leads there by chance. */
 static void *some(size_t n) { for (int i = rand() % 9; i >= 0; i--) if (!malloc((size_t)rand() % 3000 + 16)) exit(1); return (char *)calloc(1, n + (1 << 16)) + (1 << 15); }
 int *lib_fixed(void);
@@ -26,6 +30,7 @@ int main(int argc, char **argv) {
     node_t *last = n[depth - 1]; last->value = 777001;
     if (!strcmp(how, "hidden")) { game.scrambled = (uintptr_t)n[0] ^ 0x5555555555555555; for (int i = 0; i < 8; i++) n[i] = 0; }
     else if (!strcmp(how, "lib")) *lib_first() = n[0]; /* only the library knows the way */
+    else if (!strcmp(how, "boxed")) put(&box, n[0]);
     else game.first = n[0];
     node_t *other = some(sizeof *other); other->value = 5;
     for (int i = 0; i < 40 && *how; i++) game.decoy[i] = !strcmp(how, "decoys") ? &last->value : !strcmp(how, "elsewhere") ? &other->value : 0;

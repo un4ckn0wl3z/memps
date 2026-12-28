@@ -1,8 +1,9 @@
 /* Writing, way 2: as a debugger (ptrace), the way etaHEN and gdbsrv do it. memps attaches, which stops
  * the whole game, writes, and lets it go. On Windows: DebugActiveProcess, WriteProcessMemory,
  * DebugActiveProcessStop. It is simple and the kernel checks every address, but the first real game
- * it was tried on behaved oddly afterwards. Perhaps because app_continue was missing, up to 0.9.0-beta.4. The game would be killed if memps ended in between, so
- * all of it happens under the lock. */
+ * it was tried on behaved oddly afterwards. The likely reason, found by the author of ps5-remote-debugger
+ * on 13.20: such a stop pauses the game's reading from the disk, and letting go doesn't start it again.
+ * The game would be killed if memps ended in between, so all of it happens under the lock. */
 #include "ps5.h"
 
 #include <errno.h>
