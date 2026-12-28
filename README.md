@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work; writing there is new in 0.5.1 and not confirmed yet. Save your game first.
+> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work, and so does changing a value (0.5.1 or later). Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
