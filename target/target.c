@@ -21,6 +21,10 @@ typedef struct {
     float   stamina;
     int64_t xp;
     double  x;
+    int32_t armor;
+    int16_t level;
+    int16_t lives;
+    struct { char name[16]; int32_t ammo; float damage; } *weapon;
 } player_t;
 
 typedef struct { int level; char pad[52]; player_t *player; } world_t;
@@ -36,8 +40,8 @@ static const char PAGE[] =
 "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>memps target</title>"
 "<style>body{font:17px/1.6 system-ui;background:#101318;color:#dfe4ec;max-width:460px;margin:30px auto;padding:0 16px}b{float:right;font-variant-numeric:tabular-nums}"
 "p{border-bottom:1px solid #2a303b;margin:0;padding:8px 0}button{font:inherit;padding:9px 14px;margin:14px 6px 0 0;border-radius:8px;border:1px solid #3a4454;background:#1d232d;color:#fff}</style>"
-"<h2>Practice target</h2><div id=v></div><button onclick=go('hit')>Take damage</button><button onclick=go('gold')>Pick up gold</button><button onclick=go('run')>Run</button><button onclick=go('new')>New game</button>"
-"<p style='border:0;color:#8b94a4'>Health is int32, gold int32, stamina float, xp int64, x double.</p>"
+"<h2>Practice target</h2><div id=v></div><button onclick=go('hit')>Take damage</button><button onclick=go('gold')>Pick up gold</button><button onclick=go('run')>Run</button><button onclick=go('shoot')>Shoot</button><button onclick=go('level')>Level up</button><button onclick=go('new')>New game</button>"
+"<p style='border:0;color:#8b94a4'>Health, gold and armor are int32, stamina float, xp int64, x double, level and lives int16. Ammo is int32, behind a pointer to the weapon.</p>"
 "<script>const go=async a=>{const r=await fetch(a?'/do/'+a:'/state',{method:a?'POST':'GET'});const s=await r.json();"
 "v.innerHTML=Object.entries(s).map(([k,x])=>'<p>'+k+'<b>'+x+'</b></p>').join('')};go();setInterval(()=>go(),700)</script>";
 
@@ -53,6 +57,10 @@ static void fresh(void) {
     p->stamina = 87.5f;
     p->xp = 5000000000ll;
     p->x = 12.25;
+    p->armor = 50;
+    p->level = 3;
+    p->lives = 5;
+    if ((p->weapon = calloc(1, 1 << 16))) { strcpy(p->weapon->name, "Old Pistol"); p->weapon->ammo = 24; p->weapon->damage = 7.5f; }
     if (!world) return;
     player = p;
     if (old) { memset(old, 0, sizeof *old); free((char *)old - (1 << 15)); }
@@ -79,14 +87,16 @@ static void answer(int fd) {
     if (strncmp(b, "GET / ", 6) != 0) {
         pthread_mutex_lock(&lock);
         volatile player_t *p = player;
-        if (!strncmp(b, "POST /do/hit", 12)) p->health = p->health > 7 ? p->health - 7 : 0;
+        if (!strncmp(b, "POST /do/hit", 12)) { p->health = p->health > 7 ? p->health - 7 : 0; if (p->armor > 0) p->armor = p->armor - 1; }
         if (!strncmp(b, "POST /do/gold", 13)) { p->gold = p->gold + 25; p->xp = p->xp + 100; }
         if (!strncmp(b, "POST /do/run", 12)) { p->stamina = p->stamina - 20; p->x = p->x + 1.5; }
+        if (!strncmp(b, "POST /do/shoot", 14) && p->weapon && p->weapon->ammo > 0) p->weapon->ammo--;
+        if (!strncmp(b, "POST /do/level", 14)) p->level = p->level + 1;
         if (!strncmp(b, "POST /do/new", 12)) fresh();
         p = player;
         char name[17] = "";
         for (int i = 0; i < 16 && p->name[i]; i++) name[i] = p->name[i] >= ' ' && p->name[i] != '"' && p->name[i] != '\\' && p->name[i] != '<' && p->name[i] > 0 ? p->name[i] : '?';
-        snprintf(out, sizeof out, "{\"name\":\"%s\",\"health\":%d,\"gold\":%d,\"stamina\":%.1f,\"xp\":\"%lld\",\"x\":%.2f}", name, p->health, p->gold, (double)p->stamina, (long long)p->xp, p->x);
+        snprintf(out, sizeof out, "{\"name\":\"%s\",\"health\":%d,\"gold\":%d,\"stamina\":%.1f,\"xp\":\"%lld\",\"x\":%.2f,\"armor\":%d,\"level\":%d,\"lives\":%d,\"ammo\":%d}", name, p->health, p->gold, (double)p->stamina, (long long)p->xp, p->x, p->armor, p->level, p->lives, p->weapon ? p->weapon->ammo : 0);
         pthread_mutex_unlock(&lock);
         body = out;
         type = "application/json";

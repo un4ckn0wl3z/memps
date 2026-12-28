@@ -107,6 +107,7 @@ try:
     b.kill(); b.wait(); s = scan("same"); check("a game that ended is noticed", s["error"] == "the game is gone" and not M("/api/state")[1]["alive"], s)
 
     # ---- saved for next time ----
+    q0 = urllib.parse.quote
     def rows(): return M("/api/table")[1]["rows"]
     def searched():
         while (t := M("/api/table")[1])["search"]["busy"]: time.sleep(.02)
@@ -124,6 +125,22 @@ try:
             m.stdin.write("m"); m.stdin.flush(); m.stdout.readline(); time.sleep(.3); check("and a new level that only moves the first object is followed", rows()[0]["now"] == "55555", rows())
         end(m)
     m = maze("2"); i = keep(m.fixed, "Fixed"); M("/api/table/save", id=i); check("a value in the image itself", searched().startswith("Saved") and rows()[0]["steps"] == 0 and rows()[0]["saved"] == 1, rows()); M("/api/table/del", id=i); end(m)
+    # ---- what lies near a value ----
+    M("/api/attach", pid=0); T("new"); M("/api/attach", pid=g[0]["pid"]); 
+    for x in rows(): M("/api/table/del", id=x["id"])
+    scan("exact", "100", type="i32", first=1); T("hit"); scan("exact", "93"); hp = found()[0]["a"]; i = keep(hp, "Health"); near = lambda k, b=64, a=256: M(f"/api/near?{k}&before={b}&after={a}")
+    n = near(f"id={i}")[1]; at = lambda n, o, k: n["b"][(n["before"] + o) * 2:(n["before"] + o + k) * 2]
+    check("near: bytes before and after", n["base"] == hp and at(n, 0, 4) == "5d000000" and at(n, 4, 4) == "e2040000" and at(n, -16, 13) == b"Practice Hero".hex() and len(n["b"]) == 640, n)
+    armor = next(o for o in range(4, 100, 4) if at(n, o, 4) == "31000000"); check("near: pointers are pointed out", n["p"] == [armor + 8], (armor, n["p"]))
+    M("/api/table/near", id=i, d=armor, type="i32", label="Loose"); r = rows(); check("near an unsaved value: added as an address", len(r) == 2 and not r[1]["saved"] and r[1]["now"] == "49", r); M("/api/table/del", id=r[1]["id"])
+    M("/api/table/save", id=i); searched(); n = near(f"id={i}")[1]; w = n["way"]; check("near a saved one: added with its ways", M("/api/table/near", id=i, d=armor, type="i32", label="Armor")[0] == 200 and M("/api/table/near", id=i, d=armor + 4, type="i16", label="Level")[0] == 200 and M("/api/table/near", id=i, d=armor, type="i32", label="Twice")[0] == 200 and len(rows()) == 3)
+    r = {x["label"]: x for x in rows()}; check("all of them saved", all(x["saved"] == r["Health"]["saved"] and x["agree"] == r["Health"]["agree"] for x in r.values()) and r["Armor"]["now"] == "49" and r["Level"]["now"] == "3" and int(r["Armor"]["way"].split("+")[-1], 16) == int(w.split("+")[-1], 16) + armor, r)
+    into = "[" + r["Armor"]["way"].rsplit("+", 1)[0] + "+" + f"{int(r['Armor']['way'].split('+')[-1], 16) + 8:X}" + "]+0"; n = near("a=" + q0(into))[1]; check("near: into a pointer", at(n, 0, 10) == b"Old Pistol".hex() and at(n, 16, 4) == "18000000", (into, n))
+    M("/api/table/add", a=into[:-1] + "10", type="i32", label="Ammo"); T("new"); time.sleep(.1); T("shoot"); time.sleep(3.2); r = {x["label"]: x["now"] for x in rows()}; check("a new game: all four follow", r == {"Health": "100", "Armor": "50", "Level": "3", "Ammo": "23"}, r)
+    check("near: silly ranges and places", near(f"id={i}", 5000)[0] == 400 and near(f"id={i}", 0, 0)[0] == 400 and near("id=99999")[0] == 404 and near("a=10")[0] == 404 and near("a=]")[0] == 400 and M("/api/table/near", id=i, d=99999999, type="i32")[0] == 400 and M("/api/table/near", id=99999, d=4, type="i32")[0] == 400)
+    n = near("a=eboot.bin%2B0", 0, 2048); check("near: the largest range over unreadable parts", n[0] in (200, 404), n[0])
+    for x in rows(): M("/api/table/del", id=x["id"])
+
     # ---- static and pointers, the way Cheat Engine writes them ----
     m = maze("2"); s = scan("exact", "424242", type="i32", first=1); r = [x for x in found() if x["a"] == m.fixed][0]; W1 = r["s"]; check("static places are named", re.fullmatch(r"eboot\.bin\+[0-9A-F]+", W1), r)
     s = M("/api/scan/reset") and scan("exact", "313131", type="i32", first=1); L1 = [x for x in found() if x["a"] == m.lib][0]["s"]; check("in a library, too", re.fullmatch(r"libgame\.so\+[0-9A-F]+", L1), L1)

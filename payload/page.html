@@ -28,12 +28,13 @@ td,th{padding:5px 6px;border-top:1px solid var(--line)}thead th{border:0}
 code,.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}td.v{color:#fff;overflow-wrap:anywhere}td.n{white-space:nowrap;width:1%;text-align:right}
 a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
-.sb select{max-width:92px}.pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
+.sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}
+.pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
-@media(max-width:480px){.was{display:none}}
+@media(max-width:480px){.was{display:none}#t thead{display:none}#t tr{display:grid;grid-template-columns:1fr auto auto;border-top:1px solid var(--line);padding:6px 0;align-items:center}#t td{border:0;width:auto}#t td:first-child{grid-column:1/-1}#nl td{padding:5px 4px}}
 </style>
 </head>
 <body>
@@ -70,6 +71,17 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <table id="t" hidden><thead><tr><th>Name</th><th>Value</th><th>Hold</th><th></th></tr></thead><tbody></tbody></table>
 </section>
 
+<section id="near" class="wide" hidden>
+ <div class="row"><h2>Nearby</h2><span id="nw" class="m grow"></span><button class="s" id="nb" hidden>Back</button><button class="s" id="nx">Close</button></div>
+ <div class="row nc"><label>Before <input id="n1" class="m" value="40" spellcheck="false"></label><label>After <input id="n2" class="m" value="100" spellcheck="false"></label>
+  <label>Step <select id="ns"><option value="1">1 byte</option><option value="2">2 bytes</option><option value="4" selected>4 bytes</option><option value="8">8 bytes</option></select></label>
+  <label>Show as <select id="nt"><option value="">Best guess</option></select></label>
+  <label>Only <select id="nf"><option value="">Everything</option><option value="nz">Not zero</option><option value="ch">Changed</option><option value="few">Changed, but not all the time</option><option value="up">Gone up</option><option value="dn">Gone down</option><option value="eq">Not changed</option></select></label>
+  <button class="p" id="nm">Mark now</button></div>
+ <p class="d" id="nh"></p>
+ <table id="nl"><thead><tr><th>Offset</th><th>Value</th><th class="was">Or</th><th>At mark</th><th></th></tr></thead><tbody></tbody></table>
+</section>
+
 <section id="mem" class="wide" hidden>
  <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
  <pre id="hex" class="m"></pre>
@@ -93,7 +105,7 @@ const act = f => async e => { e?.preventDefault?.(); try { await f(e); say(''); 
 const FIRST = [['exact', 'This value'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than'], ['unknown', 'Unknown value']];
 const NEXT = [['exact', 'This value'], ['changed', 'Has changed'], ['same', 'Has not changed'], ['up', 'Has gone up'], ['down', 'Has gone down'], ['up_by', 'Has gone up by'], ['down_by', 'Has gone down by'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than']];
 const VALUE = ['exact', 'between', 'greater', 'less', 'up_by', 'down_by'], RAW = ['text', 'bytes'];
-let S = null, from = 0, seen = '', opsFor = '', mem = '', memAt = '0', busy = false;
+let S = null, from = 0, seen = '', opsFor = '', mem = '', memAt = '0', near = null, nearTimer, busy = false;
 
 function ops() {
   const next = S?.scan.there, raw = RAW.includes(next ? S.scan.type : $('type').value), key = next + '|' + raw;
@@ -128,6 +140,7 @@ async function show(st) {
   $('st').className = !sc.busy && sc.error ? 'b' : 'd';
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
+  if (!on && near) closeNear();
   if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); }
 }
 
@@ -143,8 +156,9 @@ async function results() {
 /* Green: static, the same place each time. */
 const addr = (a, s) => el('a', { className: 'm' + (s ? ' g' : ''), tabIndex: 0, title: s ? a + ', static' : 'Show the memory here', onclick: () => { mem = a; $('ma').value = s || a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, s || a);
 
+let rowsNow = [];
 async function kept() {
-  const T = await api('/api/table'), l = T.rows, b = $('t').tBodies[0], q = T.search;
+  const T = await api('/api/table'), l = rowsNow = T.rows, b = $('t').tBodies[0], q = T.search;
   $('look').hidden = !q.busy; $('look').querySelector('i').style.width = (q.total ? 100 * q.done / q.total : 0) + '%';
   $('look').querySelector('span').textContent = 'Looking for a way to it that stays good… step ' + q.step + ' of up to ' + q.steps;
   $('said').hidden = q.busy || !T.said; $('said').textContent = T.said; $('said').className = T.said.startsWith('Not') ? 'b' : 'd';
@@ -159,7 +173,7 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
     /* A pointer path is shown under the address it leads to now; a static one instead of it. */
@@ -199,6 +213,94 @@ async function hex() {
 const move = d => () => { mem = (BigInt('0x' + memAt) + BigInt(d)).toString(16); $('ma').value = mem; tick(); };
 $('up').onclick = move(-256); $('dn').onclick = move(256); $('mx').onclick = () => $('mem').hidden = true;
 $('ma').onchange = () => { mem = $('ma').value.trim(); tick(); };
+
+/* ---- Nearby: the object around a value, as a table of offsets ----
+   A place is a kept row (id), or a way written down (a), when a pointer was followed. */
+const openNear = p => { near = { ...p, back: p.back || null, mark: new Map(), n: new Map(), old: new Map(), hot: new Map() }; $('near').hidden = false; $('nl').tBodies[0].replaceChildren(); nearTick(); $('near').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+const closeNear = () => { near = null; $('near').hidden = true; };
+const hexIn = (i, d) => { const v = parseInt($(i).value, 16); return Number.isFinite(v) ? Math.max(0, Math.min(0x800, v)) : d; };
+const sx = n => (n < 0 ? '-' : '') + Math.abs(n).toString(16).toUpperCase();
+/* "[[eboot.bin+10]+18]+4C", 4 bytes further: "[[eboot.bin+10]+18]+50" */
+const further = (w, d) => { const m = /^(.*)([+-])([0-9A-F]+)$/i.exec(w); if (!m) return (BigInt('0x' + w) + BigInt(d)).toString(16); const v = (m[2] === '-' ? -1 : 1) * parseInt(m[3], 16) + d; return m[1] + (v < 0 ? '-' : '+') + Math.abs(v).toString(16).toUpperCase(); };
+const q0 = () => near.r.way || near.r.base, deep = a => { if (a.lastIndexOf('[') > 4) throw new Error('memps follows at most five pointers'); if (/^\[+[0-9a-f]+\+/i.test(a) && !a.includes('.')) throw new Error('Save this value first; then memps knows a way in that lasts'); };
+const SIZE = { i8: 1, i16: 2, i32: 4, i64: 8, f32: 4, f64: 8 };
+for (const o of $('type').options) if (SIZE[o.value]) $('nt').append(o.cloneNode(true));
+function read(v, at, t) {
+  if (at + SIZE[t] > v.byteLength) return null;
+  return t === 'i8' ? v.getInt8(at) : t === 'i16' ? v.getInt16(at, true) : t === 'i32' ? v.getInt32(at, true) : t === 'i64' ? v.getBigInt64(at, true) : t === 'f32' ? v.getFloat32(at, true) : v.getFloat64(at, true);
+}
+const text = (x, t) => x === null ? '' : t === 'f32' ? String(+x.toPrecision(7)) : t === 'f64' ? String(+x.toPrecision(10)) : String(x);
+/* Small whole numbers are nearly always meant as such; what is left and looks like an everyday decimal is one. */
+function guess(v, at, step) {
+  if (step < 4) return step === 1 ? 'i8' : 'i16';
+  const i = step === 4 ? 'i32' : 'i64', f = step === 4 ? 'f32' : 'f64', n = Number(read(v, at, i) ?? 0), d = Math.abs(read(v, at, f) ?? 0);
+  return Math.abs(n) > 1e6 && d > 1e-3 && d < 1e8 ? f : i;
+}
+/* The other reading, when it makes any sense: a decimal, a whole number, or two short ones side by side. */
+function orElse(v, at, o) {
+  const x = read(v, at, o), n = Math.abs(Number(x));
+  if (o === 'i32' || o === 'f32') { const a = v.getInt16(at, true), b = v.getInt16(at + 2, true); if (b && Math.abs(a) < 5000 && Math.abs(b) < 5000) return '2 bytes: ' + a + ', ' + b; }
+  return o[0] === 'i' || n > 1e-4 && n < 1e9 ? text(x, o) : '';
+}
+async function nearTick() {
+  clearTimeout(nearTimer);
+  const me = near; if (!me) return;
+  const before = hexIn('n1', 64), after = hexIn('n2', 256) || 1;
+  try {
+    const r = await api('/api/near?' + new URLSearchParams({ ...(me.id ? { id: me.id } : { a: me.a }), before, after }));
+    if (near === me) draw(me, r);
+  } catch (e) { if (near === me) { $('nh').textContent = e.message; $('nh').className = 'b'; $('nl').tBodies[0].replaceChildren(); if (me.a) $('nw').textContent = me.a; $('nb').hidden = !me.back; } }
+  if (near === me) nearTimer = setTimeout(nearTick, document.hidden ? 4000 : 350);
+}
+function draw(me, r) {
+  const step = +$('ns').value, as = $('nt').value, only = $('nf').value, hexs = r.b.match(/../g), v = new DataView(Uint8Array.from(hexs, x => x === '--' ? 0 : parseInt(x, 16)).buffer), ptr = new Set(r.p), now = Date.now();
+  const row = me.id && rowsNow.find(x => x.id === me.id), way = r.way || r.base, steps = /^\[/.test(way), last = steps || r.way ? /([+-])([0-9A-F]+)$/i.exec(way) : null, lastOff = last && steps ? (last[1] === '-' ? -1 : 1) * parseInt(last[2], 16) : null;
+  me.r = r; $('nw').textContent = (row && row.label ? row.label + ' · ' : '') + way; $('nb').hidden = !me.back;
+  /* All bytes are compared, whatever they are shown as. */
+  const first = !me.old.size;
+  hexs.forEach((x, k) => { const o = k - r.before, was = me.old.get(o); if (was !== undefined && was !== x && x !== '--' && was !== '--') { me.n.set(o, (me.n.get(o) || 0) + 1); me.hot.set(o, now); } me.old.set(o, x); if (!me.mark.has(o)) me.mark.set(o, x); });
+  const b = $('nl').tBodies[0], have = new Map([...b.rows].map(t => [t.dataset.o, t])), kept = new Map(rowsNow.map(x => [x.a, x])), list = [], base = BigInt('0x' + r.base);
+  const start = -Math.floor(r.before / step) * step;
+  let changed = 0;
+  for (let next = start; next < hexs.length - r.before;) {
+    const o = next, at = o + r.before, isPtr = !as && step >= 4 && ptr.has(o), len = isPtr ? 8 : as ? SIZE[as] : step;
+    next += isPtr ? 8 : step;
+    if (at + len > hexs.length) break;
+    const span = [...Array(len).keys()].map(k => o + k), gone = span.some(k => me.old.get(k) === '--');
+    const t = isPtr ? 'i64' : as || guess(v, at, step), dv = new DataView(Uint8Array.from(span, k => parseInt(me.mark.get(k), 16) || 0).buffer);
+    const val = read(v, at, t), was = read(dv, 0, t), diff = span.some(k => me.mark.get(k) !== me.old.get(k)), times = Math.max(...span.map(k => me.n.get(k) || 0)), hot = span.some(k => now - (me.hot.get(k) || 0) < 900);
+    if (diff) changed++;
+    const show = o === 0 || !gone && (!only || only === 'nz' && span.some(k => me.old.get(k) !== '00') || only === 'ch' && diff || only === 'few' && diff && times <= 5 || only === 'up' && val > was || only === 'dn' && val < was || only === 'eq' && !diff);
+    if (show) {
+      let e = have.get(o + t + isPtr);
+      if (!e) {
+        const sel = el('select', { 'aria-label': 'Type' }, ...Object.keys(SIZE).filter(x => isPtr ? x === 'i64' : SIZE[x] <= Math.max(step, 4)).map(x => el('option', { value: x, selected: x === t }, x)));
+        const add = () => act(async () => { deep(q0()); const type = sel.value, q = near; await (q.id ? api('/api/table/near', { id: q.id, d: o, type, label: '' }) : api('/api/table/add', { a: further(q.r.way || q.r.base, o), type, label: '' })); })();
+        e = el('tr', {}, el('td', { className: 'm' }), el('td', { className: 'v' }), el('td', { className: 'was d' }), el('td', { className: 'd' }), el('td', { className: 'n' }, el('span', { className: 'k' }), el('span', { className: 'ad2' }, ...(isPtr ? [el('button', { className: 's', title: 'Show what it points to', onclick: act(() => { const a = '[' + further(q0(), o) + ']+0'; deep(a); openNear({ a, back: near }); }) }, 'Go in')] : [sel]), ' ', el('button', { className: 's', onclick: add }, 'Add'))));
+        e.dataset.o = o + t + isPtr;
+      }
+      const [c0, c1, c2, c3, c4] = e.cells, set = (c, x) => c.textContent !== x && (c.textContent = x), other = step < 4 || isPtr ? '' : t[0] === 'f' ? 'i' + t.slice(1) : 'f' + t.slice(1);
+      set(c0, lastOff !== null ? sx(lastOff + o) + (o && lastOff ? '  (' + (o > 0 ? '+' : '') + sx(o) + ')' : '') : (o >= 0 ? '+' : '') + sx(o));
+      set(c1, gone ? 'gone' : isPtr ? '→ ' + BigInt.asUintN(64, val).toString(16) : text(val, t));
+      const chars = String.fromCharCode(...span.map(k => parseInt(me.old.get(k), 16)));
+      set(c2, step >= 4 && /^[ -~]{3,}\0*$/.test(chars) ? '“' + chars.replace(/\0/g, '') + '”' : other && val ? orElse(v, at, other) : '');
+      set(c3, diff ? (isPtr ? 'another' : (val > was ? '↑ ' : val < was ? '↓ ' : '') + text(was, t)) + (times > 1 ? '  ×' + (times > 99 ? '99+' : times) : '') : times ? 'back  ×' + times : '');
+      const k = kept.get((base + BigInt(o)).toString(16));
+      set(c4.firstChild, k ? (k.label || 'kept') + ' ' : ''); c4.lastChild.hidden = !!k && !isPtr;
+      e.className = (o === 0 ? 'me' : '') + (diff ? ' ch' : '') + (hot && !first ? ' hot' : '');
+      list.push(e);
+    }
+  }
+  /* Only what is new or no longer shown is moved, so that an open menu stays open. */
+  const keep = new Set(list); for (const e of [...b.rows]) if (!keep.has(e)) e.remove();
+  list.forEach((e, k) => { if (b.rows[k] !== e) b.insertBefore(e, b.rows[k] || null); });
+  $('nh').className = 'd';
+  $('nh').textContent = (changed ? changed + ' changed since the mark. ' : 'Do something in the game and watch what changes. ') + (me.id ? r.saved ? 'What you add is saved, over the same pointers.' : 'Save this value first, and what you add here will be saved as well.' : r.way ? 'What you add is saved.' : 'What you add is good until the game ends.');
+}
+$('nx').onclick = closeNear; $('nb').onclick = () => { near = near.back; $('nl').tBodies[0].replaceChildren(); nearTick(); };
+$('nm').onclick = () => { if (near) { near.mark = new Map(near.old); near.n.clear(); near.hot.clear(); nearTick(); } };
+$('ns').onchange = () => { const s = +$('ns').value; for (const o of $('nt').options) o.disabled = !!o.value && SIZE[o.value] > Math.max(4, s); if ($('nt').selectedOptions[0].disabled) $('nt').value = ''; nearTick(); }; $('ns').onchange();
+for (const i of ['n1', 'n2', 'nt', 'nf']) $(i).onchange = () => nearTick();
 
 async function look() {
   const l = (await api('/api/procs')).sort((a, b) => (b.title_id > '') - (a.title_id > '') || b.size - a.size);

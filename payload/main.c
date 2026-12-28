@@ -19,6 +19,7 @@
 
 #define REQ_CAP   (16 * 1024)
 #define MAX_CONNS 24
+#define NEAR_MAX  0x800 /* bytes to each side */
 
 static atomic_int conns;
 
@@ -252,6 +253,10 @@ static void table(req_t *q, const char *what) {
             else if (k == 2) { rc = table_add_path(current(), &way, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1; snprintf(err, sizeof err, "the list is full"); }
             else snprintf(err, sizeof err, "not an address; write it like 2A3F0010, eboot.bin+1A2B30 or [[eboot.bin+1A2B30]+18]+4C");
         }
+    } else if (!strcmp(what, "near")) {
+        snprintf(err, sizeof err, "there is no data that can be changed at this place");
+        int d = form_int(q->body, "d", 0);
+        if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form(q->body, "label", s, 64) >= 0 && abs(d) <= NEAR_MAX) rc = table_near(id, d, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
     } else if (!strcmp(what, "save")) rc = table_save(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
     else if (!strcmp(what, "same")) rc = table_same(id, form_int(q->body, "now", 0), form_int(q->body, "pause", 0) && !stopped, err, sizeof err) < 0 ? -1 : 0;
     else if (!strcmp(what, "stop")) { ptr_cancel(); rc = 0; }
@@ -287,6 +292,52 @@ static void memory(req_t *q) {
     }
     at += sprintf(out + at, "\"}");
     if (any) reply(q, 200, "application/json", out, (size_t)at); else reply_text(q, 404, "there is no data at this address");
+}
+
+/* What lies before and after a value: raw bytes, and which of them are pointers. The page
+ * makes the table, since it is the one that remembers how things were. */
+static void nearby(req_t *q) {
+    char text[300], way_s[160] = "", st[72];
+    uint64_t base = 0;
+    path_t way;
+    int pid = current(), id = form_int(q->query, "id", 0), saved = 0, before = form_int(q->query, "before", 64), after = form_int(q->query, "after", 256);
+    if (before < 0 || after < 1 || before > NEAR_MAX || after > NEAR_MAX) { reply_text(q, 400, "at most 800 (hex) to each side"); return; }
+    if (id) {
+        if (table_where(id, &base, &way, &saved) != 0) { reply_text(q, 404, "it isn't in the list any more"); return; }
+        if (saved) path_text(&way, way_s, sizeof way_s);
+    } else {
+        int k = pid && form(q->query, "a", text, sizeof text) == 1 ? addr_parse(text, &base, &way) : -1;
+        if (k < 0) { reply_text(q, 400, "not an address"); return; }
+        if (k == 2) { base = ptr_walk(pid, &way); path_text(&way, way_s, sizeof way_s); }
+    }
+    if (!pid || base < (uint64_t)before) { reply_text(q, 404, "there is nothing at this place now"); return; }
+    if (!*way_s && mod_text(pid, base, st, sizeof st)) snprintf(way_s, sizeof way_s, "%s", st);
+    uint64_t from = base - (uint64_t)before;
+    int n = before + after;
+    uint8_t *b = calloc(1, (size_t)n), *ok = calloc(1, (size_t)n);
+    char *out = malloc((size_t)n * 3 + 400);
+    size_t at = 0;
+    if (b && ok && out) {
+        int any = 0;
+        for (int i = 0; i < n;) { /* areas begin and end with pages, so pieces of 256 never lie half in one */
+            int k = (int)(256 - ((from + (uint64_t)i) & 255));
+            if (k > n - i) k = n - i;
+            if (mem_ok(pid, from + (uint64_t)i, (size_t)k, 0) && sys_read(pid, from + (uint64_t)i, b + i, (size_t)k) == (size_t)k) { memset(ok + i, 1, (size_t)k); any = 1; }
+            i += k;
+        }
+        at = (size_t)sprintf(out, "{\"base\":\"%llx\",\"before\":%d,\"way\":\"%s\",\"saved\":%s,\"b\":\"", (unsigned long long)base, before, way_s, saved ? "true" : "false");
+        for (int i = 0; i < n; i++) at += ok[i] ? (size_t)sprintf(out + at, "%02x", b[i]) : (size_t)sprintf(out + at, "--");
+        at += (size_t)sprintf(out + at, "\",\"p\":[");
+        int first = 1;
+        for (int i = (int)(-from & 7); i + 8 <= n; i += 8) {
+            uint64_t v;
+            memcpy(&v, b + i, 8);
+            if (ok[i] && ok[i + 7] && v > 0xffff && mem_ok(pid, v, 8, 0)) { at += (size_t)sprintf(out + at, "%s%d", first ? "" : ",", i - before); first = 0; }
+        }
+        at += (size_t)sprintf(out + at, "]}");
+        if (any) reply(q, 200, "application/json", out, at); else reply_text(q, 404, "there is nothing at this place now");
+    } else reply_text(q, 500, "out of memory");
+    free(b); free(ok); free(out);
 }
 
 static void quit(req_t *q) {
@@ -352,6 +403,7 @@ static void route(req_t *q) {
     if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
     if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
+    if (get && !strcmp(p, "/api/near")) { nearby(q); return; }
     if (get && !strcmp(p, "/api/table")) {
         size_t n;
         char *b = table_json(&n);

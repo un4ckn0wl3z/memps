@@ -105,6 +105,8 @@ size_t ptr_state(char *out, size_t cap);
 void   table_run(void);
 void   table_open(int pid, const char *title_id, const char *name, const char *version); /* with what was saved for it */
 int    table_add_path(int pid, const path_t *p, int type, int len, const char *label); /* saved at once */
+int    table_near(int id, int d, int type, int len, const char *label);   /* the same ways, d bytes further */
+int    table_where(int id, uint64_t *addr, path_t *way, int *saved);       /* 0, or -1 */
 int    table_save(int id, int pause, char *err, size_t cap);
 int    table_same(int id, int now, int pause, char *err, size_t cap);
 int    table_hold_saved(void);

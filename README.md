@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.3).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
+> **New (0.4).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -24,7 +24,8 @@ Use it for games you play alone and offline. It does nothing to hide from online
 2. Press **Take damage** on the target's page. Search for the new number with **Next scan**. Repeat until one is left.
 3. Press **Keep**, type `9999`, and tick **Hold**. Damage no longer sticks.
 4. Press **Save**. Then press **New game** on the target's page, or send the target again: memps finds the health by itself.
-5. Now the stamina, without knowing its value: type **Decimal, float**, look for **Unknown value**. Press **Run**, scan for **Has gone down**, wait, scan for **Has gone up**, and so on.
+5. Press **Nearby** on the health, then **Mark now**. Press **Take damage**, **Level up** and **Shoot** on the target's page: the armor, the level and, behind a pointer, the ammo show themselves. **Add** them.
+6. Now the stamina, without knowing its value: type **Decimal, float**, look for **Unknown value**. Press **Run**, scan for **Has gone down**, wait, scan for **Has gone up**, and so on.
 
 ## What it does
 
@@ -36,6 +37,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Kept addresses | name, change, hold (written 20 times a second) |
 | Save | for the next time you play, by title; see below |
 | Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
+| Nearby | the object around a value as a table of offsets, live; see below |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
 
@@ -59,12 +61,27 @@ Nothing is written by itself: held values begin when you press the button. After
 
 <img src="docs/images/phone.png" alt="memps on a phone" width="300">
 
+## Nearby: find the rest without searching
+
+A game keeps what belongs together in one object. If the health is at offset `1A`, the armor may well be at `1C`. **Nearby** shows what lies before and after a value, as Cheat Engine's *Dissect data/structures* does.
+
+<img src="docs/images/near.png" alt="Nearby: offsets around the health, with the armor and the level marked as changed" width="100%">
+
+1. **Keep** a value, **Save** it, and press **Nearby**.
+2. Set how far to look **Before** and **After** (hex, up to 800 each) and the **Step**. Take 2 bytes when the values lie as close as `1A` and `1C`.
+3. Press **Mark now**, then do one thing in the game: fire a shot, take damage, gain a level. What changed is coloured, with the value at the mark, up or down, and how many times.
+4. **Only → Changed, but not all the time** leaves out timers and positions.
+5. **Add** puts a row in your list, over the same pointers with the new offset, and saves it.
+
+`→` marks a pointer. **Go in** shows the object behind it, such as the weapon that the ammo belongs to; **Back** returns. The table follows the object when a new level moves it.
+
 ## If you know Cheat Engine
 
 - **Green** is a static address, module + offset, in `eboot.bin` or in a library the game loaded. **Save** keeps it as it is.
 - Any other address is on the heap. **Save** runs a pointer scan, and the path is shown below the address.
 - **Add by hand** takes both, and the quotes that Cheat Engine puts around names: `"eboot.bin"+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`. Offsets are in hex, up to five pointers. What you add this way is saved at once.
 - The memory view takes them, too.
+- *Dissect data/structures* is **Nearby**.
 
 ## Limits
 

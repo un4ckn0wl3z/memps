@@ -237,9 +237,57 @@ int table_add_path(int pid, const path_t *p, int type, int len, const char *labe
     snprintf(r->label, sizeof r->label, "%s", label);
     for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
     vote(r);
+    for (int i = 0; r->addr && i < count - 1; i++) if (rows[i].paths && rows[i].addr == r->addr && rows[i].type == type && rows[i].len == len) { /* there already */
+        id = rows[i].id;
+        remove_row(r);
+        break;
+    }
     store();
     pthread_mutex_unlock(&lock);
     return id;
+}
+
+/* What lies beside a value in the same object is reached the same way, only the last distance
+ * is another. All ways are taken over, so the new row is as good as the old one. */
+int table_near(int id, int d, int type, int len, const char *label) {
+    if (type_size(type)) len = type_size(type);
+    if (len < 1 || len > VAL_MAX) return -1;
+    pthread_mutex_lock(&lock);
+    row_t *r = find(id);
+    uint64_t a = r && r->addr ? r->addr + (uint64_t)(int64_t)d : 0;
+    int pid = r ? r->pid : 0, saved = r && r->paths, out = -1;
+    if (a && saved && mem_ok(pid, a, (size_t)len, 1)) {
+        for (int i = 0; i < count; i++) if (rows[i].paths && rows[i].addr == a && rows[i].type == type && rows[i].len == len) out = rows[i].id;
+        path_t *paths = out < 0 && count < ROWS ? malloc(PATHS * sizeof *paths) : NULL;
+        if (paths) {
+            memcpy(paths, r->paths, PATHS * sizeof *paths);
+            for (int i = 0; i < r->npaths; i++) { if (paths[i].n) paths[i].off[paths[i].n - 1] += d; else paths[i].base += (uint64_t)(int64_t)d; }
+            int n = r->npaths;
+            r = &rows[count++];
+            memset(r, 0, sizeof *r);
+            out = r->id = ++last_id;
+            r->pid = pid;
+            r->type = type;
+            r->len = len;
+            r->paths = paths;
+            r->npaths = n;
+            snprintf(r->version, sizeof r->version, "%s", version);
+            snprintf(r->label, sizeof r->label, "%s", label);
+            for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
+            vote(r);
+            store();
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return a && !saved ? table_add(pid, a, type, len, label) : out;
+}
+
+int table_where(int id, uint64_t *addr, path_t *way, int *saved) {
+    pthread_mutex_lock(&lock);
+    const row_t *r = find(id);
+    if (r) { *addr = r->addr; *way = r->best; *saved = r->paths != NULL; }
+    pthread_mutex_unlock(&lock);
+    return r ? 0 : -1;
 }
 
 int table_set(int id, const char *s, char *err, size_t cap) {
