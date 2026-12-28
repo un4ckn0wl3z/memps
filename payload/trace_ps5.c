@@ -73,7 +73,8 @@ int tr_wait(int pid, int ms, tr_ev *e) {
     return 1;
 }
 
-int  tr_go(int pid, int lwp, int sig) { (void)lwp; return pt(PT_CONTINUE, pid, (void *)1, sig); } /* all threads stop and go together */
+/* All threads stop and go together, but the signal is that of the thread named, so it has to be the right one. */
+int  tr_go(int pid, int lwp, int sig) { return pt(PT_CONTINUE, lwp, (void *)1, sig) == 0 ? 0 : pt(PT_CONTINUE, pid, (void *)1, sig); }
 int  tr_step(int pid, int lwp) { (void)pid; return pt(PT_STEP, lwp, (void *)1, 0); }
 void tr_step_off(int lwp) { pt(PT_CLEARSTEP, lwp, NULL, 0); }
 int  tr_halt(int pid, int lwp) { (void)lwp; return kill(pid, SIGSTOP); }

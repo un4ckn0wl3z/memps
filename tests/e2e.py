@@ -311,7 +311,7 @@ try:
     check("for another version: kept off", P("import", how="code", at=sh_, was="1122", bytes="9090", name="old")[0] == 200 and L()[2]["state"] == "other" and P("on", id=L()[2]["id"], v=1)[0] == 400 and "version" in P("on", id=L()[2]["id"], v=1)[1]); [P("del", id=q["id"]) for q in L()]; M("/api/table/del", id=i)
     # ---- the same where other threads write to that page all the time, as in a real game ----
     subprocess.run(["cc", "-O1", "-o", W + "/storm", ROOT + "/tests/storm.c", "-lpthread"], check=True)
-    for k in (2, 24):
+    for k in (2, 24, 60):
         m = start([W + "/storm", str(k)], TITLE_ID="CUSA00796"); at_ = m.stdout.readline().strip(); M("/api/attach", pid=m.pid); M("/api/table/add", a=at_, type="i32", label="ammo"); i = next(q["id"] for q in rows() if q["a"] == at_); http(9778, "/api/watch", {"id": i, "len": 4}, {"X-Memps": "1"}); time.sleep(1); n_ = []
         for _ in range(3): m.stdin.write("s"); m.stdin.flush(); n_.append(m.stdout.readline().strip())
         time.sleep(.3); http(9778, "/api/watch/stop", {}, {"X-Memps": "1"})

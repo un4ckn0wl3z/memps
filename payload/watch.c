@@ -11,6 +11,7 @@
 #include "trace.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,8 +40,11 @@ static char        said[200];
 /* Runs until the thread did its one instruction. The others are held, but some may have been about to report
  * something; what they ran into, they will run into again. */
 static int halted; /* the stop signal came while a thread did its step */
-static int one_step(int pid, int lwp, uint64_t page) {
+static int one_step(int pid, int lwp) {
     tr_ev e;
+    tr_regs at;
+    uint64_t from = tr_get(lwp, &at) == 0 ? at.rip : 0;
+    int again = 0;
     if (tr_step(pid, lwp) != 0) return -1;
     for (int quiet = 0, events = 0; quiet < 100 && events < 4000;) {
         int r = tr_wait(pid, 20, &e);
@@ -48,10 +52,19 @@ static int one_step(int pid, int lwp, uint64_t page) {
         if (!r) { quiet++; continue; }
         events++;
         if (e.lwp == lwp && e.sig == tr_trap_signal) { tr_step_off(lwp); return 0; }
-        int ours = (e.guard && (e.addr & ~(uint64_t)(SYS_PAGE - 1)) == page) || e.sig == tr_stop_signal || e.sig == tr_trap_signal;
+        /* A fault can always be dropped here: the instruction runs again and runs into it again. */
+        int ours = e.sig == SIGSEGV || e.sig == SIGBUS || e.sig == tr_stop_signal || e.sig == tr_trap_signal;
         if (e.sig == tr_stop_signal) halted = 1;
-        if (e.lwp == lwp && e.sig == tr_stop_signal) { if (tr_step(pid, lwp) != 0) return -1; continue; } /* once more */
-        if (e.lwp == lwp) { app_log("watch: signal %d instead of a step", e.sig); tr_step_off(lwp); return -2; }
+        /* In a game with many threads an older signal of this one can come first: a write that it had already
+         * run into, or the stop. Whether the step was done is told by where the thread is now. */
+        if (e.lwp == lwp && ours) {
+            if (tr_get(lwp, &at) != 0) return -1;
+            if (at.rip != from) { tr_step_off(lwp); return 0; }
+            if (++again > 50) { app_log("watch: signal %d at %llx again and again", e.sig, (unsigned long long)from); tr_step_off(lwp); return -2; }
+            if (tr_step(pid, lwp) != 0) return -1;
+            continue;
+        }
+        if (e.lwp == lwp) { app_log("watch: signal %d (%llx) instead of a step", e.sig, (unsigned long long)e.addr); tr_step_off(lwp); return -2; }
         if (tr_go(pid, e.lwp, ours ? 0 : e.sig) != 0) return -1;
     }
     /* It didn't come back, so stop it by force: a running game can't be put right. */
@@ -76,8 +89,8 @@ static int protect(int pid, int lwp, uint64_t gadget, uint64_t page, int prot) {
     r.flags &= ~0x500ull;
     r.call = ~0ull;
     if (tr_set(lwp, &r) != 0) return -1;
-    int rc = one_step(pid, lwp, page);
-    if (rc == 0 && (tr_get(lwp, &r) != 0 || r.rip != gadget + 2 || r.r[RAX] != 0)) {
+    int rc = one_step(pid, lwp);
+    if (rc == 0 && (tr_get(lwp, &r) != 0 || r.rip < gadget + 2 || r.rip > gadget + 8 || r.r[RAX] != 0)) {
         app_log("watch: mprotect: rip %llx (%llx), rax %llx", (unsigned long long)r.rip, (unsigned long long)gadget, (unsigned long long)r.r[RAX]);
         rc = -1;
     }
@@ -159,7 +172,7 @@ static const char *session(const job_t *j) {
         if (near && tr_get(lwp, &regs) == 0 && e.addr + (uint64_t)width(pid, regs.rip, j->len) > j->addr) { hit = 1; was = value(pid, j->addr, j->len); }
         if (protect(pid, lwp, gadget, page, open) != 0) { bad = "the page could not be opened for a write"; break; }
         closed = 0;
-        if (one_step(pid, lwp, page) == -1) { bad = "the game could not be led past a write"; break; }
+        if (one_step(pid, lwp) == -1) { bad = "the game could not be led past a write"; break; }
         if (hit) { hits++; saw(&regs, was, value(pid, j->addr, j->len)); }
         if (protect(pid, lwp, gadget, page, shut) != 0) { bad = "the page could not be made read-only again"; break; }
         closed = 1;
