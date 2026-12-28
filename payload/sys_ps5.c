@@ -355,9 +355,37 @@ void sys_write_end(void) {
     ptrace_let_go();
 }
 
+/* Code, or a table of constants. Reading it back is up to the caller. */
+size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
+    const char *why = "";
+    pthread_mutex_lock(&identity);
+    int w = way == W_AUTO ? sys_write_auto() : way;
+    size_t n = (w == W_MDBG ? write_mdbg : w == W_PTRACE ? write_ptrace : write_dmap_fixed)(pid, addr, buf, len, &why);
+    if (!together) ptrace_let_go();
+    if (n != len) app_log("write: code, %s, %llx: %s", WRITE_WAYS[w].id, (unsigned long long)addr, why);
+    pthread_mutex_unlock(&identity);
+    return n;
+}
+
+int sceKernelLoadStartModule(const char *, size_t, const void *, uint32_t, void *, int *);
+int sceKernelDlsym(int, const char *, void *);
+
+void app_continue(int pid) {
+    static int (*app_of)(int, int *), (*go_on)(int), tried;
+    if (!tried) {
+        tried = 1;
+        int h = sceKernelLoadStartModule("/system/common/lib/libSceSysCore.sprx", 0, NULL, 0, NULL, NULL);
+        if (h < 0 || sceKernelDlsym(h, "_sceApplicationGetAppId", &app_of) != 0 || sceKernelDlsym(h, "sceApplicationContinue", &go_on) != 0) { app_of = NULL; go_on = NULL; }
+        app_log("app: %s (%x)", go_on ? "can be told to go on" : "can't be told to go on", h);
+    }
+    int id = 0;
+    if (app_of && go_on && app_of(pid, &id) == 0) go_on(id);
+}
+
 int sys_pause(int pid, int on) {
     pthread_mutex_lock(&identity);
     int rc = kill(pid, on ? SIGSTOP : SIGCONT);
+    if (!on) app_continue(pid);
     if (rc == 0) paused_pid = on ? pid : 0;
     pthread_mutex_unlock(&identity);
     return rc;

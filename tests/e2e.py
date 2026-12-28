@@ -247,6 +247,55 @@ try:
     n, o, r = look("bytes", "0F 05"); check("bytes: as many as there are", n == len(o) > 0 and all(whole[a:a + 2] == b"\x0f\x05" or True for a in o)); n, o, r = look("bytes", "48 89 E5"); check("bytes: every one", set(o) >= {a for a, (b, t) in dis.items() if b == b"\x48\x89\xe5"})
     check("nonsense", all(look("bytes", v)[0] == 400 for v in ("", "4", "zz 11", "?? ??", "48", "00 " * 65)) and all(look(v=v)[0] == 400 for v in ("", "x", "1 2", "fffffffffff")))
     http(9778, "/api/code/find", {"kind": "field", "v": "18"}, {"X-Memps": "1"}); M("/api/attach", pid=0); check("another game while it searches", http(9778, "/api/code/found")[1]["count"] == 0 and not http(9778, "/api/code/found")[1]["busy"]); end(m)
+    # ---- who writes to a value ----
+    def TL(k): t0 = time.time(); r = http(9779, "/state")[1][k] if False else T()[k]; return r
+    M("/api/attach", pid=g[0]["pid"]); T("new"); time.sleep(.2); weapon = lambda: next(int(q["a"], 16) for q in found())
+    def value(v, name, t="i32", more=None):
+        scan("exact", str(v), type=t, first=1); r = found()
+        if len(r) > 1 and more: more(); r = r and (scan("exact", str(T()[name])), found())[1]
+        return r[0]["a"]
+    T("shoot"); T("shoot"); scan("exact", str(T()["ammo"]), type="i32", first=1)
+    for _ in range(4): T("shoot"); scan("exact", str(T()["ammo"]))
+    a = [q["a"] for q in found()]; check("the ammo is found", len(a) == 1, a); i = keep(a[0], "Ammo")
+    Wa = lambda: http(9778, "/api/watch")[1]
+    def watching(do, sec=1.0):
+        s = M("/api/watch", id=i, len=4); time.sleep(.4)
+        for _ in range(3): T(do); time.sleep(.05)
+        http(9778, "/api/watch/stop", {}, {"X-Memps": "1"}); t0 = time.time()
+        while Wa()["busy"] and time.time() - t0 < 10: time.sleep(.05)
+        return s, Wa()
+    n0 = T()["ammo"]; s, w1 = watching("shoot"); check("who writes to the ammo: one place, three times, and the game lives", s[0] == 200 and not w1["busy"] and len(w1["rows"]) == 1 and w1["rows"][0]["times"] == 3 and T()["ammo"] == n0 - 3 and int(w1["rows"][0]["was"], 16) == n0 - 2 and int(w1["rows"][0]["is"], 16) == n0 - 3, w1)
+    sym = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(["nm", ROOT + "/target/target-host"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
+    at = off(w1["code"][0]); check("it is in shoot()", sym["shoot"] <= at < sym["shoot"] + 0x30 and "[" in w1["code"][0]["t"], (hex(at), hex(sym["shoot"]), w1["code"]))
+    s, w2 = watching("gold"); check("nothing wrote to it", w2["rows"] == [] and "Nothing" in w2["said"], w2)
+    k_ = [int(a[0], 16)]; scan("exact", str(T()["health"]), type="i32", first=1); T("hit"); scan("exact", str(T()["health"])); T("hit"); scan("exact", str(T()["health"])); hq = [q["a"] for q in found()]; ih = keep(hq[0], "Health"); T("run"); hp = T()["health"]
+    M("/api/watch", id=ih, len=4); time.sleep(.3); [(T("hit"), time.sleep(.12)) for _ in range(5)]; time.sleep(.8); http(9778, "/api/watch/stop", {}, {"X-Memps": "1"})
+    while Wa()["busy"]: time.sleep(.05)
+    w3 = Wa(); check("among other writes to the same page, from another thread: only ours", len(w3["rows"]) == 1 and w3["rows"][0]["times"] == 5 and w3["faults"] >= 12 and T()["health"] == hp - 35 and sym["hurt"] <= off(w3["code"][0]) < sym["shoot"], w3); M("/api/table/del", id=ih)
+    st = T(); time.sleep(.6); check("the page is open again", T()["stamina"] != st["stamina"] or st["stamina"] >= 99.5)
+    M("/api/watch", id=i, len=4); time.sleep(.2); check("one at a time", M("/api/watch", id=i, len=4)[0] == 400 and "wait" in http(9778, "/api/patch/code", {"a": "eboot.bin+1", "how": "nop"}, {"X-Memps": "1"})[1]); hp = T()["health"]; T("hit"); M("/api/attach", pid=0); check("letting go of the game ends it", not Wa()["busy"] and T("hit")["health"] == hp - 14)
+
+    # ---- changing code ----
+    M("/api/attach", pid=g[0]["pid"]); P = lambda what, **k: http(9778, "/api/patch/" + what, k, {"X-Memps": "1"}); L = lambda: http(9778, "/api/patches")[1]; here = w1["code"][0]["s"]
+    n0 = T()["ammo"]; r = P("code", a=here, how="nop", name="Endless ammo"); T("shoot"); T("shoot"); l = L(); check("nothing instead of the instruction: shots are free", r[0] == 200 and T()["ammo"] == n0 and l[0]["state"] == "on" and l[0]["nowt"] == "nop" and l[0]["at"] == here, (r, l)); x = l[0]["id"]
+    check("off and on", P("on", id=x, v=0)[0] == 200 and T("shoot")["ammo"] == n0 - 1 and L()[0]["state"] == "off" and P("on", id=x, v=1)[0] == 200 and T("shoot")["ammo"] == n0 - 1)
+    check("no two at one place", P("code", a=here, how="ret")[0] == 400 and len(L()) == 1); M("/api/attach", pid=0); check("undone when the game is let go", T("shoot")["ammo"] == n0 - 2)
+    M("/api/attach", pid=g[0]["pid"]); check("saved, and off", [(q["name"], q["state"]) for q in L()] == [("Endless ammo", "off")] and T("shoot")["ammo"] == n0 - 3); sh_ = f"eboot.bin+{sym['shoot']:X}"
+    f = http(9778, "/api/code?n=8&a=" + urllib.parse.quote(sh_))[1]["rows"]; j = next(q for q in f if q["k"] == "jcc")
+    r = P("code", a=j["s"], how="always", name="jump"); b = L()[1]; check("a jump that is always taken", r[0] == 200 and b["now"].startswith("eb") and T("shoot")["ammo"] == n0 - 3, b); check("removing undoes it", P("del", id=b["id"])[0] == 200 and T("shoot")["ammo"] == n0 - 4 and len(L()) == 1)
+    r = P("code", a=sh_, how="bytes", bytes="C3", name="own"); b = L()[1]; check("own bytes, the rest filled up", r[0] == 200 and b["now"][:2] == "c3" and set(b["now"][2:]) <= set("90") and T("shoot")["ammo"] == n0 - 4, b); P("del", id=b["id"])
+    check("what can't be changed", all(P("code", **k)[0] == 400 for k in ({"a": here, "how": "always"}, {"a": here, "how": "x"}, {"a": sh_, "how": "bytes", "bytes": "zz"}, {"a": sh_, "how": "bytes", "bytes": "90" * 65}, {"a": a[0], "how": "nop"}, {"a": "", "how": "nop"})) and len(L()) == 1)
+    http(9778, "/api/settings", {"write": "mdbg"}, {"X-Memps": "1"}); check("refused by the system: said, and not in the list", P("code", a=sh_, how="ret")[0] == 400 and len(L()) == 1); http(9778, "/api/settings", {"write": "auto"}, {"X-Memps": "1"})
+
+    # ---- tables of functions ----
+    near_ = lambda q: http(9778, "/api/functions?a=" + urllib.parse.quote(q)); hero = f"eboot.bin+{sym['HERO']:X}"; t = near_(hero)[1]; check("a table of functions", not t["object"] and t["s"] == hero and [off(q) for q in t["code"][:4]] == [sym[k] for k in ("hurt", "shoot", "earn", "alive")], t)
+    scan("exact", T()["xp"], type="i64", first=1); y = found(); pl = int(y[0]["a"], 16) - 32; o = near_(f"{pl + 64:x}"); check("found from the object, too", o[0] == 200 and o[1]["object"] and o[1]["s"] == hero, o); check("nothing there", near_(a[0])[0] == 404 and near_("zz")[0] == 404)
+    hp = T()["health"]; r = P("pointer", a=t["at"][0], how="nothing", name="Can't be hurt"); l = L(); check("led to nothing: can't be hurt", r[0] == 200 and T("hit")["health"] == hp and l[1]["kind"] == "pointer" and l[1]["was"] == f"eboot.bin+{sym['hurt']:X}" and l[1]["state"] == "on", (r, l)); check("undone", P("on", id=l[1]["id"], v=0)[0] == 200 and T("hit")["health"] == hp - 7)
+    gold = T()["gold"]; P("del", id=l[1]["id"]); r = P("pointer", a=t["at"][0], to=f"eboot.bin+{sym['earn']:X}", name="Pain is gain"); hp = T()["health"]; T("hit"); check("led to another function", r[0] == 200 and T()["gold"] == gold + 25 and T()["health"] == hp, r)
+    check("only functions, only tables", P("pointer", a=a[0], how="nothing")[0] == 400 and P("pointer", a=t["at"][1], to=a[0])[0] == 400 and P("pointer", a=t["at"][1], to=t["at"][0])[0] == 400)
+    l = L(); [P("del", id=q["id"]) for q in l]; check("all gone", L() == [] and not os.path.exists("/tmp/memps-host/saved/CUSA99999.patches") and T("hit")["health"] == hp - 7)
+    im = [P("import", how=q["kind"], at=q["at"], was=q["was"], bytes=q["now"], name=q["name"]) for q in l]; check("from a file: in the list, off", [q[0] for q in im] == [200, 200] and [(q["name"], q["state"]) for q in L()] == [("Endless ammo", "off"), ("Pain is gain", "off")], (im, L())); check("twice is once", str(P("import", how="code", at=l[0]["at"], was=l[0]["was"], bytes=l[0]["now"], name="x")[1]) == "0" and len(L()) == 2)
+    check("for another version: kept off", P("import", how="code", at=sh_, was="1122", bytes="9090", name="old")[0] == 200 and L()[2]["state"] == "other" and P("on", id=L()[2]["id"], v=1)[0] == 400 and "version" in P("on", id=L()[2]["id"], v=1)[1]); [P("del", id=q["id"]) for q in L()]; M("/api/table/del", id=i)
     # ---- to and from others ----
     m = maze("3", title="CUSA00790"); i = keep(m.at, "Gold “x”"); M("/api/table/set", id=i, v="1234"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); x = http(9778, "/api/table/export")[1]; end(m)
     check("export", x["title_id"] == "CUSA00790" and [(v["name"], v["type"], v["value"]) for v in x["values"]] == [("Gold “x”", "i32", "1234"), ("Beside", "i32", None)] and x["values"][0]["group"] == x["values"][1]["group"] > 0 and x["values"][1]["shift"] == 4 and all(w.startswith("[") for w in x["values"][0]["ways"]), x)

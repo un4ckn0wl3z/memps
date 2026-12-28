@@ -31,6 +31,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
+#wl,#gl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#wl td,#gl td{border:0;padding:4px 14px 4px 0;white-space:pre;vertical-align:top}#cl tr:not(.do):hover td{background:#ffffff0a}#cl td:nth-child(3){cursor:pointer}#cl .do td{padding:6px 0 12px;white-space:normal}#cl .do .row{gap:8px;flex-wrap:wrap}#cl .do input{width:150px}#gf{align-items:end}#pl td{vertical-align:top}#pl .m{font-size:13px}#gl select{width:auto;padding:4px 6px}
 #fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto;max-width:100%;min-width:0}#ff{grid-template-columns:minmax(0,1fr)}#ff label{max-width:100%;flex-wrap:wrap}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
@@ -94,10 +95,18 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
  <pre id="hex" class="m"></pre>
 </section>
+<section id="wat" class="wide" hidden><div class="row"><h2>Who writes to it</h2><span id="wn" class="m grow"></span><button class="s" id="ws">Stop</button><button class="s" id="wx">Close</button></div>
+ <p class="d" id="wm"></p><div style="overflow-x:auto"><table id="wl" class="m"><tbody></tbody></table></div></section>
+<section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
+ <div style="overflow-x:auto"><table id="pl"><thead><tr><th>On</th><th>Name</th><th>Place</th><th>Before</th><th>With the change</th><th></th></tr></thead><tbody></tbody></table></div>
+ <p class="d">Nothing here is switched on by itself. All of it is undone when you choose another game or stop memps.</p></section>
 <section id="code" class="wide" hidden>
  <div class="row"><h2>Code</h2><input id="ca" class="m" style="width:min(320px,100%)" aria-label="Address of code" spellcheck="false" autocapitalize="off"><button class="s" id="cb" disabled>Back</button><button class="s" id="cu">Up</button><button class="s" id="cd">Down</button><span class="grow"></span><button class="s" id="cc">Copy</button><button class="s" id="cx">Close</button></div>
- <p class="d" id="cm">Only to look at: memps doesn't change code.</p>
+ <p class="d" id="cm">Click an instruction to change it.</p>
  <div style="overflow-x:auto"><table id="cl" class="m"><tbody></tbody></table></div>
+ <h3>Functions of an object</h3>
+ <form id="gf" class="row"><label>Address of an object or a table <input id="ga" class="m" style="width:min(320px,100%)" placeholder="[eboot.bin+1A2B30]+0" spellcheck="false" autocapitalize="off" autocomplete="off"></label><button class="s">Show</button><span id="gm" class="d"></span></form>
+ <div style="overflow-x:auto"><table id="gl" class="m"><tbody></tbody></table></div>
  <h3>Search the code</h3>
  <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="3">instructions that change an offset (count up or down)</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="bytes">bytes</option></select></label>
   <label id="fo1">Offset <input id="fo" class="m" size="6" placeholder="0C" spellcheck="false" autocomplete="off"></label><label id="fs1">Size <select id="fs"><option value="0">any</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option></select></label>
@@ -153,11 +162,11 @@ async function show(st) {
   const on = st.pid > 0, sc = st.scan;
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
-  $('codeb').hidden = !(on && st.alive && st.code === 'readable'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; fFrom = 0; $('fm').textContent = ''; $('fn').hidden = true; $('fl').tBodies[0].replaceChildren(); }
+  $('codeb').hidden = !(on && st.alive && st.code !== 'unknown'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; fFrom = 0; $('fm').textContent = ''; $('fn').hidden = true; $('fl').tBodies[0].replaceChildren(); }
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
-  if (!on) $('mem').hidden = true;
+  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
   if (!sc.busy) ops();
@@ -208,7 +217,7 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's', title: 'Find the instructions that write to it', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
     /* A pointer path is shown under the address it leads to now; a static one instead of it. */
@@ -367,20 +376,20 @@ $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick
 /* A file for others who play the same game: names, types, values and pointer ways, readable for people, too. */
 let ex = null;
 async function shareList() {
-  ex = await api('/api/table/export');
-  $('shl').replaceChildren(...ex.values.map(v => el('label', {}, el('input', { type: 'checkbox', checked: true, value: v.id }), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
-  $('she').hidden = $('shd').hidden = !ex.values.length;
-  $('shm').textContent = ex.values.length ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
+  ex = await api('/api/table/export'); ex.patches = await api('/api/patches');
+  $('shl').replaceChildren(...ex.patches.map(p => el('label', {}, el('input', { type: 'checkbox', checked: true, value: 'p' + p.id }), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, el('input', { type: 'checkbox', checked: true, value: v.id }), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
+  const any = ex.values.length + ex.patches.length; $('she').hidden = $('shd').hidden = !any;
+  $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
 }
 $('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
 $('shd').onclick = act(async () => {
-  const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => +i.value)); await 0;
-  ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has(v.id));
-  if (!l.length) throw new Error('Tick at least one value.');
+  const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => i.value));
+  ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has('' + v.id)), pl = (await api('/api/patches')).filter(p => on.has('p' + p.id));
+  if (!l.length && !pl.length) throw new Error('Tick at least one value.');
   const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
-    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })) };
+    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now })) } : {}) };
   const a = el('a', { download: ((ex.title_id || 'game') + '_' + (f.game || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + '.memps.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2) + '\n'], { type: 'application/json' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
-  $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + ' exported.';
+  $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
 });
 $('shf').onchange = act(async () => {
   const file = $('shf').files[0]; if (!file) return;
@@ -396,8 +405,12 @@ $('shf').onchange = act(async () => {
       if (!id) had++; else { n++; if (v.group && !first.has(v.group)) first.set(v.group, { id, shift: +v.shift || 0 }); }
     } catch (e) { bad.push((s(v?.name) || 'a value') + ': ' + e.message); }
   }
+  let pn = 0;
+  for (const p of (Array.isArray(f.patches) ? f.patches : []).slice(0, 128)) {
+    try { if (+await api('/api/patch/import', { how: s(p.kind), at: s(p.at), was: s(p.was), bytes: s(p.now), name: s(p.name).slice(0, 60) })) pn++; } catch (e) { bad.push((s(p?.name) || 'a change') + ': ' + e.message); }
+  }
   await shareList();
-  $('shm').textContent = [n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. It may lead to wrong places.' : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
+  $('shm').textContent = [(pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. It may lead to wrong places.' : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
 });
 /* ---------- code ---------- */
 let cv = null, cPast = [];
@@ -408,11 +421,64 @@ async function showCode(q, keep, mark) {
   cv = r; cv.pid = S.pid; $('cb').disabled = !cPast.length;
   const at = /^a=([^&]+)$/.exec(q), want = at && decodeURIComponent(at[1]).toLowerCase();
   $('ca').value = r.rows[0].s || r.rows[0].a;
+  $('gm').textContent = '';
   $('cl').tBodies[0].replaceChildren(...r.rows.map((i, n) => {
     const go = i.d === 'code' ? el('a', { tabIndex: 0, onclick: act(() => showCode('a=' + i.to)), onkeydown: e => e.key === 'Enter' && e.target.click() }, '→ ' + (i.ts || i.to)) : i.d === 'data' ? el('span', {}, '→ ', addr(i.to, i.ts)) : i.to ? '→ ' + (i.ts || i.to) : '';
-    return el('tr', { className: i.k + (mark ? i.a === mark ? ' here' : '' : n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', {}, i.t)), el('td', {}, go));
+    return el('tr', { className: i.k + (mark ? i.a === mark ? ' here' : '' : n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', { tabIndex: 0, onclick: e => pick(i, e.target.closest('tr')), onkeydown: e => e.key === 'Enter' && pick(i, e.target.closest('tr')) }, i.t)), el('td', {}, go));
   }));
 }
+/* What can be done with an instruction, in a line below it. */
+function pick(i, tr) {
+  const old = $('cl').querySelector('.do'), same = old?.previousElementSibling === tr; old?.remove(); if (same) return;
+  const name = el('input', { placeholder: 'Name', maxLength: 60, 'aria-label': 'Name of the change' });
+  const b = (t, how, title) => el('button', { className: 's', title, onclick: act(async () => {
+    let bytes = ''; if (how === 'bytes') { bytes = prompt('Bytes in hex, in place of ' + i.b.replace(/../g, '$& ') + '\nIf they end within an instruction, the rest of it becomes nop.', i.b.replace(/../g, '$& ').trim()); if (bytes === null) return; }
+    await api('/api/patch/code', { a: i.a, how, bytes, name: name.value.trim() || i.t.slice(0, 60) }); await showCode('a=' + cv.rows[0].a, true, i.a);
+  }) }, t);
+  tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', '')))));
+  name.focus();
+}
+let plKey = '';
+async function changes() {
+  const l = await api('/api/patches'), key = JSON.stringify(l); $('chg').hidden = !l.length;
+  if (key === plKey) return; plKey = key;
+  const go = a => el('a', { className: 'm g', tabIndex: 0, onclick: act(async () => { $('code').hidden = false; await around(encodeURIComponent(a)); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
+  $('pl').tBodies[0].replaceChildren(...l.map(p => el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: p.state === 'on', disabled: p.state === 'other' || p.state === 'away', 'aria-label': 'On', onchange: act(async e => { try { await api('/api/patch/on', { id: p.id, v: +e.target.checked }); } finally { plKey = ''; } }) })),
+    el('td', {}, p.name || '', p.state === 'other' ? el('div', { className: 'w d' }, 'Something else is there. Is it another version of the game?') : p.state === 'away' ? el('div', { className: 'd' }, 'Not there now') : ''), el('td', {}, p.kind === 'pointer' ? el('span', { className: 'm' }, p.at) : go(p.at)),
+    el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
+}
+/* Who writes to a value */
+let watching = false, warned = false, wType = 'i32';
+async function who(id) {
+  const r = rowsNow.find(r => r.id === id); if (!r) return;
+  if (!warned && !confirm('memps becomes the debugger of the game for up to 30 seconds and stops it at every write to this part of its memory. The game can stutter badly, and it can crash.\n\nSave your game first. Go on?')) return;
+  warned = true; wType = r.type;
+  await api('/api/watch', { id, len: SIZE[r.type] || 4 });
+  watching = true; $('wat').hidden = false; $('wn').textContent = r.label || r.way || r.a; $('wl').tBodies[0].replaceChildren(); await writers(); $('wat').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const shown = h => { const n = BigInt('0x' + h), s = SIZE[wType] || 4, d = new DataView(new ArrayBuffer(8)); d.setBigUint64(0, n, true); return wType === 'f32' ? +d.getFloat32(0, true).toFixed(3) : wType === 'f64' ? +d.getFloat64(0, true).toFixed(3) : BigInt.asIntN(s * 8, n).toString(); };
+async function writers() {
+  const w = await api('/api/watch'); watching = w.busy; $('ws').hidden = !w.busy;
+  $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said;
+  $('wl').tBodies[0].replaceChildren(...w.code.map((c, n) => { const r = w.rows[n];
+    return el('tr', { className: c.k }, el('td', {}, S.code === 'readable' ? el('a', { className: c.s ? 'g' : '', tabIndex: 0, title: c.a, onclick: act(async () => { $('code').hidden = false; await around(c.a); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, r.times + '×, last ' + shown(r.was) + ' → ' + shown(r.is)),
+      el('td', {}, el('details', {}, el('summary', {}, 'Registers'), Object.entries(r.regs).map(([k, v], i) => k.padEnd(4) + v.padEnd(18) + (i % 2 ? '\n' : '')).join(''))),
+      el('td', {}, S.code === 'readable' && !w.busy ? el('button', { className: 's', title: 'nop in its place', onclick: act(async () => { await api('/api/patch/code', { a: c.a, how: 'nop', name: ('No write to ' + $('wn').textContent).slice(0, 60) }); }) }, 'Make it do nothing') : '')); }));
+}
+$('ws').onclick = act(() => api('/api/watch/stop', {})); $('wx').onclick = act(async () => { $('wat').hidden = true; if (watching) await api('/api/watch/stop', {}); });
+/* Tables of functions */
+async function functions() {
+  const a = $('ga').value.trim(), r = await api('/api/functions?a=' + encodeURIComponent(a)), l = await api('/api/patches');
+  $('gm').textContent = (r.object ? 'An object. Its table is at ' : 'A table at ') + (r.s || r.table) + ', ' + r.code.length + ' functions. A change counts for all objects of this kind.';
+  $('gl').tBodies[0].replaceChildren(...r.code.map((c, n) => { const slot = r.s ? further(r.s, n * 8) : '', p = l.find(p => p.kind === 'pointer' && p.at === slot);
+    const sel = el('select', { 'aria-label': 'What function ' + n + ' does', disabled: !!p, onchange: act(async e => {
+      const how = e.target.value; e.target.value = ''; let to = ''; if (!how) return;
+      if (how === 'to') { to = prompt('Address of the function to call instead, such as eboot.bin+1A2B30'); if (!to) return; }
+      await api('/api/patch/pointer', { a: r.at[n], ...(how === 'to' ? { to } : { how }), name: 'Function ' + n + ' of ' + (r.s || r.table) }); await functions();
+    }) }, el('option', { value: '' }, p ? 'changed, see above' : 'as it is'), el('option', { value: 'nothing' }, 'does nothing'), el('option', { value: 'zero' }, 'returns 0'), el('option', { value: 'one' }, 'returns 1'), el('option', { value: 'to' }, 'another function…'));
+    return el('tr', {}, el('td', {}, String(n)), el('td', {}, S.code === 'readable' ? el('a', { className: 'g', tabIndex: 0, onclick: act(() => showCode('a=' + c.a)), onkeydown: e => e.key === 'Enter' && e.target.click() }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, sel)); }));
+}
+$('gf').onsubmit = act(functions);
 /* With some lines before it, since what comes before says what it is. */
 async function around(a) {
   const b = await api('/api/code?n=12&before=1&a=' + a).catch(() => null);
@@ -444,7 +510,7 @@ $('cb').onclick = act(async () => { const a = cPast.pop(); if (a) await showCode
 $('cc').onclick = act(async () => {
   const t = cv.rows.map(i => (i.s || i.a).padEnd(24) + i.b.padEnd(24) + i.t + (i.ts ? '   ; ' + i.ts : '')).join('\n');
   try { await navigator.clipboard.writeText(t); } catch { const x = el('textarea', { value: t }); document.body.append(x); x.select(); document.execCommand('copy'); x.remove(); } /* http has no clipboard */
-  $('cm').textContent = cv.rows.length + ' lines copied.'; setTimeout(() => $('cm').textContent = 'Only to look at: memps doesn\'t change code.', 2500);
+  $('cm').textContent = cv.rows.length + ' lines copied.'; setTimeout(() => $('cm').textContent = 'Click an instruction to change it.', 2500);
 });
 async function settings() {
   const s = await api('/api/settings');

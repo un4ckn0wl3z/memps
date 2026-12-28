@@ -48,7 +48,8 @@ static int dmap_find(void) {
     return 1;
 }
 
-size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
+/* fixed: code or constants, which the game itself can't write to. */
+static size_t put(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why, int fixed) {
     size_t done = 0;
     *why = "no way found";
     if (!dmap_find()) return 0;
@@ -59,9 +60,11 @@ size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const 
         uint64_t phys = 0, left = 0;
         uint8_t is[257], there[257];
         size_t n = len - done, pre;
-        int why_not, same = 0;
+        int why_not, same = 0, ok;
         static const char *const words[] = { "", "nothing is there any more", "the page is read-only", "the page is protected", "the page tables are odd" };
-        if ((why_not = pages_find(entry_read, cr3, addr + done, &phys, &left)) != PAGES_OK) { *why = words[why_not]; break; }
+        /* The kernel looks whether the hypervisor guards the page, and says no then. Never go on without. */
+        if (fixed && mdbg(MDBG_READ, pid, addr + done, is, 1, &ok) != 1) { *why = "the console guards this code"; break; }
+        if ((why_not = (fixed ? pages_find_fixed : pages_find)(entry_read, cr3, addr + done, &phys, &left)) != PAGES_OK) { *why = words[why_not]; break; }
         if (n > left) n = left;
         if (n > 256) n = 256;
         /* ps5debug-NG found that writes starting at ..FF go wrong. One byte earlier is on the same page. */
@@ -75,3 +78,5 @@ size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const 
     }
     return done;
 }
+size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 0); }
+size_t write_dmap_fixed(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 1); }

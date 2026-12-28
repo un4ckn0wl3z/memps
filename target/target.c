@@ -14,7 +14,12 @@
 
 #define PORT 9779
 
-typedef struct {
+typedef struct player player_t;
+/* What an object can do, as a table of functions: C++ makes one like it for each class with virtual
+ * functions. An entry of it can be led elsewhere, so that the hero can't be hurt, say. */
+typedef struct { void (*hurt)(volatile player_t *); void (*shoot)(volatile player_t *); void (*earn)(volatile player_t *); int (*alive)(volatile player_t *); } able_t;
+
+struct player {
     char    name[16];
     int32_t health;
     int32_t gold;
@@ -25,7 +30,8 @@ typedef struct {
     int16_t level;
     int16_t lives;
     struct { char name[16]; int32_t ammo; float damage; } *weapon;
-} player_t;
+    const able_t *able;
+};
 
 typedef struct { int level; char pad[52]; player_t *player; } world_t;
 
@@ -36,12 +42,18 @@ static struct { char mark[16]; void *start, *end; world_t *volatile world; } ima
 #define player (world->player)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+static __attribute__((noinline)) void hurt(volatile player_t *p) { p->health = p->health > 7 ? p->health - 7 : 0; if (p->armor > 0) p->armor = p->armor - 1; }
+static __attribute__((noinline)) void shoot(volatile player_t *p) { if (p->weapon && p->weapon->ammo > 0) p->weapon->ammo--; }
+static __attribute__((noinline)) void earn(volatile player_t *p) { p->gold = p->gold + 25; p->xp = p->xp + 100; }
+static __attribute__((noinline)) int  alive(volatile player_t *p) { return p->health > 0; }
+static const able_t HERO = { hurt, shoot, earn, alive };
+
 static const char PAGE[] =
 "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>memps target</title>"
 "<style>body{font:17px/1.6 system-ui;background:#101318;color:#dfe4ec;max-width:460px;margin:30px auto;padding:0 16px}b{float:right;font-variant-numeric:tabular-nums}"
 "p{border-bottom:1px solid #2a303b;margin:0;padding:8px 0}button{font:inherit;padding:9px 14px;margin:14px 6px 0 0;border-radius:8px;border:1px solid #3a4454;background:#1d232d;color:#fff}</style>"
 "<h2>Practice target</h2><div id=v></div><button onclick=go('hit')>Take damage</button><button onclick=go('gold')>Pick up gold</button><button onclick=go('run')>Run</button><button onclick=go('shoot')>Shoot</button><button onclick=go('level')>Level up</button><button onclick=go('new')>New game</button>"
-"<p style='border:0;color:#8b94a4'>Health, gold and armor are int32, stamina float, xp int64, x double, level and lives int16. Ammo is int32, behind a pointer to the weapon.</p>"
+"<p style='border:0;color:#8b94a4'>Health, gold and armor are int32, stamina float, xp int64, x double, level and lives int16. Ammo is int32, behind a pointer to the weapon. Behind that pointer is one to the table of functions.</p>"
 "<script>const go=async a=>{const r=await fetch(a?'/do/'+a:'/state',{method:a?'POST':'GET'});const s=await r.json();"
 "v.innerHTML=Object.entries(s).map(([k,x])=>'<p>'+k+'<b>'+x+'</b></p>').join('')};go();setInterval(()=>go(),700)</script>";
 
@@ -61,6 +73,7 @@ static void fresh(void) {
     p->level = 3;
     p->lives = 5;
     if ((p->weapon = calloc(1, 1 << 16))) { strcpy(p->weapon->name, "Old Pistol"); p->weapon->ammo = 24; p->weapon->damage = 7.5f; }
+    p->able = &HERO;
     if (!world) return;
     player = p;
     if (old) { memset(old, 0, sizeof *old); free((char *)old - (1 << 15)); }
@@ -87,10 +100,10 @@ static void answer(int fd) {
     if (strncmp(b, "GET / ", 6) != 0) {
         pthread_mutex_lock(&lock);
         volatile player_t *p = player;
-        if (!strncmp(b, "POST /do/hit", 12)) { p->health = p->health > 7 ? p->health - 7 : 0; if (p->armor > 0) p->armor = p->armor - 1; }
-        if (!strncmp(b, "POST /do/gold", 13)) { p->gold = p->gold + 25; p->xp = p->xp + 100; }
+        if (!strncmp(b, "POST /do/hit", 12)) p->able->hurt(p);
+        if (!strncmp(b, "POST /do/gold", 13)) p->able->earn(p);
         if (!strncmp(b, "POST /do/run", 12)) { p->stamina = p->stamina - 20; p->x = p->x + 1.5; }
-        if (!strncmp(b, "POST /do/shoot", 14) && p->weapon && p->weapon->ammo > 0) p->weapon->ammo--;
+        if (!strncmp(b, "POST /do/shoot", 14)) p->able->shoot(p);
         if (!strncmp(b, "POST /do/level", 14)) p->level = p->level + 1;
         if (!strncmp(b, "POST /do/new", 12)) fresh();
         p = player;
@@ -122,8 +135,14 @@ static void hello(void) {}
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+#ifdef PS5 /* all of the payload, so that its code can be looked at, too */
+    extern char __image_start[], __bss_end[];
+    image.start = __image_start;
+    image.end = __bss_end;
+#else
     image.start = &image;
     image.end = &image + 1;
+#endif
     fresh();
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);

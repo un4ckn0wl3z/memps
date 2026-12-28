@@ -23,6 +23,10 @@ int main(void) {
     ram[3][c] |= X;         is("2 MB execute only", pages_find(rd, 1 << 12, va, &ph, &left), PAGES_PROTECTED);
     ram[2][b] = 0x80000000ull | P | 0x80; is("1 GB", pages_find(rd, 1 << 12, va, &ph, &left) == PAGES_OK && ph == 0x80000000ull + (va & 0x3fffffff), 1);
     ram[1][a] = 0x7000000ull | P; is("table unreadable", pages_find(rd, 1 << 12, va, &ph, &left), PAGES_ODD);
+    ram[1][a] = 2 << 12 | P; ram[2][b] = 3 << 12 | P; ram[3][c] = 4 << 12 | P; ram[4][d] = 0x5000ull | 5 | X;
+    is("code, as code", pages_find_fixed(rd, 1 << 12, va, &ph, &left) == PAGES_OK && ph == 0x5034, 1); is("code, as data", pages_find(rd, 1 << 12, va, &ph, &left), PAGES_READONLY);
+    ram[4][d] = 0x5000ull | 1; is("the kernel's, as code", pages_find_fixed(rd, 1 << 12, va, &ph, &left), PAGES_PROTECTED);
+    ram[1][a] = 0x7000000ull | P;
     is("not a user address", pages_find(rd, 1 << 12, ~0ull, &ph, &left), PAGES_ODD);
     is("no table", pages_find(rd, 0, va, &ph, &left), PAGES_ODD);
     printf("%d failed\n", bad);

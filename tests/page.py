@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The page in a real browser, by hand (needs playwright): the practice target from the first scan
 to a held value. Leaves pictures in the folder given."""
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = sys.argv[1]
 game = lambda: subprocess.Popen([R + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"})
@@ -61,6 +61,21 @@ try:
             f = w.input_value("#ca"); w.click("#cd"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f)
         w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/code.png"); f = w.input_value("#ca"); w.click("#cl .call a >> nth=0"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f); w.click("#cb"); w.wait_for_function("f => document.querySelector('#ca').value === f", arg=f); w.fill("#fo", "18"); w.select_option("#fk", "0"); w.click("#fg"); w.wait_for_selector("#fl tr"); assert "found: uses of [reg+18]" in w.inner_text("#fm"), w.inner_text("#fm"); w.click("#fl a >> nth=0"); w.wait_for_selector("#cl .here"); w.wait_for_timeout(500); w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/find.png")
         w.select_option("#fk", "bytes"); assert not w.is_visible("#fo"); w.fill("#fb", "F3 0F 10 ?? 18"); w.click("#fg"); w.wait_for_selector("text=/found: bytes F3 0F 10/"); m.reload(); m.click("#codeb"); m.wait_for_selector("#cl tr"); m.wait_for_timeout(400); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide"; m.click("#cx"); w.click("#cx")
+        # who shoots, and making it free
+        w.click("#reset") if w.is_visible("#reset") else None; w.wait_for_timeout(500); w.select_option("#type", "i32"); w.select_option("#op", "exact"); am = lambda: re.search(r"ammo\s*(\d+)", g.inner_text("#v"))[1]
+        g.click("text=Shoot"); g.wait_for_timeout(900); w.fill("#v", am()); w.click("#go"); w.wait_for_selector("text=/found in/")
+        for _ in range(3): g.click("text=Shoot"); g.wait_for_timeout(900); w.fill("#v", am()); w.click("#go"); w.wait_for_timeout(900)
+        w.click("#res button:has-text('Keep') >> nth=0"); w.wait_for_timeout(600); k_ = w.evaluate("v => [...document.querySelectorAll('#t tbody tr')].findIndex(r => r.querySelector('.ed').value === v && r.innerText.includes('i32'))", am()); w.fill(f"#t tbody tr >> nth={k_} >> .lb", "Ammo"); w.press(f"#t tbody tr >> nth={k_} >> .lb", "Tab"); w.click(f"#t tbody tr >> nth={k_} >> text=Who writes"); w.wait_for_selector("#ws:visible"); g.wait_for_timeout(500)
+        for _ in range(2): g.click("text=Shoot"); g.wait_for_timeout(400)
+        w.click("#ws"); w.wait_for_selector("text=Make it do nothing"); assert "2×" in w.inner_text("#wl"), w.inner_text("#wl"); w.click("#wl summary"); w.locator("#wat").screenshot(path=out + "/who.png"); w.click("text=Make it do nothing"); w.wait_for_selector("#pl tbody tr"); n0 = am(); g.click("text=Shoot"); g.wait_for_timeout(900); assert am() == n0
+        w.uncheck("#pl input"); g.click("text=Shoot"); g.wait_for_timeout(900); assert int(am()) == int(n0) - 1; w.click("#pl td a >> nth=0"); w.wait_for_selector("#cl .here b"); w.click("#cl .jcc b >> nth=0"); w.wait_for_selector("text=Always jump"); w.locator("#code").screenshot(path=out + "/change.png"); w.click("#cl .do >> text=Always jump"); w.wait_for_function("document.querySelectorAll('#pl tbody tr').length == 2")
+        t_ = [l.split() for l in subprocess.run(["nm", os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/target/target-host"], capture_output=True, text=True).stdout.splitlines()]; w.fill("#ga", "eboot.bin+" + next(x[0] for x in t_ if x[-1] == "HERO").lstrip("0")); w.click("#gf button"); w.wait_for_selector("#gl select"); w.select_option("#gl select >> nth=0", "nothing"); w.wait_for_selector("#gl select:disabled"); h0 = re.search(r"health\s*(\d+)", g.inner_text("#v"))[1]; g.click("text=Take damage"); g.wait_for_timeout(900); assert re.search(r"health\s*(\d+)", g.inner_text("#v"))[1] == h0
+        w.wait_for_timeout(1200); w.locator("#chg").screenshot(path=out + "/changes.png"); w.locator("#code").screenshot(path=out + "/functions.png"); m.reload(); m.wait_for_selector("#pl tbody tr"); m.click("#codeb"); m.wait_for_selector("#cl tr"); m.wait_for_timeout(500); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide"; m.click("#cx")
+        w.click("#shb"); w.wait_for_selector("#shl input")
+        with w.expect_download() as d: w.click("#shd")
+        d.value.save_as(out + "/p.json"); assert len(json.load(open(out + "/p.json"))["patches"]) == 3
+        while w.locator("#pl tbody tr").count(): w.click("#pl button >> nth=0"); w.wait_for_timeout(1200)
+        w.set_input_files("#shf", out + "/p.json"); w.wait_for_selector("text=/3 changes to the code imported, switched off/"); w.wait_for_selector("#pl tbody tr"); assert not w.locator("#pl input:checked").count(); w.click("#shx"); w.click("#cx")
         w.click("#setb"); w.wait_for_selector(".way"); assert w.is_checked(".way >> nth=0 >> input") and "now dmap" in w.inner_text("#ways"); w.click("text=Debugger (ptrace)"); w.wait_for_timeout(400); assert w.is_checked(".way >> nth=2 >> input"); w.reload(); w.wait_for_timeout(500); w.click("#setb"); w.wait_for_selector(".way"); assert w.is_checked(".way >> nth=2 >> input"); w.locator("#set").screenshot(path=out + "/set.png")
         m.reload(); m.click("#setb"); m.wait_for_selector(".way"); m.wait_for_timeout(300); m.locator("#set").screenshot(path=out + "/set-phone.png"); assert m.evaluate("document.documentElement.scrollWidth") <= 390; w.click("#setx"); w.wait_for_timeout(300)
         w.click("#leave"); w.wait_for_selector(".proc"); errs = [e for e in errs if "status of 40" not in e]; assert not errs, errs; print("ok"); b.close()

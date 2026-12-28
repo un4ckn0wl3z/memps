@@ -146,6 +146,8 @@ static int current(void) {
 /* With the lock held. */
 static void let_go(void) {
     find_stop();
+    watch_stop();
+    patch_close();
     ptr_stop();
     scan_reset();
     table_clear();
@@ -205,6 +207,7 @@ static void attach(req_t *q) {
         found = 1;
         sys_version(game.title_id, v);
         table_open(pid, game.title_id, game.name, v);
+        patch_open(pid, game.title_id, game.name);
         app_log("looking at %s %s (%d)", game.title_id, game.name, pid);
     }
     pthread_mutex_unlock(&lock);
@@ -355,6 +358,43 @@ static void code_find(req_t *q) {
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
+/* The address in the field `name`, in any way of writing it. */
+static int place(const req_t *q, const char *from, const char *name, uint64_t *a) {
+    char text[300];
+    path_t way;
+    int pid = current(), k = pid && form(from, name, text, sizeof text) == 1 ? addr_parse(text, a, &way) : -1;
+    (void)q;
+    if (k == 2) *a = ptr_walk(pid, &way);
+    return k > 0 && *a ? 0 : -1;
+}
+
+static void patch(req_t *q, const char *what) {
+    char err[200] = "that isn't an address", how[16] = "", name[64] = "", bytes[200] = "", at[72] = "", was[140] = "", out[16];
+    uint64_t a = 0, to = 0;
+    int rc = -1, id = form_int(q->body, "id", 0);
+    if (form(q->body, "how", how, sizeof how) < 0 || form(q->body, "name", name, sizeof name) < 0 || form(q->body, "bytes", bytes, sizeof bytes) < 0 || form(q->body, "at", at, sizeof at) < 0 || form(q->body, "was", was, sizeof was) < 0) snprintf(err, sizeof err, "that is too long");
+    else if (watch_busy() && strcmp(what, "import")) snprintf(err, sizeof err, "wait until memps has found out who writes to the value");
+    else if (!strcmp(what, "code")) { if (place(q, q->body, "a", &a) == 0) rc = patch_code(a, how, bytes, name, err, sizeof err); }
+    else if (!strcmp(what, "pointer")) { if (place(q, q->body, "a", &a) == 0 && (*how || place(q, q->body, "to", &to) == 0)) rc = patch_pointer(a, to, how, name, err, sizeof err); }
+    else if (!strcmp(what, "on")) rc = patch_on(id, form_int(q->body, "v", 0), err, sizeof err);
+    else if (!strcmp(what, "del")) rc = patch_del(id, err, sizeof err);
+    else if (!strcmp(what, "import")) rc = patch_import(!strcmp(how, "pointer"), at, was, bytes, name, err, sizeof err);
+    if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
+}
+
+static void watch(req_t *q) {
+    uint64_t a = 0;
+    path_t way;
+    const char *err = "there is no value at this place now";
+    int pid = current(), len = form_int(q->body, "len", 4), saved, rc = -1;
+    pthread_mutex_lock(&lock);
+    int stopped = paused;
+    pthread_mutex_unlock(&lock);
+    if (stopped) err = "let the game run first";
+    else if (pid && table_where(form_int(q->body, "id", 0), &a, &way, &saved) == 0 && a) rc = watch_start(pid, a, len < 1 ? 1 : len, &err);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
+}
+
 /* What lies before and after a value: raw bytes, and which of them are pointers. The page
  * makes the table, since it is the one that remembers how things were. */
 static void nearby(req_t *q) {
@@ -473,6 +513,15 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && (!strcmp(p, "/api/watch") || !strcmp(p, "/api/patches") || !strcmp(p, "/api/functions"))) {
+        size_t n = 0;
+        uint64_t a = 0;
+        const char *err = "out of memory";
+        char *b = p[5] == 'w' ? watch_json(&n) : p[5] == 'p' ? patch_json(&n) : place(q, q->query, "a", &a) == 0 ? functions_json(a, &n, &err) : (err = "that isn't an address", NULL);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 404, err);
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/near")) { nearby(q); return; }
     if (get && !strcmp(p, "/api/table")) {
         size_t n;
@@ -515,6 +564,9 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/undo")) { if (scan_undo() == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "there is nothing to go back to"); return; }
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
+        if (!strcmp(p, "/api/watch")) { watch(q); return; }
+        if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }
+        if (!strncmp(p, "/api/patch/", 11)) { patch(q, p + 11); return; }
         if (!strcmp(p, "/api/code/stop")) { find_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/table/import")) { import(q); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }

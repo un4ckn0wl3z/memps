@@ -134,4 +134,12 @@ size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
     ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);
     return n < 0 ? 0 : (size_t)n;
 }
+size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
+    char p[64];
+    snprintf(p, sizeof p, "/proc/%d/mem", pid);
+    FILE *f = way == W_MDBG ? NULL : fopen(p, "r+b");
+    size_t n = f && fseeko(f, (off_t)addr, SEEK_SET) == 0 ? fwrite(buf, 1, len, f) : 0;
+    if (f && fclose(f) != 0) n = 0;
+    return n;
+}
 int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }

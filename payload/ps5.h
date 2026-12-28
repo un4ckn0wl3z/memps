@@ -17,7 +17,13 @@ size_t mdbg(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int
 size_t write_mdbg(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
 size_t write_ptrace(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
 size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
+size_t write_dmap_fixed(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why); /* code and constants */
 
 /* write_ptrace stops the game and leaves it stopped, so that several writes need one stop only. */
 void ptrace_let_go(void);
+int  ptrace_as_debugger(int what, int pid, void *addr, int data); /* errno says why */
+extern int traced_pid; /* watch.c is its debugger just now, and there can be only one */
+/* A game that was stopped by a signal is asleep for the system, too, until it is told to go on.
+ * Without this it runs, but not all of it. */
+void app_continue(int pid);
 extern int paused_pid; /* stopped by the user: being let go must not wake it */

@@ -174,3 +174,46 @@ char *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const ch
     *len = at;
     return out;
 }
+
+int code_in(int pid, uint64_t a) { map_t m; return a && area_of(pid, a, &m); }
+
+int code_length(const uint8_t *b, size_t n) {
+    ZydisDecodedInstruction in;
+    code_ready();
+    return ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&decoder, NULL, b, n, &in)) ? in.length : 0;
+}
+
+int code_text(uint64_t a, const uint8_t *b, size_t n, char *out, size_t cap) {
+    size_t at = 0, p = 0;
+    *out = 0;
+    code_ready();
+    for (int same = 0; p < n && at + 60 < cap;) {
+        ZydisDecodedInstruction in;
+        ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
+        char t[160];
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&decoder, b + p, n - p, &in, op)) || !ZYAN_SUCCESS(ZydisFormatterFormatInstruction(&formatter, &in, op, in.operand_count_visible, t, sizeof t, a + p, NULL))) { snprintf(t, sizeof t, "db %02X", b[p]); in.length = 1; }
+        int nop = in.length == 1 && b[p] == 0x90;
+        p += in.length;
+        if (nop && same++) continue; /* one nop stands for all in a row */
+        if (!nop) same = 0;
+        at += (size_t)snprintf(out + at, cap - at, "%s%.58s", at ? "; " : "", t);
+    }
+    return (int)at;
+}
+
+uint64_t code_first(int pid, const uint8_t *want, int len) {
+    int n = 0;
+    map_t *m = code_areas(pid, &n);
+    uint8_t *b = malloc(1 << 20), *ok = malloc((1 << 20) / 4096 + 2);
+    uint64_t at = 0;
+    for (int i = 0; b && ok && i < n && !at; i++)
+        for (uint64_t a = m[i].start; a < m[i].end && !at; a += (1 << 20) - 32) {
+            size_t k = m[i].end - a < 1 << 20 ? (size_t)(m[i].end - a) : 1 << 20;
+            if (!mem_read(pid, a, b, k, ok)) continue;
+            for (size_t p = 0; p + (size_t)len <= k && !at; p++) if (b[p] == want[0] && !memcmp(b + p, want, (size_t)len)) at = a + p;
+        }
+    free(m);
+    free(b);
+    free(ok);
+    return at;
+}

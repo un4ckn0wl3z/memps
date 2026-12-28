@@ -39,6 +39,7 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
+size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len); /* code and constants */
 /* How it is written: see settings.c. */
 enum { W_AUTO, W_DMAP, W_PTRACE, W_MDBG, W_COUNT };
 typedef struct { const char *id, *name, *about; } way_t;
@@ -124,6 +125,24 @@ int    find_field(int pid, const char *off, int access, int size, const char *wi
 char  *find_json(int from, int n, size_t *len);
 void   find_cancel(void);
 void   find_stop(void);                              /* waits for it, and forgets what was found */
+
+/* ---- watch.c: who writes to a value ---- */
+int    watch_start(int pid, uint64_t addr, int len, const char **err);
+int    watch_busy(void);
+char  *watch_json(size_t *len);
+void   watch_cancel(void);
+void   watch_stop(void);
+
+/* ---- patch.c: changes to code and to tables of functions, which can be undone ---- */
+void   patch_open(int pid, const char *title_id, const char *name); /* those from last time, all off */
+void   patch_close(void);                            /* undoes all that are on */
+int    patch_code(uint64_t a, const char *how, const char *bytes, const char *name, char *err, size_t cap); /* its id, or -1; on at once */
+int    patch_pointer(uint64_t at, uint64_t to, const char *how, const char *name, char *err, size_t cap);
+int    patch_import(int pointer, const char *at, const char *was, const char *now, const char *name, char *err, size_t cap); /* off; 0: there already */
+int    patch_on(int id, int on, char *err, size_t cap);
+int    patch_del(int id, char *err, size_t cap);
+char  *patch_json(size_t *len);
+char  *functions_json(uint64_t a, size_t *len, const char **err); /* the functions of an object, or of a table */
 
 /* ---- ptr.c ---- */
 uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */

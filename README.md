@@ -202,10 +202,30 @@ Since firmware 8.40 the system's debug call reads but no longer writes. **Settin
 | **ptrace** ([write_ptrace.c](payload/write_ptrace.c)) | attaches as a debugger, writes, detaches, as etaHEN does | the kernel checks every address | the game stops for a moment each time; one PS5 game behaved oddly afterwards |
 | **mdbg** (in [sys_ps5.c](payload/sys_ps5.c)), automatic before 8.40 | the system's debug call | the simplest | refused from firmware 8.40 on |
 
+## Code (beta)
+
+Next to the game's name stands **code: readable** or **code: locked**. The kernel decides it each time a game starts: on firmware 14 the hypervisor guards the code of PS5 games, but kstuff-ng can keep fake-signed ones off that path. memps finds out with the system's debug call, which says no where the hypervisor does, and never goes on after a no.
+
+| | readable | locked |
+|---|---|---|
+| **Who writes** finds the instructions that write to a value | yes | their addresses |
+| **Code** shows instructions, and searches for bytes or for uses of an offset | yes | no |
+| Changing instructions | yes | no |
+| Leading a function of an object elsewhere | yes | to another function of the game |
+
+**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first.
+
+**Changing code.** Click an instruction in **Code**: let it do nothing, let a jump be taken always or never, return at once, or give other bytes. With **Who writes** the first one is a button: the instruction that takes the ammo away does nothing, and shots are free.
+
+**Functions of an object.** Objects of a C++ class with virtual functions begin with a pointer to a table of functions. Give the address of one, and lead an entry elsewhere: to nothing, to a piece of code that returns 0 or 1, or to another function. It counts for all objects of the class. No code is changed for it.
+
+All changes are listed with what was there before. They are saved, but never switched on by themselves, only made where the old bytes are found, and undone when you choose another game or stop memps. **Share** takes them along; switch on only what comes from someone you trust, since a change can do anything within the game.
+
+To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
+
 ## Limits
 
-- **Changes data only:** areas that can be read and written and hold no code. On firmware 14 the hypervisor can guard the code of PS5 games so that nothing can read it.
-- Next to the game's name stands **code: readable** or **code: locked** (beta). When it is readable, **Code** shows it as instructions (disassembly): type an address such as `eboot.bin+1A2B30`, go up and down, follow calls and jumps, copy. Below it you can **search the code** for bytes (`48 8B 40 ?? 89`) or for instructions that use an offset of an object. If the ammo is at `[…]+C` and the reserve at `[…]+10`, look for instructions that change `C`, 4 bytes, and for those that also use `10` close by: that leaves far fewer places to look through for the shot and the reload. memps reads code with the system's debug call and doesn't change it. The kernel decides it each time a game starts: kstuff-ng can keep fake-signed games off the execute-only path.
+- Scans and held values touch data only: areas that can be read and written and hold no code.
 - Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
 - Reading goes through the system's own debug call, which answers with an error for protected pages. Writing has three ways, see below.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
