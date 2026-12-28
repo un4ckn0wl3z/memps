@@ -204,8 +204,8 @@ Since firmware 8.40 the system's debug call reads but no longer writes. **Settin
 
 ## Limits
 
-- **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
-- Next to the game's name stands **code: readable** or **code: locked** (beta). memps finds out by reading a few bytes of it with the system's debug call, and does nothing else with code. The kernel decides it each time a game starts: kstuff-ng can keep fake-signed games off the execute-only path.
+- **Changes data only:** areas that can be read and written and hold no code. On firmware 14 the hypervisor can guard the code of PS5 games so that nothing can read it.
+- Next to the game's name stands **code: readable** or **code: locked** (beta). When it is readable, **Code** shows it as instructions (disassembly): type an address such as `eboot.bin+1A2B30`, go up and down, follow calls and jumps, copy. memps reads code with the system's debug call and doesn't change it. The kernel decides it each time a game starts: kstuff-ng can keep fake-signed games off the execute-only path.
 - Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
 - Reading goes through the system's own debug call, which answers with an error for protected pages. Writing has three ways, see below.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
@@ -214,6 +214,7 @@ Since firmware 8.40 the system's debug call reads but no longer writes. **Settin
 ## Build
 
 ```bash
+git clone --recursive https://github.com/un4ckn0wl3z/memps   # --recursive: Zydis
 export PS5_PAYLOAD_SDK=/path/to/sdk   # dfcd88c or later, for firmware 14.42
 make -C payload && make -C target
 python3 tests/e2e.py                  # on Linux, needs numpy
@@ -224,4 +225,5 @@ python3 tests/e2e.py                  # on Linux, needs numpy
 ## Thanks
 
 - [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk) by John Törnblom
-- [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG): its notes on what firmware 14 protects. For breakpoints, a disassembler and more, use that one.
+- [Zydis](https://github.com/zyantific/zydis) by Florian Bernd and Joel Höner (MIT), which turns code into instructions
+- [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG): its notes on what firmware 14 protects. For breakpoints and more, use that one.

@@ -16,6 +16,7 @@ jobs:
     outputs: { version: "${{ steps.v.outputs.version }}", release: "${{ steps.v.outputs.release }}" }
     steps:
       - uses: actions/checkout@v5
+        with: { submodules: recursive }
       - id: v
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

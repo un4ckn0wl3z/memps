@@ -210,6 +210,20 @@ try:
     m = maze("4", "crowd2", title="CUSA00780"); r = rows(); check("and next time both are found at once", r[0]["a"] == m.at and int(r[1]["a"], 16) == int(m.at, 16) + 4, r); end(m)
     # ---- the game's code ----
     m = maze("2", title="CUSA00789"); check("code can be read here", M("/api/state")[1]["code"] == "readable"); end(m); check("a gone game doesn't hurt", M("/api/state")[0] == 200)
+    # ---- code: against objdump ----
+    m = maze("2", title="CUSA00788"); dis = {}
+    for l in subprocess.run(["objdump", "-d", "-M", "intel", "--insn-width=16", "-j", ".text", W + "/maze"], capture_output=True, text=True).stdout.split("\n"):
+        x = re.match(r"\s+([0-9a-f]+):\t((?:[0-9a-f]{2} )+)\s*(\S*)", l)
+        if x: dis[int(x[1], 16)] = (x[2].replace(" ", ""), x[3])
+    C = lambda **k: http(9778, "/api/code?" + urllib.parse.urlencode(k)); A = sorted(dis); off = lambda q: int(q["s"].split("+")[1], 16); c = []; a = A[0]
+    while a <= A[-1]:
+        k = [q for q in C(a=f"eboot.bin+{a:X}", n=100)[1]["rows"] if off(q) <= A[-1]]; c += k; a = off(k[-1]) + len(k[-1]["b"]) // 2
+    check("every instruction as objdump has it", len(c) > 300 and [(off(q), q["b"]) for q in c] == [(a, dis[a][0]) for a in A], (len(c), len(A), [q for q in c if off(q) not in dis or dis[off(q)][0] != q["b"]][:3]))
+    check("and by name", [q["t"].split()[0] for q in c if dis[off(q)][1] in ("mov", "lea", "call", "add", "cmp", "push")] == [dis[a][1] for a in A if dis[a][1] in ("mov", "lea", "call", "add", "cmp", "push")])
+    call = [q for q in c if q["k"] == "call" and q.get("d") == "code"][0]; tgt = subprocess.run(["objdump", "-d", W + "/maze"], capture_output=True, text=True).stdout; check("where a call goes", re.search(rf"^\s+{off(call):x}:.*call\s+{int(call['ts'].split('+')[1], 16):x}\b", tgt, re.M), call)
+    b = C(a=f"eboot.bin+{A[150]:X}", n=40, before=1)[1]; check("the 40 before", [off(q) for q in b["rows"]] == A[110:150] and int(b["next"], 16) == int(b["rows"][-1]["a"], 16) + len(b["rows"][-1]["b"]) // 2, b)
+    f = C()[1]; check("without an address: where the code begins", f["rows"][0]["a"] == f["start"]); check("before the beginning is nothing", C(a=f["start"], before=1)[1]["rows"] == []); e = C(a=f"{int(f['end'], 16) - 3:x}")[1]; check("up to the end and not further", int(e["next"], 16) <= int(f["end"], 16), e)
+    check("only code", C(a=m.at)[0] == 404 and C(a=m.fixed)[0] == 404 and C(a="[")[0] == 400 and C(a="zz")[0] == 404 and C(a="10")[0] == 404); end(m); check("a gone game: no code", C()[0] == 404)
     # ---- to and from others ----
     m = maze("3", title="CUSA00790"); i = keep(m.at, "Gold “x”"); M("/api/table/set", id=i, v="1234"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); x = http(9778, "/api/table/export")[1]; end(m)
     check("export", x["title_id"] == "CUSA00790" and [(v["name"], v["type"], v["value"]) for v in x["values"]] == [("Gold “x”", "i32", "1234"), ("Beside", "i32", None)] and x["values"][0]["group"] == x["values"][1]["group"] > 0 and x["values"][1]["shift"] == 4 and all(w.startswith("[") for w in x["values"][0]["ways"]), x)

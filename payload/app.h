@@ -72,6 +72,7 @@ size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok);
 /* Whether the game's own code can be read, or is execute-only. Reads a few bytes, writes nothing. */
 enum { CODE_UNKNOWN, CODE_READABLE, CODE_LOCKED };
 int    mem_code(int pid);
+int    mem_system_page(uint64_t start, uint64_t end); /* never to be touched */
 /* For payloads, which the system knows no image of: the practice target carries a mark. */
 int    mem_marked(int pid, uint64_t *base, uint64_t *size);
 
@@ -113,6 +114,9 @@ uint64_t mod_base(int pid, const char *name);        /* 0: not loaded */
 size_t mod_text(int pid, uint64_t addr, char *out, size_t cap); /* "eboot.bin+1A2B30", or "" when it isn't static */
 void   path_text(const path_t *p, char *out, size_t cap);
 int    addr_parse(const char *text, uint64_t *addr, path_t *p);
+
+/* ---- code.c: the game's code, only to look at ---- */
+char  *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const char **err); /* free it; NULL: *err says why */
 
 /* ---- ptr.c ---- */
 uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */

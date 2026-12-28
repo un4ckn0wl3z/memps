@@ -204,8 +204,8 @@ address เปลี่ยนทุกรอบ แต่ระยะไม่�
 
 ## ข้อจำกัด
 
-- **แตะเฉพาะข้อมูล** คือส่วนที่อ่านและเขียนได้และไม่ใช่โค้ด เฟิร์มแวร์ 14 เก็บโค้ดของเกม PS5 ไว้ในที่ที่ไม่มีอะไรอ่านได้
-- ข้างชื่อเกมจะขึ้น **code: readable** หรือ **code: locked** (beta) memps รู้จากการลองอ่านโค้ดไม่กี่ bytes ผ่านคำสั่ง debug ของระบบ และไม่ทำอย่างอื่นกับโค้ด kernel ตัดสินเรื่องนี้ทุกครั้งที่เปิดเกม ส่วน kstuff-ng ช่วยให้เกมที่ fake-signed ไม่ถูกตั้งเป็น execute-only ได้
+- **แก้เฉพาะข้อมูล** คือส่วนที่อ่านและเขียนได้และไม่ใช่โค้ด บนเฟิร์มแวร์ 14 hypervisor อาจล็อกโค้ดของเกม PS5 ไว้จนไม่มีอะไรอ่านได้
+- ข้างชื่อเกมจะขึ้น **code: readable** หรือ **code: locked** (beta) ถ้าอ่านได้จะมีปุ่ม **Code** แสดงโค้ดเป็นคำสั่ง (disassembly) พิมพ์ address เช่น `eboot.bin+1A2B30` เลื่อนขึ้นลง กดตาม call และ jump และ copy ได้ memps อ่านโค้ดผ่านคำสั่ง debug ของระบบ และไม่แก้โค้ด kernel ตัดสินเรื่องนี้ทุกครั้งที่เปิดเกม ส่วน kstuff-ng ช่วยให้เกมที่ fake-signed ไม่ถูกตั้งเป็น execute-only ได้
 - บางค่าบันทึกไม่ได้ เพราะบางเกมย้ายข้อมูลในแบบที่ตาม pointer ไปไม่ถึง
 - อ่านผ่านคำสั่ง debug ของระบบเอง ซึ่งตอบ error เมื่อเจอหน้าที่ถูกป้องกัน ส่วนการเขียนมีสามวิธี ดูด้านบน
 - ทุกคนในเน็ตบ้านเปิดหน้านี้ได้ระหว่างที่ memps รันอยู่ กด **Log → Stop memps** เพื่อปิด จะเลิกล็อกค่าและปล่อยเกมที่หยุดไว้ให้รันต่อ
@@ -214,6 +214,7 @@ address เปลี่ยนทุกรอบ แต่ระยะไม่�
 ## Build
 
 ```bash
+git clone --recursive https://github.com/un4ckn0wl3z/memps   # --recursive: Zydis
 export PS5_PAYLOAD_SDK=/path/to/sdk   # dfcd88c ขึ้นไป สำหรับ 14.42
 make -C payload && make -C target
 python3 tests/e2e.py                  # บน Linux ต้องมี numpy
@@ -224,4 +225,5 @@ python3 tests/e2e.py                  # บน Linux ต้องมี numpy
 ## ขอบคุณ
 
 - [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk) โดย John Törnblom
-- [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) สำหรับข้อมูลว่าเฟิร์มแวร์ 14 ป้องกันอะไรบ้าง ถ้าต้องการ breakpoint หรือ disassembler ให้ใช้ตัวนั้น
+- [Zydis](https://github.com/zyantific/zydis) โดย Florian Bernd และ Joel Höner (MIT) ใช้แปลงโค้ดเป็นคำสั่ง
+- [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG) สำหรับข้อมูลว่าเฟิร์มแวร์ 14 ป้องกันอะไรบ้าง ถ้าต้องการ breakpoint ให้ใช้ตัวนั้น

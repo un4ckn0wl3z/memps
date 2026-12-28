@@ -328,6 +328,23 @@ static void memory(req_t *q) {
     if (any) reply(q, 200, "application/json", out, (size_t)at); else reply_text(q, 404, "there is no data at this address");
 }
 
+static void code(req_t *q) {
+    uint64_t a = 0;
+    int pid = current(), k = 0;
+    char text[300] = "";
+    path_t way;
+    const char *err = "choose a game first";
+    if (form(q->query, "a", text, sizeof text) == 1 && *text) {
+        k = addr_parse(text, &a, &way);
+        if (k < 0) { reply_text(q, 400, "not an address; write it like eboot.bin+1A2B30"); return; }
+        if (k == 2 && pid && !(a = ptr_walk(pid, &way))) { reply_text(q, 404, "it leads nowhere now"); return; }
+    }
+    size_t n;
+    char *b = pid ? code_json(pid, a, form_int(q->query, "n", 40), form_int(q->query, "before", 0), &n, &err) : NULL;
+    if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 404, err);
+    free(b);
+}
+
 /* What lies before and after a value: raw bytes, and which of them are pointers. The page
  * makes the table, since it is the one that remembers how things were. */
 static void nearby(req_t *q) {
@@ -438,6 +455,7 @@ static void route(req_t *q) {
     if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
     if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
+    if (get && !strcmp(p, "/api/code")) { code(q); return; }
     if (get && !strcmp(p, "/api/near")) { nearby(q); return; }
     if (get && !strcmp(p, "/api/table")) {
         size_t n;

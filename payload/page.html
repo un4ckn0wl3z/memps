@@ -31,6 +31,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
+#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
@@ -41,7 +42,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </head>
 <body>
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
-<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="setb">Settings</button><button id="logb">Log</button></header>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="codeb" hidden>Code</button><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
 <section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><label><input type="checkbox" id="every"> Show all processes</label><button id="again">Look again</button></div><div id="procs"></div>
@@ -93,6 +94,11 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
  <pre id="hex" class="m"></pre>
 </section>
+<section id="code" class="wide" hidden>
+ <div class="row"><h2>Code</h2><input id="ca" class="m" style="width:min(320px,100%)" aria-label="Address of code" spellcheck="false" autocapitalize="off"><button class="s" id="cb" disabled>Back</button><button class="s" id="cu">Up</button><button class="s" id="cd">Down</button><span class="grow"></span><button class="s" id="cc">Copy</button><button class="s" id="cx">Close</button></div>
+ <p class="d" id="cm">Only to look at: memps doesn't change code.</p>
+ <div style="overflow-x:auto"><table id="cl" class="m"><tbody></tbody></table></div>
+</section>
 <section id="set" class="wide" hidden><div class="row"><h2 class="grow">Settings</h2><button class="s" id="setx">Close</button></div>
  <h3>How values are written</h3><div id="ways"></div><p class="d">It counts at once, for held values too, and stays for next time. The Log says whether it works and how long the first write took.</p>
  <h3>How Save looks for pointers</h3><div class="row"><label>Pointers in a row, at most <select id="sd"></select></label><label>Distance, at most <select id="sr"></select></label></div>
@@ -139,6 +145,7 @@ async function show(st) {
   const on = st.pid > 0, sc = st.scan;
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
+  $('codeb').hidden = !(on && st.alive && st.code === 'readable'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; }
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
@@ -383,6 +390,30 @@ $('shf').onchange = act(async () => {
   }
   await shareList();
   $('shm').textContent = [n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. It may lead to wrong places.' : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
+});
+/* ---------- code ---------- */
+let cv = null, cPast = [];
+async function showCode(q, keep) {
+  const r = await api('/api/code?n=40&' + q);
+  if (!r.rows.length) throw new Error('This is the end of the code.');
+  if (cv && !keep) { cPast.push(cv.rows[0].a); if (cPast.length > 100) cPast.shift(); }
+  cv = r; cv.pid = S.pid; $('cb').disabled = !cPast.length;
+  const at = /^a=([^&]+)$/.exec(q), want = at && decodeURIComponent(at[1]).toLowerCase();
+  $('ca').value = r.rows[0].s || r.rows[0].a;
+  $('cl').tBodies[0].replaceChildren(...r.rows.map((i, n) => {
+    const go = i.d === 'code' ? el('a', { tabIndex: 0, onclick: act(() => showCode('a=' + i.to)), onkeydown: e => e.key === 'Enter' && e.target.click() }, '→ ' + (i.ts || i.to)) : i.d === 'data' ? el('span', {}, '→ ', addr(i.to, i.ts)) : i.to ? '→ ' + (i.ts || i.to) : '';
+    return el('tr', { className: i.k + (n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', {}, i.t)), el('td', {}, go));
+  }));
+}
+$('codeb').onclick = act(async () => { $('code').hidden = !$('code').hidden; if (!$('code').hidden && !cv) await showCode(''); });
+$('cx').onclick = () => $('code').hidden = true;
+$('ca').onchange = act(() => showCode('a=' + encodeURIComponent($('ca').value.trim())));
+$('cu').onclick = act(() => cv && showCode('before=1&a=' + cv.rows[0].a, true)); $('cd').onclick = act(() => cv && showCode('a=' + cv.next, true));
+$('cb').onclick = act(async () => { const a = cPast.pop(); if (a) await showCode('a=' + a, true); });
+$('cc').onclick = act(async () => {
+  const t = cv.rows.map(i => (i.s || i.a).padEnd(24) + i.b.padEnd(24) + i.t + (i.ts ? '   ; ' + i.ts : '')).join('\n');
+  try { await navigator.clipboard.writeText(t); } catch { const x = el('textarea', { value: t }); document.body.append(x); x.select(); document.execCommand('copy'); x.remove(); } /* http has no clipboard */
+  $('cm').textContent = cv.rows.length + ' lines copied.'; setTimeout(() => $('cm').textContent = 'Only to look at: memps doesn\'t change code.', 2500);
 });
 async function settings() {
   const s = await api('/api/settings');

@@ -13,9 +13,11 @@
 #define SYSTEM_PAGE     0x800000000ull
 #define SYSTEM_PAGE_END 0x800004000ull
 
+int mem_system_page(uint64_t start, uint64_t end) { return start < SYSTEM_PAGE_END && end > SYSTEM_PAGE; }
+
 static int data_area(const map_t *m) {
     return (m->prot & (MAP_R | MAP_W | MAP_X)) == (MAP_R | MAP_W) && m->end > m->start &&
-           !(m->start < SYSTEM_PAGE_END && m->end > SYSTEM_PAGE);
+           !mem_system_page(m->start, m->end);
 }
 
 map_t *mem_data(int pid, int *n) {
@@ -111,7 +113,7 @@ int mem_code(int pid) {
     for (int i = 0; mods && i < nmods; i++) if (!strcmp(mods[i].name, "eboot.bin")) game = &mods[i];
     for (int i = 0; m && game && i < all && tried < 16; i++) {
         uint64_t a = m[i].start > game->base ? m[i].start : game->base, z = m[i].end < game->base + game->size ? m[i].end : game->base + game->size;
-        if (!(m[i].prot & MAP_X) || a >= z || (a < SYSTEM_PAGE_END && z > SYSTEM_PAGE)) continue;
+        if (!(m[i].prot & MAP_X) || a >= z || mem_system_page(a, z)) continue;
         areas++;
         prot |= m[i].prot;
         for (int k = 0; k < 4 && tried < 16; k++) {
