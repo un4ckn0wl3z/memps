@@ -98,6 +98,41 @@ try:
         "f64 between": ("f64", ("between", ["3", "3.1"], lambda c: (c >= 3) & (c <= 3.1)), [(None, "greater", ["3.05"], lambda c, o: c > 3.05)]),
     }.items():
         ok, why = known(*a); check(name, ok, why)
+    # all types at once, and compared with the first scan
+    ALL = ["i32", "f32", "f64", "i64", "i16"]
+    def many(types, first, nexts, aligned=1, narrow=None):
+        M("/api/scan/reset"); C, F, out = {}, {}, []; name = "all" if len(types) > 1 else types[0]
+        with np.errstate(all="ignore"):
+            for t in types:
+                step = 1 if not aligned else min(np.dtype(P[t]).itemsize, 4); o, size = places(t, step); v = vals(o, t, size); k = first[2](t, v); C[t], F[t] = (o[k], v[k], size), dict(zip(o[k].tolist(), v[k])) if narrow is None else (o[k], v[k])
+            s = scan(first[0], *first[1], type=name, first=1, aligned=aligned); out.append((s["count"], sum(len(c[0]) for c in C.values()), s["error"]))
+            for change, op, v, since, fn in nexts:
+                change and change()
+                for t in types:
+                    o, old, size = C[t]; now = vals(o, t, size)
+                    if since: fo, fv = F[t]; old = fv[np.searchsorted(fo, o)]
+                    k = fn(t, now, old); C[t] = (o[k], now[k], size)
+                s = scan(op, *v, since=since); out.append((s["count"], sum(len(c[0]) for c in C.values()), s["error"]))
+        if s["count"] > 60000: return False, ("too many", out)
+        got = {(int(x["a"], 16) - base, x["t"]) for x in found() if base <= int(x["a"], 16) < base + n * MB}; want = {(int(o), t) for t in types for o in C[t][0]}
+        return got == want, (out, len(got), len(want), sorted(got ^ want)[:6])
+    fin = lambda t, c: np.isfinite(c) if t[0] == "f" else np.ones(len(c), bool); anyv = lambda t, c: np.ones(len(c), bool)
+    def near_(v): return lambda t, c: (np.abs(c - P[t](v)) <= P[t](.5)) if t[0] == "f" else c == v
+    set2 = lambda k: (lambda: (mm.__setitem__(slice(2 * MB, 2 * MB + 4000), np.frombuffer(np.full(1000, k, np.int32).tobytes(), np.uint8)), mm.flush()))
+    up = lambda t, c, o: (c > o) & fin(t, c); dn = lambda t, c, o: (c < o) & fin(t, c); eq = lambda t, c, o: (c == o) & fin(t, c); ne = lambda t, c, o: (c != o) & fin(t, c)
+    for name, a in {
+        "all types: exact, same": (ALL, ("exact", ["37"], near_(37)), [(None, "same", [], 0, eq)]),
+        "all types: unknown, changed, changed again": (ALL, ("unknown", [], anyv), [(bump(2 * MB, 3 * MB, 7), "changed", [], 0, ne), (bump(2 * MB, 3 * MB, 1), "up", [], 0, up)]),
+        "all types, unaligned": (ALL, ("exact", ["1234567"], near_(1234567)), [], 0),
+        "compared with the first: unknown, up, down, but up since the first": (["i32"], ("unknown", [], anyv), [(set2(1000), "up", [], 0, up), (set2(900), "down", [], 0, dn), (set2(900), "up", [], 1, up), (set2(950), "changed", [], 1, ne)]),
+        "back to what it was at first": (["i32"], ("unknown", [], anyv), [(bump(2 * MB, 3 * MB, 50), "changed", [], 0, ne), (bump(2 * MB, 3 * MB, -50), "same", [], 1, eq), (bump(2 * MB, 3 * MB, 2), "up_by", ["2"], 1, lambda t, c, o: c - o == 2)]),
+        "all types, compared with the first": (ALL, ("unknown", [], anyv), [(set2(77), "changed", [], 0, ne), (set2(76), "changed", [], 1, ne), (set2(75), "down", [], 0, dn)]),
+        "exact, then since the first": (["i16"], ("exact", ["3"], lambda t, c: c == 3), [(None, "same", [], 0, eq), (bump(2 * MB, 3 * MB, 6), "changed", [], 1, ne)]),
+    }.items():
+        ok, why = many(*a, narrow=1); check(name, ok, why)
+    M("/api/scan/reset"); scan("unknown", type="i32", first=1); scan("same"); a = os.listdir("/tmp/memps-host"); scan("changed", since=1); M("/api/scan/undo"); set2(5)(); s = scan("changed", since=1); check("after Undo the first scan is still there", s["error"] == "" and 900 < s["count"] < 1100, s)
+    M("/api/scan/reset"); check("nothing is left on the disk", not [x for x in os.listdir("/tmp/memps-host") if x.startswith("scan")])
+    s = scan("exact", "100.5", type="all", first=1); check("all types: a decimal is only looked for in decimals", s["count"] >= 0 and {x["t"] for x in found()} <= {"f32", "f64"} and M("/api/scan", op="exact", v="abc", type="all", first=1)[0] == 400, s)
     M("/api/scan/reset"); scan("exact", "11 22 ?? 44 55", type="bytes", first=1); check("bytes with ??, over a window's edge", 20 * MB - 3 in mine("i8"))
     M("/api/scan/reset"); scan("exact", "07 07 07 07 07 07 07 07", type="bytes", first=1); check("the very last bytes", n * MB - 8 in mine("i8"))
     check("what can't be written can't be kept", M("/api/table/add", a=hex(base + 11 * MB), type="i32", label="")[0] == 400 and M("/api/table/add", a=hex(base + 9 * MB - 2), type="i32", label="")[0] == 400)

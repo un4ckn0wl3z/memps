@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.4).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
+> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -31,9 +31,9 @@ Use it for games you play alone and offline. It does nothing to hide from online
 
 | | |
 |---|---|
-| Types | whole numbers of 1, 2, 4, 8 bytes, float, double, text, bytes with `??` |
+| Types | whole numbers of 1, 2, 4, 8 bytes, float, double, all of them at once, text, bytes with `??` |
 | First scan | a value, between, more, less, unknown |
-| Next scan | the same, and changed, not changed, up, down, up by, down by; one step of undo |
+| Next scan | the same, and changed, not changed, up, down, up by, down by, against the last scan or the first; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
 | Save | for the next time you play, by title; see below |
 | Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
@@ -43,7 +43,11 @@ Use it for games you play alone and offline. It does nothing to hide from online
 
 A decimal counts as found when it would be shown as you typed it: `12.3` finds 12.25 to 12.35, `12` finds 11.5 to 12.5.
 
-Results are kept in files in `/data/memps`, not in memory. An unknown value scan writes about as much as the game's data takes, often some GB, and stops before the disk gets full. **New search** deletes them.
+**All number types** looks for whole numbers of 2, 4 and 8 bytes, float and double in one go. Single bytes are left out, since they fit nearly everywhere. A place that fits as more than one type is shown once, with a menu for the type to keep it as.
+
+**Compared with the first scan** is for values that go up and down: take damage, heal fully, then scan for **Has not changed** against the first.
+
+Results are kept in files in `/data/memps`, not in memory. An unknown value scan writes about as much as the game's data takes, often some GB, about a quarter more for all types, and stops before the disk gets full. While you scan on, the last results (for Undo) and the first ones stay, so it can be three times that. **New search** deletes all of it.
 
 ## Save for next time
 

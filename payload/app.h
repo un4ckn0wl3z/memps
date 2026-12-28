@@ -56,7 +56,7 @@ size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok);
 int    mem_marked(int pid, uint64_t *base, uint64_t *size);
 
 /* ---- value.c ---- */
-enum { T_I8, T_I16, T_I32, T_I64, T_F32, T_F64, T_TEXT, T_BYTES, T_COUNT };
+enum { T_I8, T_I16, T_I32, T_I64, T_F32, T_F64, T_TEXT, T_BYTES, T_COUNT, T_ALL /* for scans: every number type at once */ };
 #define VAL_MAX 64
 typedef struct {
     int     type;
@@ -76,7 +76,7 @@ enum { OP_EXACT, OP_BETWEEN, OP_GREATER, OP_LESS, OP_UNKNOWN,          /* first 
        OP_CHANGED, OP_SAME, OP_UP, OP_DOWN, OP_UP_BY, OP_DOWN_BY, OP_COUNT }; /* next only */
 extern const char *const OP_NAMES[OP_COUNT];
 int    scan_start(int pid, int type, int op, const char *v, const char *v2, int aligned, int pause, char *err, size_t cap);
-int    scan_next(int op, const char *v, const char *v2, int pause, char *err, size_t cap);
+int    scan_next(int op, const char *v, const char *v2, int vs_first, int pause, char *err, size_t cap);
 void   scan_cancel(void);
 int    scan_undo(void);
 void   scan_reset(void);                             /* waits for a running one to stop */

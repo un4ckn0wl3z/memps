@@ -220,8 +220,8 @@ static void do_scan(req_t *q) {
     pthread_mutex_unlock(&lock);
     int hold = form_int(q->body, "pause", 0) && !stopped; /* paused by hand stays paused */
     if (!pid) snprintf(err, sizeof err, "choose a game first");
-    else if (o >= 0 && form_int(q->body, "first", 0)) { if ((t = type_of(type)) >= 0) rc = scan_start(pid, t, o, v, v2, form_int(q->body, "aligned", 1), hold, err, sizeof err); }
-    else if (o >= 0) rc = scan_next(o, v, v2, hold, err, sizeof err);
+    else if (o >= 0 && form_int(q->body, "first", 0)) { if ((t = strcmp(type, "all") ? type_of(type) : T_ALL) >= 0) rc = scan_start(pid, t, o, v, v2, form_int(q->body, "aligned", 1), hold, err, sizeof err); }
+    else if (o >= 0) rc = scan_next(o, v, v2, form_int(q->body, "since", 0), hold, err, sizeof err);
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
