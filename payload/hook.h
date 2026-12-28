@@ -2,12 +2,14 @@
 #pragma once
 #include "app.h"
 
-#define PIECES     9   /* the place itself, and up to 8 gaps */
+#include "asm.h"
+#define PIECES     17  /* the place itself, and up to 16 gaps */
 #define PIECE_LONG 64
 typedef struct { uint64_t a; int len; uint8_t was[PIECE_LONG], now[PIECE_LONG]; } piece_t;
 
 /* how "up":  the value that the instruction at a writes is only written when it isn't less than before
  *     "own": these bytes, and with `keep` the old instruction after them
+ *     "asm": this code. `raw`: without keeping the flags for the game
  * taken: is something else planned for this place? Nothing is written. Returns how many pieces, the first
  * is the place itself, or -1. */
-int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap);
+int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, const asm_t *code, int ncode, int raw, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap);

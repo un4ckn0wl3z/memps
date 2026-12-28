@@ -12,6 +12,7 @@
  * where the pieces are the gaps that the code of one's own lies in, see hook.c:
  *   <place>:<old bytes>:<new bytes>,<place>:... */
 #include "app.h"
+#include "asm.h"
 #include "code.h"
 #include "hook.h"
 
@@ -291,6 +292,7 @@ int patch_code(uint64_t a, const char *how, const char *bytes, const char *name,
     else {
         int one = code_length(is, got), ok = one > 0;
         if (!strcmp(how, "bytes")) { n = unhex(bytes, new); ok = n > 0; if (!ok) snprintf(err, cap, "write bytes in hex, at most %d", LONG); }
+        else if (!strcmp(how, "asm")) { ok = one > 0 && (n = asm_at(pid, a, bytes, new, one, err, cap)) > 0; if (one <= 0) snprintf(err, cap, "there is no instruction here"); }
         else if (!strcmp(how, "ret")) { new[0] = 0xc3; n = 1; }
         else if (!strcmp(how, "nop") || !strcmp(how, "never")) { ok &= strcmp(how, "never") || (is[0] & 0xf0) == 0x70 || (is[0] == 0x0f && (is[1] & 0xf0) == 0x80); if (!ok) snprintf(err, cap, "this isn't a jump that depends on something"); }
         else if (!strcmp(how, "always")) {
@@ -348,16 +350,19 @@ static int taken(uint64_t from, uint64_t to) {
 }
 
 /* Code of one's own, see hook.c. With `plan` nothing is changed, and it says what would be. */
-int patch_hook(uint64_t a, const char *how, const char *bytes, int keep, const char *name, int on, char *plan, size_t room, char *err, size_t cap) {
+int patch_hook(uint64_t a, const char *how, const char *bytes, const char *code, int keep, int raw, const char *name, int on, char *plan, size_t room, char *err, size_t cap) {
     piece_t q[PIECES];
     patch_t *x = calloc(1, sizeof *x);
     uint8_t own[LONG];
-    int rc = -1, n = *bytes ? unhex(bytes, own) : 0;
+    asm_t c[ASM_MAX];
+    int rc = -1, typing = !strcmp(how, "asm"), nc = 0, n = *bytes ? unhex(bytes, own) : 0, olds = 0;
     pthread_mutex_lock(&lock);
     if (!x) snprintf(err, cap, "out of memory");
     else if (n < 0) snprintf(err, cap, "write bytes in hex, at most %d", LONG);
     else if (!pid || place_of(a, &x->at)) snprintf(err, cap, "there is no code of the game at this address");
-    else if ((n = hook_plan(pid, a, how, own, n, keep, taken, q, err, cap)) > 0) {
+    else if (typing && (nc = asm_text(pid, code, c, err, cap)) < 0) ;
+    else if ((n = hook_plan(pid, a, how, own, n, keep, c, nc, raw, taken, q, err, cap)) > 0) {
+        for (int k = 0; k < nc; k++) olds += c[k].old;
         named(x, name);
         x->len = q[0].len;
         memcpy(x->was, q[0].was, LONG);
@@ -371,6 +376,7 @@ int patch_hook(uint64_t a, const char *how, const char *bytes, int keep, const c
                 code_text(q[k].a, q[k].now, (size_t)q[k].len, t, sizeof t);
                 at += (size_t)snprintf(plan + at, room - at, "%s%s+%llX (%d bytes%s): %s", k ? "\n" : "", x->at.mod, (unsigned long long)(x->at.off + (q[k].a - a)), q[k].len, k ? q[k].was[0] ? ", a gap" : ", behind the last function" : "", t);
             }
+            if (typing && !olds) at += (size_t)snprintf(plan + at, room - at, "\n\nThe old instruction doesn't run any more, as there is no \"old\" in your code.");
             /* One instruction that is replaced by one write is safe. Otherwise a thread could be between two that are replaced together. */
             if (q[0].len > code_length(q[0].was, (size_t)q[0].len) || (a & 7) + (uint64_t)q[0].len > 8) snprintf(plan + at, room - at, "\n\nThe jump doesn't get there in one go: should the game run through this place at that very moment, it crashes. That is only likely where code runs all the time.");
             rc = 0;
@@ -467,7 +473,7 @@ int patch_del(int id, char *err, size_t cap) {
 char *patch_json(size_t *len) {
     static const char *const words[] = { "off", "on", "other", "away" };
     pthread_mutex_lock(&lock);
-    char *out = malloc((size_t)count * (2600 + PARTS_TEXT + 7000) + 100), name[1200], a[330], b[330], ja[660], jb[660];
+    char *out = malloc((size_t)count * (2600 + PARTS_TEXT + 16000) + 100), name[1200], a[330], b[330], ja[660], jb[660];
     size_t at = 0;
     if (out) {
         at = (size_t)sprintf(out, "[");

@@ -140,7 +140,7 @@ void   patch_open(int pid, const char *title_id, const char *name); /* those fro
 void   patch_close(void);                            /* undoes all that are on */
 int    patch_code(uint64_t a, const char *how, const char *bytes, const char *name, int on, char *err, size_t cap); /* its id, or -1 */
 int    patch_pointer(uint64_t at, uint64_t to, const char *how, const char *name, char *err, size_t cap);
-int    patch_hook(uint64_t a, const char *how, const char *bytes, int keep, const char *name, int on, char *plan, size_t room, char *err, size_t cap); /* plan: only say what would be done */
+int    patch_hook(uint64_t a, const char *how, const char *bytes, const char *code, int keep, int raw, const char *name, int on, char *plan, size_t room, char *err, size_t cap); /* plan: only say what would be done */
 int    patch_import(int pointer, const char *at, const char *was, const char *now, const char *parts, const char *name, char *err, size_t cap); /* off; 0: there already */
 int    patch_on(int id, int on, char *err, size_t cap);
 int    patch_name(int id, const char *name, char *err, size_t cap);

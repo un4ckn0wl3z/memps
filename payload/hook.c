@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ITEMS 64
+#define ITEMS 96
 #define JUMP  5
 #define NEAR  (4u << 20) /* so far around the place gaps are looked for */
 enum { FAR = -1 };       /* an item that leads to an address, not to another item */
@@ -46,7 +46,7 @@ static int read_one(const uint8_t *b, size_t n, ZydisDecodedInstruction *in, Zyd
 /* An instruction from address a that will run somewhere else. */
 static int moved(list_t *l, const uint8_t *b, uint64_t a, const ZydisDecodedInstruction *in) {
     uint64_t next = a + in->length;
-    if (in->meta.category == ZYDIS_CATEGORY_CALL) return fail(l, "there is a call right behind it, which can't be moved");
+    if (in->meta.category == ZYDIS_CATEGORY_CALL) return fail(l, "a call would have to move here, and a call can't be moved");
     if (in->raw.imm[0].size && in->raw.imm[0].is_relative) {
         uint64_t to = next + (uint64_t)in->raw.imm[0].value.s;
         item_t *i;
@@ -143,6 +143,112 @@ static int own_code(list_t *l, const uint8_t *b, int n) {
         while (q < k && (uint64_t)at[q] != l->i[i].target) q++;
         if (q == k && l->i[i].target != (uint64_t)n) return fail(l, "a jump in it leads neither to one of its own instructions nor to its end");
         l->i[i].to = first + q;
+    }
+    return 0;
+}
+
+/* What is typed. The game has to find its flags as it left them, and below rsp lie 128 bytes that belong to
+ * the function. So if need be, both are put out of the way around our code, but not around the old
+ * instruction: that has to find everything as it was.
+ *   put away - ours - put back - old - put away - ours - put back
+ * Jumps from ours to ours stay inside; one to `old` or `back` leads to the putting back before it. */
+static void away(list_t *l, int calls) { /* lea rsp, [rsp-80]; pushfq. A function that gets called wants rsp to be a multiple of 16 */
+    if (calls) PUT(l, 0x48, 0x8d, 0xa4, 0x24, 0x78, 0xff, 0xff, 0xff); else PUT(l, 0x48, 0x8d, 0x64, 0x24, 0x80);
+    PUT(l, 0x9c);
+}
+static void again(list_t *l, int calls) { PUT(l, 0x9d); PUT(l, 0x48, 0x8d, 0xa4, 0x24, calls ? 0x88 : 0x80, 0, 0, 0); } /* popfq; lea rsp, [rsp+80] */
+typedef struct { int map[ASM_MAX + 1], at[ASM_MAX], wrap, open, calls; } typed_t;
+
+static int is_jump(const asm_t *c) { return c->fix >= 0 && (c->b[0] == 0xe9 || (c->b[0] == 0x0f && (c->b[1] & 0xf0) == 0x80)); }
+static int is_ret(const asm_t *c) { return (c->n == 1 && c->b[0] == 0xc3) || (c->n == 3 && c->b[0] == 0xc2); }
+
+/* While things are put away, the game's stack is out of reach, so what is pushed has to be popped, and no more.
+ * Follows the text, and jumps ahead. */
+static int balanced(const asm_t *c, int n) {
+    enum { NEVER = -100000 };
+    int in_from[ASM_MAX + 1], now = 0;
+    for (int i = 0; i <= n; i++) in_from[i] = NEVER;
+    for (int i = 0; i <= n; i++) {
+        ZydisDecodedInstruction in;
+        ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
+        if (in_from[i] != NEVER) { if (now != NEVER && now != in_from[i]) return 0; now = in_from[i]; }
+        if (now != NEVER && (i == n || c[i].old || is_ret(&c[i]) || (is_jump(&c[i]) && c[i].to < 0)) && now) return 0;
+        if (i == n || c[i].old || now == NEVER || !read_one(c[i].b, sizeof c[i].b, &in, op)) continue;
+        int size = in.operand_width == 16 ? 2 : 8;
+        if (in.meta.category == ZYDIS_CATEGORY_PUSH) now += size;
+        if (in.meta.category == ZYDIS_CATEGORY_POP) now -= size;
+        if (now < 0) return 0;
+        if (is_jump(&c[i]) && c[i].to > i) { if (in_from[c[i].to] != NEVER && in_from[c[i].to] != now) return 0; in_from[c[i].to] = now; }
+        if (in.meta.category == ZYDIS_CATEGORY_UNCOND_BR || in.meta.category == ZYDIS_CATEGORY_RET) now = NEVER;
+    }
+    return 1;
+}
+
+static int typed(list_t *l, typed_t *t, const asm_t *c, int n, int raw, const uint8_t *b, size_t got, uint64_t a, const ZydisDecodedInstruction *old) {
+    int flags = 0, stack = 0, rsp = 0, olds = 0, calls = 0, leaves = 0;
+    for (int i = 0; i < n; i++) {
+        ZydisDecodedInstruction in;
+        ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
+        if (c[i].old) { olds++; continue; }
+        if (!read_one(c[i].b, sizeof c[i].b, &in, op)) return fail(l, "this can't be read back");
+        if (in.cpu_flags && (in.cpu_flags->modified | in.cpu_flags->set_0 | in.cpu_flags->set_1 | in.cpu_flags->undefined)) flags = 1;
+        if (in.meta.category == ZYDIS_CATEGORY_PUSH || in.meta.category == ZYDIS_CATEGORY_POP || in.meta.category == ZYDIS_CATEGORY_CALL) stack = 1;
+        if (in.meta.category == ZYDIS_CATEGORY_CALL) calls = flags = 1;
+        else if (is_jump(&c[i]) && c[i].to < 0) leaves = 1; /* who knows what is needed there */
+        for (int k = 0; k < in.operand_count_visible; k++) rsp |= op[k].type == ZYDIS_OPERAND_TYPE_MEMORY ? op[k].mem.base == ZYDIS_REGISTER_RSP : op[k].type == ZYDIS_OPERAND_TYPE_REGISTER && ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, op[k].reg.value) == ZYDIS_REGISTER_RSP;
+    }
+    int live = leaves || (olds && flags_live(b, got)) || flags_live(b + old->length, got - old->length);
+    memset(t, 0, sizeof *t);
+    t->calls = calls;
+    t->wrap = !raw && (stack || (flags && live));
+    if (t->wrap && rsp) return fail(l, "your code uses rsp, but rsp is somewhere else while the flags are kept. Untick \"Keep the flags\" and see to them yourself");
+    if (t->wrap && !balanced(c, n)) return fail(l, "your code doesn't take off the stack what it puts there, no more and no less. Untick \"Keep the flags\" to work with the game's stack");
+    for (int i = 0; i < n; i++) {
+        if (c[i].old) {
+            t->map[i] = t->open || !t->wrap ? l->n : FAR;
+            if (t->open && t->wrap) again(l, calls);
+            t->open = 0;
+            if (moved(l, b, a, old)) return -1;
+            continue;
+        }
+        if (!t->open && t->wrap) away(l, calls);
+        t->open = 1;
+        t->map[i] = l->n;
+        if (t->wrap && is_ret(&c[i])) again(l, calls);
+        t->at[i] = l->n;
+        item_t *o = put(l, c[i].b, c[i].n);
+        o->fix = c[i].fix;
+        o->target = c[i].target;
+    }
+    t->map[n] = l->n;
+    if (t->open && t->wrap) again(l, calls);
+    return 0;
+}
+/* Behind all that: how jumps get out of ours when things are put away. rest: the first item after what was
+ * typed. One to `back` needs this only if the end isn't ours, one to the game always does. */
+static void ways_out(list_t *l, typed_t *t, const asm_t *c, int n, int rest) {
+    int back = 0;
+    if (!t->wrap) return;
+    for (int i = 0; i < n; i++) {
+        if (c[i].old) continue;
+        if (c[i].to == n) back = 1;
+        if (!is_jump(&c[i]) || c[i].to >= 0) continue;
+        if (t->at[i] < l->n) l->i[t->at[i]].to = l->n;
+        again(l, t->calls);
+        jump(l, c[i].target);
+    }
+    if (!back || t->open) return;
+    t->map[n] = l->n;
+    again(l, t->calls);
+    jump(l, 0);
+    if (l->n < ITEMS) l->i[l->n - 1].to = rest;
+}
+/* Once everything has its place in the list: the jumps in it. */
+static int aim(list_t *l, const typed_t *t, const asm_t *c, int n) {
+    for (int i = 0; i < n; i++) {
+        if (c[i].old || c[i].fix < 0 || c[i].to < 0) continue;
+        if (t->map[c[i].to] == FAR) return fail(l, "a jump back to an \"old\" that comes first isn't possible");
+        l->i[t->at[i]].to = t->map[c[i].to];
     }
     return 0;
 }
@@ -257,7 +363,7 @@ static int entered(int pid, uint64_t from, uint64_t to) {
     return yes;
 }
 
-int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap) {
+int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, const asm_t *code, int ncode, int raw, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap) {
     uint8_t b[256] = { 0 };
     ZydisDecodedInstruction in;
     ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
@@ -265,11 +371,14 @@ int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown
     int nm = 0;
     size_t got = sys_read(pid, a, b, sizeof b);
     if (!code_in(pid, a) || got < 32 || !read_one(b, got, &in, op)) return fail(&l, "there is no instruction of the game at this address");
-    int len = in.length, up = !strcmp(how, "up");
-    if (up ? only_up(&l, b, a, &in, op, flags_live(b + len, got - (size_t)len)) : own_code(&l, own, nown)) return -1;
-    if (!up && !nown) return fail(&l, "write bytes in hex");
-    if (!up && keep && moved(&l, b, a, &in)) return -1;
+    typed_t t;
+    int len = in.length, up = !strcmp(how, "up"), typing = !strcmp(how, "asm");
+    if (typing) { if (asm_reach(pid, a, code, ncode, err, cap) || typed(&l, &t, code, ncode, raw, b, got, a, &in)) return -1; }
+    else if (up ? only_up(&l, b, a, &in, op, flags_live(b + len, got - (size_t)len)) : own_code(&l, own, nown)) return -1;
+    if (!up && !typing && !nown) return fail(&l, "write bytes in hex");
+    if (!up && !typing && keep && moved(&l, b, a, &in)) return -1;
     int over = in.meta.category == ZYDIS_CATEGORY_RET || in.meta.category == ZYDIS_CATEGORY_UNCOND_BR; /* nothing follows it */
+    int rest = l.n;
     while (len < JUMP) {
         if (over) { if (b[len] != 0xcc && b[len] != 0x90) return fail(&l, "there is no room for a jump at this place"); len++; continue; }
         if (!read_one(b + len, got - (size_t)len, &in, op)) return fail(&l, "what follows can't be read");
@@ -280,6 +389,11 @@ int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown
     int first = code_length(b, got);
     if (len > first && entered(pid, a + (uint64_t)first, a + (uint64_t)len)) return fail(&l, "a jump of the game seems to lead to right behind this instruction, so there is no room for ours");
     jump(&l, a + (uint64_t)len);
+    if (typing) {
+        ways_out(&l, &t, code, ncode, rest);
+        if (l.n >= ITEMS) return fail(&l, "that is too long");
+        if (aim(&l, &t, code, ncode)) return -1;
+    }
     if (l.n >= ITEMS) return fail(&l, "that is too long");
 
     mod_t *mods = mod_list(pid, &nm);

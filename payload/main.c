@@ -418,8 +418,10 @@ static void patch(req_t *q, const char *what) {
         if (parts && form(q->body, "parts", parts, 8192) >= 0) rc = patch_import(!strcmp(how, "pointer"), at, was, bytes, parts, name, err, sizeof err); else snprintf(err, sizeof err, "that is too long");
         free(parts);
     } else if (!strcmp(what, "hook")) {
-        char *plan = form_int(q->body, "plan", 0) ? calloc(1, 9000) : NULL;
-        if (place(q, q->body, "a", &a) == 0) rc = patch_hook(a, how, bytes, form_int(q->body, "keep", 0), name, !form_int(q->body, "off", 0), plan, 9000, err, sizeof err);
+        enum { ROOM = 18000 };
+        char *plan = form_int(q->body, "plan", 0) ? calloc(1, ROOM) : NULL, text[4096] = "";
+        if (form(q->body, "code", text, sizeof text) < 0) snprintf(err, sizeof err, "that is too long");
+        else if (place(q, q->body, "a", &a) == 0) rc = patch_hook(a, how, bytes, text, form_int(q->body, "keep", 0), form_int(q->body, "raw", 0), name, !form_int(q->body, "off", 0), plan, ROOM, err, sizeof err);
         if (plan && rc == 0) { reply_text(q, 200, plan); free(plan); return; }
         free(plan);
     }
