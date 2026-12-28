@@ -68,7 +68,7 @@ A game keeps what belongs together in one object. If the health is at offset `1A
 <img src="docs/images/near.png" alt="Nearby: offsets around the health, with the armor and the level marked as changed" width="100%">
 
 1. **Keep** a value, **Save** it, and press **Nearby**.
-2. Set how far to look **Before** and **After** (hex, up to 800 each) and the **Step**. Take 2 bytes when the values lie as close as `1A` and `1C`.
+2. Set how far to look **Before** and **After** (hex, up to 800 each) and the **Step**. Take 2 bytes when the values lie as close as `1A` and `1C`. **Show as** sets the type for all rows, the menu in a row for that row alone; memps remembers it until the page is closed.
 3. Press **Mark now**, then do one thing in the game: fire a shot, take damage, gain a level. What changed is coloured, with the value at the mark, up or down, and how many times.
 4. **Only → Changed, but not all the time** leaves out timers and positions.
 5. **Add** puts a row in your list, over the same pointers with the new offset, and saves it.

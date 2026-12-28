@@ -28,7 +28,7 @@ td,th{padding:5px 6px;border-top:1px solid var(--line)}thead th{border:0}
 code,.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}td.v{color:#fff;overflow-wrap:anywhere}td.n{white-space:nowrap;width:1%;text-align:right}
 a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
-.sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}
+.sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
@@ -216,7 +216,8 @@ $('ma').onchange = () => { mem = $('ma').value.trim(); tick(); };
 
 /* ---- Nearby: the object around a value, as a table of offsets ----
    A place is a kept row (id), or a way written down (a), when a pointer was followed. */
-const openNear = p => { near = { ...p, back: p.back || null, mark: new Map(), n: new Map(), old: new Map(), hot: new Map() }; $('near').hidden = false; $('nl').tBodies[0].replaceChildren(); nearTick(); $('near').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+const typesOf = {}; /* chosen row by row; kept for when the place is opened again */
+const openNear = p => { near = { ...p, back: p.back || null, mark: new Map(), n: new Map(), old: new Map(), hot: new Map(), types: typesOf[p.id || p.a] ||= new Map() }; $('near').hidden = false; $('nl').tBodies[0].replaceChildren(); nearTick(); $('near').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
 const closeNear = () => { near = null; $('near').hidden = true; };
 const hexIn = (i, d) => { const v = parseInt($(i).value, 16); return Number.isFinite(v) ? Math.max(0, Math.min(0x800, v)) : d; };
 const sx = n => (n < 0 ? '-' : '') + Math.abs(n).toString(16).toUpperCase();
@@ -263,30 +264,38 @@ function draw(me, r) {
   const start = -Math.floor(r.before / step) * step;
   let changed = 0;
   for (let next = start; next < hexs.length - r.before;) {
-    const o = next, at = o + r.before, isPtr = !as && step >= 4 && ptr.has(o), len = isPtr ? 8 : as ? SIZE[as] : step;
-    next += isPtr ? 8 : step;
+    const o = next, at = o + r.before, k = kept.get((base + BigInt(o)).toString(16)), own = me.types.get(o);
+    /* What was chosen for this row, then what it was kept as, then the choice for all, then a guess. */
+    const set1 = own && own !== 'ptr' ? own : !own && k && SIZE[k.type] ? k.type : '', isPtr = !set1 && ptr.has(o) && (own === 'ptr' || !as && step >= 4), len = isPtr ? 8 : SIZE[set1 || as] || step;
+    next += isPtr || set1 ? Math.max(step, Math.ceil(len / step) * step) : step;
+    if (o < 0 && next > 0) next = 0; /* never over the value itself */
     if (at + len > hexs.length) break;
     const span = [...Array(len).keys()].map(k => o + k), gone = span.some(k => me.old.get(k) === '--');
-    const t = isPtr ? 'i64' : as || guess(v, at, step), dv = new DataView(Uint8Array.from(span, k => parseInt(me.mark.get(k), 16) || 0).buffer);
+    const t = isPtr ? 'i64' : set1 || as || guess(v, at, step), dv = new DataView(Uint8Array.from(span, k => parseInt(me.mark.get(k), 16) || 0).buffer);
     const val = read(v, at, t), was = read(dv, 0, t), diff = span.some(k => me.mark.get(k) !== me.old.get(k)), times = Math.max(...span.map(k => me.n.get(k) || 0)), hot = span.some(k => now - (me.hot.get(k) || 0) < 900);
     if (diff) changed++;
-    const show = o === 0 || !gone && (!only || only === 'nz' && span.some(k => me.old.get(k) !== '00') || only === 'ch' && diff || only === 'few' && diff && times <= 5 || only === 'up' && val > was || only === 'dn' && val < was || only === 'eq' && !diff);
+    const show = o === 0 || own || !gone && (!only || only === 'nz' && span.some(k => me.old.get(k) !== '00') || only === 'ch' && diff || only === 'few' && diff && times <= 5 || only === 'up' && val > was || only === 'dn' && val < was || only === 'eq' && !diff);
     if (show) {
-      let e = have.get(o + t + isPtr);
+      let e = have.get(String(o));
       if (!e) {
-        const sel = el('select', { 'aria-label': 'Type' }, ...Object.keys(SIZE).filter(x => isPtr ? x === 'i64' : SIZE[x] <= Math.max(step, 4)).map(x => el('option', { value: x, selected: x === t }, x)));
-        const add = () => act(async () => { deep(q0()); const type = sel.value, q = near; await (q.id ? api('/api/table/near', { id: q.id, d: o, type, label: '' }) : api('/api/table/add', { a: further(q.r.way || q.r.base, o), type, label: '' })); })();
-        e = el('tr', {}, el('td', { className: 'm' }), el('td', { className: 'v' }), el('td', { className: 'was d' }), el('td', { className: 'd' }), el('td', { className: 'n' }, el('span', { className: 'k' }), el('span', { className: 'ad2' }, ...(isPtr ? [el('button', { className: 's', title: 'Show what it points to', onclick: act(() => { const a = '[' + further(q0(), o) + ']+0'; deep(a); openNear({ a, back: near }); }) }, 'Go in')] : [sel]), ' ', el('button', { className: 's', onclick: add }, 'Add'))));
-        e.dataset.o = o + t + isPtr;
+        const into = act(() => { const a = '[' + further(q0(), o) + ']+0'; deep(a); openNear({ a, back: near }); });
+        const add = act(async () => { deep(q0()); const type = sel.value === 'ptr' ? 'i64' : sel.value, q = near; await (q.id ? api('/api/table/near', { id: q.id, d: o, type, label: '' }) : api('/api/table/add', { a: further(q.r.way || q.r.base, o), type, label: '' })); });
+        const sel = el('select', { 'aria-label': 'Type of this row', title: 'Show this row as', onchange: () => { sel.value ? near.types.set(o, sel.value) : near.types.delete(o); sel.blur(); nearTick(); } },
+          el('option', { value: '' }, 'auto'), el('option', { value: 'ptr' }, 'pointer'), ...Object.keys(SIZE).map(x => el('option', { value: x }, x)));
+        e = el('tr', {}, el('td', { className: 'm' }), el('td', { className: 'v' }), el('td', { className: 'was d' }), el('td', { className: 'd' }), el('td', { className: 'n' }, el('span', { className: 'k' }), el('button', { className: 's go', title: 'Show what it points to', onclick: into }, 'Go in'), ' ', sel, ' ', el('button', { className: 's add', onclick: add }, 'Add')));
+        e.dataset.o = o;
       }
-      const [c0, c1, c2, c3, c4] = e.cells, set = (c, x) => c.textContent !== x && (c.textContent = x), other = step < 4 || isPtr ? '' : t[0] === 'f' ? 'i' + t.slice(1) : 'f' + t.slice(1);
+      const sel = e.querySelector('select');
+      if (document.activeElement !== sel) sel.value = isPtr ? 'ptr' : t;
+      sel.className = own ? 'own' : ''; sel.options[0].hidden = !own; sel.options[1].hidden = !ptr.has(o);
+      e.querySelector('.go').hidden = !isPtr; e.querySelector('.add').hidden = !!k;
+      const [c0, c1, c2, c3, c4] = e.cells, set = (c, x) => c.textContent !== x && (c.textContent = x), other = SIZE[t] < 4 || isPtr ? '' : t[0] === 'f' ? 'i' + t.slice(1) : 'f' + t.slice(1);
       set(c0, lastOff !== null ? sx(lastOff + o) + (o && lastOff ? '  (' + (o > 0 ? '+' : '') + sx(o) + ')' : '') : (o >= 0 ? '+' : '') + sx(o));
       set(c1, gone ? 'gone' : isPtr ? '→ ' + BigInt.asUintN(64, val).toString(16) : text(val, t));
       const chars = String.fromCharCode(...span.map(k => parseInt(me.old.get(k), 16)));
-      set(c2, step >= 4 && /^[ -~]{3,}\0*$/.test(chars) ? '“' + chars.replace(/\0/g, '') + '”' : other && val ? orElse(v, at, other) : '');
+      set(c2, len >= 4 && /^[ -~]{3,}\0*$/.test(chars) ? '“' + chars.replace(/\0/g, '') + '”' : other && val ? orElse(v, at, other) : '');
       set(c3, diff ? (isPtr ? 'another' : (val > was ? '↑ ' : val < was ? '↓ ' : '') + text(was, t)) + (times > 1 ? '  ×' + (times > 99 ? '99+' : times) : '') : times ? 'back  ×' + times : '');
-      const k = kept.get((base + BigInt(o)).toString(16));
-      set(c4.firstChild, k ? (k.label || 'kept') + ' ' : ''); c4.lastChild.hidden = !!k && !isPtr;
+      set(c4.firstChild, k ? (k.label || 'kept') + ' ' : '');
       e.className = (o === 0 ? 'me' : '') + (diff ? ' ch' : '') + (hot && !first ? ' hot' : '');
       list.push(e);
     }
