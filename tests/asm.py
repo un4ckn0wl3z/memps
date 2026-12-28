@@ -32,7 +32,7 @@ def build():
     parse = mod[mod.index("int addr_parse("):]; parse = parse[:parse.index("\n}\n") + 3]
     with open(os.path.join(TMP, "main.c"), "w") as f: f.write("#include <ctype.h>\n" + MAIN + hexfn + parse)
     z = ["-DZYDIS_STATIC_BUILD", "-DZYCORE_STATIC_BUILD", "-DZYAN_NO_LIBC", "-isystem", PAY + "/zydis/include", "-isystem", PAY + "/zydis/dependencies/zycore/include"]
-    objs = [os.path.join(PAY, "build-host", o) for o in os.listdir(os.path.join(PAY, "build-host"))]
+    objs = [os.path.join(PAY, "build-host", o) for o in os.listdir(os.path.join(PAY, "build-host")) if o.endswith(".o")]
     subprocess.run(["gcc", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-DAPP_VERSION=\"0\"", *z, "-I" + PAY, TMP + "/main.c", PAY + "/asm.c", *objs, "-o", TMP + "/asm"], check=True)
 def ours(texts):
     r = subprocess.run([TMP + "/asm"], input="".join(t + "\n.\n" for t in texts), text=True, errors="replace", capture_output=True)
