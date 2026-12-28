@@ -10,7 +10,7 @@
 const way_t WRITE_WAYS[W_COUNT] = {
     { "auto",   "Automatic", "mdbg before firmware 8.40, DMAP from then on." },
     { "dmap",   "DMAP, like ps5debug-NG", "Puts the value into physical memory. The game keeps running. memps checks each address first, but a mistake here could turn the console off." },
-    { "ptrace", "Debugger (ptrace), like etaHEN", "Attaches to the game, writes, and lets it go. The game stops for a moment each time, and some games don't take that well." },
+    { "ptrace", "Debugger (ptrace), like etaHEN", "Attaches to the game, writes, and lets it go. The game stops for a moment each time, and a real one may then no longer load from the disk until it is started anew." },
     { "mdbg",   "mdbg", "The system's own debug call. The simplest one, but the system refuses it from firmware 8.40 on." },
 };
 

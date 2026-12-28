@@ -401,6 +401,8 @@ static void patch(req_t *q, const char *what) {
     else if (!strcmp(what, "pointer")) { if (place(q, q->body, "a", &a) == 0 && (*how || place(q, q->body, "to", &to) == 0)) rc = patch_pointer(a, to, how, name, err, sizeof err); }
     else if (!strcmp(what, "on")) rc = patch_on(id, form_int(q->body, "v", 0), err, sizeof err);
     else if (!strcmp(what, "del")) rc = patch_del(id, err, sizeof err);
+    else if (!strcmp(what, "name")) rc = patch_name(id, name, err, sizeof err);
+    else if (!strcmp(what, "edit")) rc = patch_edit(id, bytes, err, sizeof err);
     else if (!strcmp(what, "import")) rc = patch_import(!strcmp(how, "pointer"), at, was, bytes, name, err, sizeof err);
     if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
 }

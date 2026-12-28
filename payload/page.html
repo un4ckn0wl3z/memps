@@ -475,8 +475,11 @@ async function changes() {
   if (key === plKey) return; plKey = key;
   const go = a => el('a', { className: 'm g', tabIndex: 0, onclick: act(async () => { $('code').hidden = false; await around(encodeURIComponent(a)); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
   $('pl').tBodies[0].replaceChildren(...l.map(p => el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: p.state === 'on', disabled: p.state === 'other' || p.state === 'away', 'aria-label': 'On', onchange: act(async e => { try { await api('/api/patch/on', { id: p.id, v: +e.target.checked }); } finally { plKey = ''; } }) })),
-    el('td', {}, p.name || '', p.state === 'other' ? el('div', { className: 'w d' }, 'Something else is there. Is it another version of the game?') : p.state === 'away' ? el('div', { className: 'd' }, 'Not there now') : ''), el('td', {}, p.kind === 'pointer' ? el('span', { className: 'm' }, p.at) : go(p.at)),
-    el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
+    el('td', {}, el('input', { className: 'lb', value: p.name, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name of the change', onchange: act(e => api('/api/patch/name', { id: p.id, name: e.target.value.trim() })) }), p.state === 'other' ? el('div', { className: 'w d' }, 'Something else is there. Is it another version of the game?') : p.state === 'away' ? el('div', { className: 'd' }, 'Not there now') : ''), el('td', {}, p.kind === 'pointer' ? el('span', { className: 'm' }, p.at) : go(p.at)),
+    el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt, ...(p.kind === 'pointer' ? [] : [' ', el('button', { className: 's', title: 'Other bytes in its place', onclick: act(async () => {
+      const room = p.was.length / 2, bytes = prompt('Bytes in hex, at most ' + room + '. What is left becomes nop.\nBefore: ' + p.was.replace(/../g, '$& '), p.now.replace(/../g, '$& ').trim());
+      if (bytes !== null) await api('/api/patch/edit', { id: p.id, bytes });
+    }) }, 'Edit')])), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
 }
 /* Who writes to a value */
 let watching = false, warned = false, wType = 'i32';
@@ -490,7 +493,7 @@ async function who(id) {
 const shown = h => { const n = BigInt('0x' + h), s = SIZE[wType] || 4, d = new DataView(new ArrayBuffer(8)); d.setBigUint64(0, n, true); return wType === 'f32' ? +d.getFloat32(0, true).toFixed(3) : wType === 'f64' ? +d.getFloat64(0, true).toFixed(3) : BigInt.asIntN(s * 8, n).toString(); };
 async function writers() {
   const w = await api('/api/watch'); watching = w.busy; $('ws').hidden = !w.busy;
-  $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said;
+  $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said + (S.title_id && (w.faults || w.rows.length) ? ' Start the game anew before you play on: after this a real game may no longer load from the disk, and behave oddly. What was found here stays right.' : '');
   $('wl').tBodies[0].replaceChildren(...w.code.map((c, n) => { const r = w.rows[n];
     return el('tr', { className: c.k }, el('td', {}, S.code === 'readable' ? el('a', { className: c.s ? 'g' : '', tabIndex: 0, title: c.a, onclick: act(async () => { $('code').hidden = false; await around(c.a); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, r.times + '×, last ' + shown(r.was) + ' → ' + shown(r.is)),
       el('td', {}, el('details', {}, el('summary', {}, 'Registers'), Object.entries(r.regs).map(([k, v], i) => k.padEnd(4) + v.padEnd(18) + (i % 2 ? '\n' : '')).join(''))),

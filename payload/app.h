@@ -142,6 +142,8 @@ int    patch_code(uint64_t a, const char *how, const char *bytes, const char *na
 int    patch_pointer(uint64_t at, uint64_t to, const char *how, const char *name, char *err, size_t cap);
 int    patch_import(int pointer, const char *at, const char *was, const char *now, const char *name, char *err, size_t cap); /* off; 0: there already */
 int    patch_on(int id, int on, char *err, size_t cap);
+int    patch_name(int id, const char *name, char *err, size_t cap);
+int    patch_edit(int id, const char *bytes, char *err, size_t cap); /* other bytes in its place; stays on or off */
 int    patch_del(int id, char *err, size_t cap);
 char  *patch_json(size_t *len);
 char  *functions_json(uint64_t a, size_t *len, const char **err); /* the functions of an object, or of a table */

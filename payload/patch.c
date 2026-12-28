@@ -271,6 +271,43 @@ int patch_on(int id, int on, char *err, size_t cap) {
     return rc;
 }
 
+int patch_name(int id, const char *name, char *err, size_t cap) {
+    int rc = -1;
+    pthread_mutex_lock(&lock);
+    snprintf(err, cap, "it isn't in the list any more");
+    for (int i = 0; i < count; i++) if (p[i].id == id) { named(&p[i], name); store(); rc = 0; }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
+int patch_edit(int id, const char *bytes, char *err, size_t cap) {
+    int rc = -1;
+    uint8_t new[LONG];
+    int n = unhex(bytes, new);
+    pthread_mutex_lock(&lock);
+    snprintf(err, cap, "it isn't in the list any more");
+    for (int i = 0; i < count; i++) {
+        patch_t *x = &p[i], y = *x;
+        if (x->id != id) continue;
+        if (x->pointer) { snprintf(err, cap, "this one leads to another function; remove it and choose anew"); break; }
+        if (n < 1) { snprintf(err, cap, "write bytes in hex"); break; }
+        if (n > x->len) { snprintf(err, cap, "there is only room for %d bytes. For more, remove it and change the instruction anew", x->len); break; }
+        memset(y.now, 0x90, (size_t)y.len);
+        memcpy(y.now, new, (size_t)n);
+        if (!memcmp(y.now, y.was, (size_t)y.len)) { snprintf(err, cap, "that changes nothing"); break; }
+        int on = state(x) == ON;
+        if (on && turn(x, 0, err, cap)) break;
+        patch_t old = *x;
+        *x = y;
+        if (on && turn(x, 1, err, cap)) { *x = old; break; }
+        store();
+        rc = 0;
+        break;
+    }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
 int patch_del(int id, char *err, size_t cap) {
     int rc = -1;
     pthread_mutex_lock(&lock);

@@ -220,7 +220,7 @@ Next to the game's name stands **code: readable** or **code: locked**. The kerne
 | Changing instructions | yes | no |
 | Leading a function of an object elsewhere | yes | to another function of the game |
 
-**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first. While one write is let through, all other threads of the game are held (since beta.10; before that a real game ended at once). On a real PS5 game there is one more thing: a stop by a debugger pauses its reading from the disk, and letting go doesn't start it again, as others have found on 13.20. The game may run on but load nothing more until you start it anew. So try **Code → Search the code** with the value's offset first, which only reads, and don't use **Who writes** while something loads.
+**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first. While one write is let through, all other threads of the game are held (since beta.10; before that a real game ended at once). On a real PS5 game there is one more thing: a stop by a debugger pauses its reading from the disk, and letting go doesn't start it again, as others have found on 13.20. The game may run on but load nothing more until you start it anew; on 14.42 a real game became odd after **Who writes**, and was fine after a new start with the change found switched on. So try **Code → Search the code** with the value's offset first, which only reads, and don't use **Who writes** while something loads.
 
 **Finding what counts a value down, without Who writes.** The last number of a value's way is its offset, such as `+C`. Shoot a few times with **Nearby** open: does another number go down with it, say `+10`? Then search for *instructions that count an offset down*, offset `C`, *and also uses* `10`, with *does the same to it* ticked. Few places in a game do both. It finds `dec` and `sub`, and also reading, taking away and writing back in separate instructions; counting with `lock` is left out, since that is how programs count who uses an object. Changing such a place counts for everyone in the game who uses it, enemies as well.
 
@@ -236,9 +236,27 @@ These three only read.
 
 **Functions of an object.** Objects of a C++ class with virtual functions begin with a pointer to a table of functions. Give the address of one, and lead an entry elsewhere: to nothing, to a piece of code that returns 0 or 1, or to another function. It counts for all objects of the class. No code is changed for it.
 
+In the list a change can be named, and **Edit** puts other bytes in its place, no longer than what was there.
+
 All changes are listed with what was there before. They are saved, but never switched on by themselves, only made where the old bytes are found, and undone when you choose another game or stop memps. **Share** takes them along; switch on only what comes from someone you trust, since a change can do anything within the game.
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
+
+## Known issues
+
+**Who writes can leave the game odd.** It works as a debugger, and that pauses the game's reading from the disk. When memps lets go, the reading doesn't start again. The game runs on, but may load nothing more, and behaves oddly after a while. Seen on 14.42 with a real PS5 game; others have found the same on 13.20. There is no cure for it in memps yet, so:
+
+1. Save your game first, and don't use it while something loads.
+2. Press **Who writes**, do once or twice what changes the value, press **Stop**.
+3. **Close the game and start it anew.** What was found, such as `eboot.bin+252E38A`, is still right then.
+4. From now on only tick the change in **Changes to the code**. That doesn't stop the game, and you don't need **Who writes** again.
+
+The practice target reads nothing from the disk, so it doesn't show this. The same goes for **Debugger (ptrace)** in **Settings** as the way to write; DMAP doesn't have the problem.
+
+- **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
+- After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
+- A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
+- Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits
 
