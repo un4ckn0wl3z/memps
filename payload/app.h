@@ -39,6 +39,9 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
+/* The game's own image, whose insides never move against each other. */
+int    sys_image(int pid, uint64_t *base, uint64_t *size); /* 0, or -1 */
+void   sys_version(const char *title_id, char out[17]);     /* "01.05", or "" */
 int    sys_pause(int pid, int on);         /* 0, or -1 */
 long long sys_free_bytes(const char *path);
 
@@ -49,6 +52,8 @@ map_t *mem_data(int pid, int *n);
 int    mem_ok(int pid, uint64_t addr, size_t len, int write);
 /* Fills buf; ok[i] says whether page i of it (counted from addr) was there. Missing pages are zero. Returns pages read. */
 size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok);
+/* For payloads, which the system knows no image of: the practice target carries a mark. */
+int    mem_marked(int pid, uint64_t *base, uint64_t *size);
 
 /* ---- value.c ---- */
 enum { T_I8, T_I16, T_I32, T_I64, T_F32, T_F64, T_TEXT, T_BYTES, T_COUNT };
@@ -78,8 +83,22 @@ void   scan_reset(void);                             /* waits for a running one 
 size_t scan_state(char *out, size_t cap);            /* JSON object */
 char  *scan_results(uint64_t from, int n, size_t *len); /* JSON; free it */
 
-/* ---- table.c: the addresses kept, and those held at a value ---- */
+/* ---- ptr.c ---- */
+#define PATH_MAX_STEPS 5
+#define PATHS          256
+typedef struct { uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; } path_t; /* a place in the image; then n times: follow, and add */
+uint64_t ptr_walk(int pid, uint64_t image, const path_t *p);           /* where it leads, or 0 */
+int    ptr_start(int pid, uint64_t addr, int pause, int id, void (*then)(int id, path_t *p, int n, const char *err));
+void   ptr_cancel(void);
+void   ptr_stop(void);                               /* and waits for it */
+size_t ptr_state(char *out, size_t cap);
+
+/* ---- table.c: the addresses kept, held at a value, and saved for next time ---- */
 void   table_run(void);
+void   table_open(int pid, const char *title_id, const char *name, const char *version); /* with what was saved for it */
+int    table_save(int id, int pause, char *err, size_t cap);
+int    table_same(int id, int now, int pause, char *err, size_t cap);
+int    table_hold_saved(void);
 int    table_add(int pid, uint64_t addr, int type, int len, const char *label);  /* its id, or -1 */
 int    table_set(int id, const char *v, char *err, size_t cap);
 int    table_hold(int id, int on);

@@ -18,7 +18,7 @@ button,select,input{font:inherit;border-radius:7px;border:1px solid #313947;padd
 input:not([type=checkbox]),select{background:#0b0d11;color:#fff}button{cursor:pointer}button:hover{background:#28303d}
 button.p{background:#a8741c;border-color:#a8741c;color:#fff}button.p:hover{background:#bb8425}button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.s{padding:4px 9px;font-size:13px}.d{color:var(--dim);font-size:13px}.g{color:var(--ok)}.b{color:var(--bad)}
+.s{padding:4px 9px;font-size:13px}.d{color:var(--dim);font-size:13px}.g{color:var(--ok)}.w{color:var(--accent)}.b{color:var(--bad)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
 form{display:grid;gap:10px;margin-top:10px}form label{color:var(--dim);font-size:13px}form label>select,form label>input:not([type=checkbox]){display:block;width:100%;margin-top:3px;font-size:15px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -28,7 +28,7 @@ td,th{padding:5px 6px;border-top:1px solid var(--line)}thead th{border:0}
 code,.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}td.v{color:#fff;overflow-wrap:anywhere}td.n{white-space:nowrap;width:1%;text-align:right}
 a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
-.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
+.sb select{max-width:92px}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
@@ -60,8 +60,10 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </section>
 
 <section id="tab" hidden>
- <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="byhand">Add by hand</button></div>
- <p class="d" id="none">Press Keep on a result, then change or hold it here.</p>
+ <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="byhand">Add by hand</button></div>
+ <p class="d" id="none">Press Keep on a result, then change or hold it here. Save makes memps find it by itself next time.</p>
+ <div id="look" hidden style="margin-top:8px"><div class="row"><span class="d grow"></span><button class="s" id="lstop">Stop</button></div><div class="bar" style="margin-top:6px"><i></i></div></div>
+ <p class="d" id="said" hidden></p>
  <table id="t" hidden><thead><tr><th>Name</th><th>Value</th><th>Hold</th><th></th></tr></thead><tbody></tbody></table>
 </section>
 
@@ -138,7 +140,11 @@ async function results() {
 const addr = a => el('a', { className: 'm', tabIndex: 0, title: 'Show the memory here', onclick: () => { mem = a; $('ma').value = a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
 
 async function kept() {
-  const l = await api('/api/table'), b = $('t').tBodies[0];
+  const T = await api('/api/table'), l = T.rows, b = $('t').tBodies[0], q = T.search;
+  $('look').hidden = !q.busy; $('look').querySelector('i').style.width = (q.total ? 100 * q.done / q.total : 0) + '%';
+  $('look').querySelector('span').textContent = 'Looking for a way to it that stays good… step ' + q.step + ' of up to ' + q.steps;
+  $('said').hidden = q.busy || !T.said; $('said').textContent = T.said; $('said').className = T.said.startsWith('Not') ? 'b' : 'd';
+  $('hs').hidden = !l.some(i => i.saved && i.last && !i.hold);
   $('none').hidden = l.length > 0; $('t').hidden = !l.length;
   /* Rows stay where they are, so that typing isn't interrupted. */
   for (const r of [...b.rows]) if (!l.some(i => i.id == r.dataset.id)) r.remove();
@@ -149,8 +155,20 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, addr(i.a), ' ' + i.type)), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', 'aria-label': 'Remove', onclick: act(() => api('/api/table/del', { id: i.id })) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
+    }
+    if (r.dataset.a !== i.a) { r.dataset.a = i.a; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a)); }
+    const sure = i.agree > i.saved / 2, sv = r.querySelector('.sv');
+    sv.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure ? ' g' : ' w' : '');
+    sv.textContent = !i.saved ? '' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree)' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '');
+    /* Not saved: a new one, or one from last time that led to the wrong place? */
+    const others = l.filter(o => o.saved && o.type === i.type), k = i.saved ? 'saved' : q.busy + others.map(o => o.id + o.label).join('|');
+    if (r.dataset.k !== k) {
+      r.dataset.k = k; r.dataset.saved = i.saved;
+      const go = same => act(() => same ? api('/api/table/same', { id: same, now: i.id, pause: +$('ps').checked }) : api('/api/table/save', { id: i.id, pause: +$('ps').checked }));
+      r.querySelector('.sb').replaceChildren(...(i.saved ? [] : !others.length ? [el('button', { className: 's', disabled: q.busy, onclick: go() }, 'Save')] :
+        [el('select', { className: 's', disabled: q.busy, 'aria-label': 'Save', onchange: e => { const v = e.target.value; e.target.value = ''; if (v) go(+v)(); } }, el('option', { value: '' }, 'Save…'), el('option', { value: '0' }, 'As a new one'), ...others.map(o => el('option', { value: o.id }, 'This is “' + (o.label || o.a) + '” from last time')))]));
     }
     const [lab, val, h] = r.querySelectorAll('input');
     if (document.activeElement !== lab) lab.value = i.label;
@@ -188,6 +206,7 @@ $('pause').onclick = act(() => api('/api/pause', { on: +!S.paused }));
 $('f').onsubmit = act(() => api('/api/scan', { first: +!S.scan.there, type: $('type').value, op: $('op').value, v: $('v').value, v2: $('v2').value, aligned: +$('al').checked, pause: +$('ps').checked }));
 $('stop').onclick = act(() => api('/api/scan/cancel', {})); $('undo').onclick = act(() => api('/api/scan/undo', {})); $('reset').onclick = act(() => api('/api/scan/reset', {}));
 $('byhand').onclick = act(async () => { const a = prompt('Address, in hex'); if (!a) return; const t = prompt('Type: i8 i16 i32 i64 f32 f64 text bytes', 'i32'); if (!t) return; await api('/api/table/add', { a: a.trim(), type: t.trim(), len: RAW.includes(t.trim()) ? prompt('How many bytes?', '16') : 0, label: '' }); });
+$('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick = act(() => api('/api/table/stop', {}));
 $('logb').onclick = act(async () => { $('log').hidden = !$('log').hidden; if (!$('log').hidden) $('log').lastElementChild.textContent = await api('/api/log'); });
 $('quit').onclick = act(async () => { if (confirm('Stop memps on the console? Held values are let go.')) await api('/api/quit', {}); });
 
@@ -198,7 +217,7 @@ async function tick() {
   try { await show(await api('/api/state')); if ($('say').textContent.startsWith('memps doesn\'t')) say(''); } catch (e) { say(e.message); }
   busy = false;
   if (off) { off = false; return tick(); }
-  timer = setTimeout(tick, document.hidden ? 4000 : S?.scan.busy ? 300 : 1000);
+  timer = setTimeout(tick, document.hidden ? 4000 : S?.scan.busy || !$('look').hidden ? 300 : 1000);
 }
 look().catch(e => say(e.message)); tick();
 </script>

@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); W = tempfile
 def check(name, ok, extra=""):
     print(("ok   " if ok else "FAIL ") + name + (f"  {extra}" if not ok else ""), flush=True); ok or fails.append(name)
 subprocess.run(["make", "-s", "-B", "-C", ROOT + "/payload", "host", "HOST_FLAGS=" + os.environ.get("HOST_FLAGS", "")], check=True)
-subprocess.run(["make", "-s", "-C", ROOT + "/target", "host"], check=True); subprocess.run(["cc", "-O1", "-o", W + "/blob", ROOT + "/tests/blob.c"], check=True)
+subprocess.run(["make", "-s", "-C", ROOT + "/target", "host"], check=True); [subprocess.run(["cc", "-O0", "-o", f"{W}/{x}", f"{ROOT}/tests/{x}.c"], check=True) for x in ("blob", "maze")]
 def http(port, path, body=None, headers={}):
     q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=None if body is None else urllib.parse.urlencode(body).encode(), headers=headers)
     try: r = urllib.request.urlopen(q, timeout=30); b, c = r.read(), r.status
@@ -40,7 +40,7 @@ try:
     s = scan("exact", "100", type="i32", first=1); T("hit"); s2 = scan("exact", "93"); T("hit"); s3 = scan("exact", "86")
     r = found(); check("health: found by three scans", s["count"] >= s2["count"] >= s3["count"] == 1 and r[0]["now"] == "86", (s, s2, s3, r))
     A = r[0]["a"]; check("undo goes one step back, once", M("/api/scan/undo")[0] == 200 and M("/api/state")[1]["scan"]["count"] == s2["count"] and M("/api/scan/undo")[0] == 409)
-    check("keep it", M("/api/table/add", a=A, type="i32", label="Health")[0] == 200); row = M("/api/table")[1][0]
+    check("keep it", M("/api/table/add", a=A, type="i32", label="Health")[0] == 200); row = M("/api/table")[1]["rows"][0]
     check("change it", M("/api/table/set", id=row["id"], v="9999")[0] == 200 and T()["health"] == 9999)
     check("hold it", M("/api/table/hold", id=row["id"], v=1)[0] == 200 and T("hit")["health"] == 9992 and (time.sleep(.2) or T()["health"]) == 9999)
     check("a new value while held", M("/api/table/set", id=row["id"], v="50")[0] == 200 and T("hit") and (time.sleep(.2) or T()["health"]) == 50)
@@ -52,7 +52,7 @@ try:
     r = [x for x in found() if x["now"] and abs(float(x["now"]) - st) < 1.5]; check("stamina: unknown value, by up and down", n0 > 1000 and s["count"] < 60 and r, (n0, s, st, r))
     M("/api/scan/reset"); scan("exact", "Practice Hero", type="text", first=1); r = [x for x in found() if x["now"] == "Practice Hero"]
     for x in r: M("/api/table/add", a=x["a"], type="text", len=13, label="")
-    for x in M("/api/table")[1]: x["type"] == "text" and M("/api/table/set", id=x["id"], v="Winner!!")
+    for x in M("/api/table")[1]["rows"]: x["type"] == "text" and M("/api/table/set", id=x["id"], v="Winner!!")
     check("text", T()["name"] == "Winner!! Hero" , T())
     M("/api/pause", on=1); a = T.__name__ and M("/api/state")[1]["paused"]; g1 = open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0]; M("/api/pause", on=0); time.sleep(.1); g2 = open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0]
     check("pause and go on", a and g1 == "T" and g2 != "T", (a, g1, g2))
@@ -100,10 +100,44 @@ try:
     M("/api/scan/reset"); scan("exact", "11 22 ?? 44 55", type="bytes", first=1); check("bytes with ??, over a window's edge", 20 * MB - 3 in mine("i8"))
     M("/api/scan/reset"); scan("exact", "07 07 07 07 07 07 07 07", type="bytes", first=1); check("the very last bytes", n * MB - 8 in mine("i8"))
     check("what can't be written can't be kept", M("/api/table/add", a=hex(base + 11 * MB), type="i32", label="")[0] == 400 and M("/api/table/add", a=hex(base + 9 * MB - 2), type="i32", label="")[0] == 400)
-    M("/api/table/add", a=hex(base + 20 * MB - 3), type="bytes", len=5, label=""); i = M("/api/table")[1][-1]["id"]; M("/api/table/set", id=i, v="aa ?? bb"); mm2 = bytes(np.array(mm[20 * MB - 3:20 * MB + 2])); check("?? leaves a byte alone", mm2 == b"\xaa\x22\xbb\x44\x55", mm2)
+    M("/api/table/add", a=hex(base + 20 * MB - 3), type="bytes", len=5, label=""); i = M("/api/table")[1]["rows"][-1]["id"]; M("/api/table/set", id=i, v="aa ?? bb"); mm2 = bytes(np.array(mm[20 * MB - 3:20 * MB + 2])); check("?? leaves a byte alone", mm2 == b"\xaa\x22\xbb\x44\x55", mm2)
     M("/api/scan/reset"); scan("unknown", type="i32", first=1); c, _ = M("/api/scan", op="same"); M("/api/scan/cancel"); s = wait(); check("stop keeps the results from before", s["there"] and (s["error"] == "stopped" or s["scans"] == 2), s)
     check("a next scan needs a next scan's question", M("/api/scan", op="unknown")[0] == 400 and M("/api/scan", op="up", first=1, type="i32")[0] == 400 and M("/api/scan", op="nonsense")[0] == 400)
     b.kill(); b.wait(); s = scan("same"); check("a game that ended is noticed", s["error"] == "the game is gone" and not M("/api/state")[1]["alive"], s)
+
+    # ---- saved for next time ----
+    def rows(): return M("/api/table")[1]["rows"]
+    def searched():
+        while (t := M("/api/table")[1])["search"]["busy"]: time.sleep(.02)
+        return t["said"]
+    def maze(*a, title="CUSA00777"):
+        m = start([W + "/maze", *a], TITLE_ID=title); m.at, m.fixed = m.stdout.readline().split(); M("/api/attach", pid=m.pid); return m
+    def keep(a, label="", t="i32"): M("/api/table/add", a=a, type=t, label=label); return next(r["id"] for r in rows() if r["a"] == a)
+    def end(m): m.kill(); m.wait()
+    for depth in range(1, 6):
+        m = maze(str(depth), title=f"CUSA0100{depth}"); i = keep(m.at, "Gold"); M("/api/table/set", id=i, v="55555"); M("/api/table/save", id=i); said = searched(); r1 = rows()[0]; end(m)
+        m = maze(str(depth), title=f"CUSA0100{depth}"); r = rows(); ok = said.startswith("Saved") and len(r) == 1 and r[0]["a"] == m.at and r[0]["now"] == "777001" and r[0]["label"] == "Gold" and r[0]["last"] == "55555"
+        check(f"{depth} pointers: found again after a restart", ok, (said, r1, m.at, r))
+        if depth == 3:
+            M("/api/table/holdsaved", x=1); time.sleep(.2); check("hold all saved", rows()[0]["now"] == "55555" and rows()[0]["hold"])
+            m.stdin.write("m"); m.stdin.flush(); m.stdout.readline(); time.sleep(.3); check("and a new level that only moves the first object is followed", rows()[0]["now"] == "55555", rows())
+        end(m)
+    m = maze("2"); i = keep(m.fixed, "Fixed"); M("/api/table/save", id=i); check("a value in the image itself", searched().startswith("Saved") and rows()[0]["steps"] == 0 and rows()[0]["saved"] == 1, rows()); M("/api/table/del", id=i); end(m)
+    m = maze("2", "hidden", title="CUSA00778"); i = keep(m.at); M("/api/table/save", id=i); said = searched(); check("no way to it: says so, saves nothing", "no way" in said and not rows()[0]["saved"], said); end(m)
+    m = maze("3", "decoys"); i = keep(m.at, "HP"); M("/api/table/save", id=i); searched(); n1 = rows()[0]["saved"]; end(m)
+    m = maze("3", "elsewhere"); r = rows()[0]; check("wrong ways can win at first", r["a"] != m.at and r["now"] == "5" and n1 > 40, (r, n1))
+    k = keep(m.at); M("/api/table/same", id=r["id"], now=k); r = rows(); check("the user puts it right", len(r) == 1 and r[0]["a"] == m.at and r[0]["label"] == "HP" and 0 < r[0]["saved"] < n1 and r[0]["agree"] == r[0]["saved"], r); end(m)
+    m = maze("3", "elsewhere"); r = rows(); check("and it stays right", len(r) == 1 and r[0]["a"] == m.at, r)
+    M("/api/table/label", id=r[0]["id"], v="Hit points\nrow i32 4 - - x"); end(m); m = maze("3"); r = rows(); check("names can't break the file", len(r) == 1 and r[0]["label"].startswith("Hit points"), r)
+    M("/api/table/del", id=r[0]["id"]); end(m); m = maze("3"); check("forgotten when removed", rows() == [] and not os.path.exists("/tmp/memps-host/saved/CUSA00777.txt"))
+    i = keep(m.at); M("/api/table/save", id=i, pause=1); c = M("/api/table/save", id=i)[0]; M("/api/table/stop", x=1); said = searched(); check("one search at a time, and it can be stopped", c == 400 and ("stopped" in said or said.startswith("Saved")) and open(f"/proc/{m.pid}/stat").read().split(")")[1].split()[0] != "T", (c, said))
+    M("/api/table/save", id=i); end(m); searched(); M("/api/attach", pid=0)
+    open("/tmp/memps-host/saved/CUSA00777.txt", "w").write("path 5\nrow i32 4 - - ok\npath zz\nrow i32 9 - - bad\nrow i32 4 - zzzzzzzz two\npath ffffffffffffff 1 2 3 4 5 6 7\nrubbish\n" + "row " + "x" * 3000 + "\n"); m = maze("3"); r = rows(); check("a broken file does no harm", len(r) == 1 and r[0]["a"] == "0" and r[0]["now"] is None and M("/api/table/holdsaved", x=1)[0] == 200, r); end(m)
+    M("/api/attach", pid=g[0]["pid"]); hp = T()["health"]; scan("exact", str(hp), type="i32", first=1); T("hit"); scan("exact", str(hp - 7)); r = found(); i = keep(r[0]["a"], "Health"); M("/api/table/save", id=i); s = searched(); T("new"); time.sleep(.1)
+    for _ in range(80):
+        if rows()[0]["now"] == "100": break
+        time.sleep(.1)
+    check("the practice target: New game moves the player, the saved one follows", s.startswith("Saved") and rows()[0]["now"] == "100", (s, rows()))
 
     # ---- who may ask ----
     check("other web sites can't", http(9778, "/api/quit", {})[0] == 403 and http(9778, "/", None, {"Host": "evil.example"})[0] == 403)

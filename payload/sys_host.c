@@ -82,6 +82,27 @@ map_t *sys_maps(int pid, int *count) {
     return out;
 }
 
+int sys_image(int pid, uint64_t *base, uint64_t *size) {
+    char p[64], exe[512], l[4400];
+    snprintf(p, sizeof p, "/proc/%d/exe", pid);
+    ssize_t n = readlink(p, exe, sizeof exe - 1);
+    if (n <= 0 || getenv("MARKED")) return mem_marked(pid, base, size);
+    exe[n] = 0;
+    snprintf(p, sizeof p, "/proc/%d/maps", pid);
+    FILE *f = fopen(p, "r");
+    uint64_t end = 0;
+    *base = 0;
+    while (f && fgets(l, sizeof l, f)) {
+        unsigned long a, b;
+        if (sscanf(l, "%lx-%lx", &a, &b) != 2) continue;
+        if (strstr(l, exe) || (end == a && !strstr(l, "[") && !strchr(l, '/'))) { if (!*base) *base = a; end = b; }
+    }
+    if (f) fclose(f);
+    *size = end - *base;
+    return *base ? 0 : -1;
+}
+void sys_version(const char *title_id, char out[17]) { snprintf(out, 17, "%s", *title_id ? "01.00" : ""); }
+
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
     size_t done = 0;
     while (done < len) { /* page by page at the end of what is there, as the console does */

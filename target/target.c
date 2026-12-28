@@ -23,7 +23,13 @@ typedef struct {
     double  x;
 } player_t;
 
-static player_t *volatile player; /* static, and points to the heap: for pointer scans later on */
+typedef struct { int level; char pad[52]; player_t *player; } world_t;
+
+/* A payload has no image that the system knows of, so this tells memps what is static here:
+ * one pointer, that leads to the player over a second one. */
+static struct { char mark[16]; void *start, *end; world_t *volatile world; } image __attribute__((aligned(16))) = { "\1memps:image", 0, 0, 0 };
+#define world  (image.world)
+#define player (world->player)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static const char PAGE[] =
@@ -36,7 +42,10 @@ static const char PAGE[] =
 "v.innerHTML=Object.entries(s).map(([k,x])=>'<p>'+k+'<b>'+x+'</b></p>').join('')};go();setInterval(()=>go(),700)</script>";
 
 static void fresh(void) {
-    player_t *p = calloc(1, sizeof *p), *old = player;
+    if (!world) world = calloc(1, sizeof *world);
+    /* In a block of its own, far from everything else, as in a real game. */
+    char *block = calloc(1, 1 << 16);
+    player_t *p = block ? (player_t *)(block + (1 << 15)) : NULL, *old = world ? player : NULL;
     if (!p) return;
     strcpy(p->name, "Practice Hero");
     p->health = 100;
@@ -44,8 +53,9 @@ static void fresh(void) {
     p->stamina = 87.5f;
     p->xp = 5000000000ll;
     p->x = 12.25;
+    if (!world) return;
     player = p;
-    if (old) { memset(old, 0, sizeof *old); free(old); }
+    if (old) { memset(old, 0, sizeof *old); free((char *)old - (1 << 15)); }
 }
 
 static void *tick(void *a) { /* stamina comes back by itself */
@@ -102,6 +112,8 @@ static void hello(void) {}
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+    image.start = &image;
+    image.end = &image + 1;
     fresh();
     int ls = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -109,7 +121,7 @@ int main(void) {
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons(PORT);
-    if (!player || bind(ls, (struct sockaddr *)&a, sizeof a) != 0 || listen(ls, 16) != 0) return 1;
+    if (!world || !player || bind(ls, (struct sockaddr *)&a, sizeof a) != 0 || listen(ls, 16) != 0) return 1;
     hello();
     pthread_t t;
     pthread_create(&t, NULL, tick, NULL);

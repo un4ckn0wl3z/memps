@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.1).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
+> **New (0.2).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -23,7 +23,8 @@ Use it for games you play alone and offline. It does nothing to hide from online
 1. In memps, pick `memps-target.elf`. Search for a whole number of 4 bytes, `100`: the health.
 2. Press **Take damage** on the target's page. Search for the new number with **Next scan**. Repeat until one is left.
 3. Press **Keep**, type `9999`, and tick **Hold**. Damage no longer sticks.
-4. Now the stamina, without knowing its value: type **Decimal, float**, look for **Unknown value**. Press **Run**, scan for **Has gone down**, wait, scan for **Has gone up**, and so on.
+4. Press **Save**. Then press **New game** on the target's page, or send the target again: memps finds the health by itself.
+5. Now the stamina, without knowing its value: type **Decimal, float**, look for **Unknown value**. Press **Run**, scan for **Has gone down**, wait, scan for **Has gone up**, and so on.
 
 ## What it does
 
@@ -33,6 +34,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | First scan | a value, between, more, less, unknown |
 | Next scan | the same, and changed, not changed, up, down, up by, down by; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
+| Save | for the next time you play, by title; see below |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
 
@@ -40,12 +42,26 @@ A decimal counts as found when it would be shown as you typed it: `12.3` finds 1
 
 Results are kept in files in `/data/memps`, not in memory. An unknown value scan writes about as much as the game's data takes, often some GB, and stops before the disk gets full. **New search** deletes them.
 
+## Save for next time
+
+An address is good until the game ends. **Save** looks for the way the game itself takes to the value: from a place that never moves, over up to five pointers. That stays good.
+
+1. Find the value, **Keep** it, name it, set what you want, press **Save**.
+2. Next time, open the game in memps. The saved values are there. Press **Hold all saved** to set them as they were.
+3. A value that isn't loaded yet, in the menu for example, shows up as soon as it is.
+
+The first time, memps can find several ways and can't know which of them the game really uses. All are saved, and next time they vote. If the wrong place wins, find the value once more, **Keep** it, and choose **Save… → This is "…" from last time**. The wrong ways are thrown out. After one or two rounds only good ones are left.
+
+Nothing is written by itself: held values begin when you press the button. After an update of the game the ways may no longer fit; memps shows which version a value was saved with. The files are in `/data/memps/saved`, one for each title.
+
+<img src="docs/images/saved.png" alt="A game opened again: the saved health was found and is held" width="100%">
+
 <img src="docs/images/phone.png" alt="memps on a phone" width="300">
 
 ## Limits
 
 - **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
-- Addresses change each time a game starts, and often with each level. Pointer scans and saved tables are the next step.
+- Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
 - Reading goes through the system's own debug call, which answers with an error for protected pages. Reading physical memory instead would be faster, but touching protected code that way turns a console on firmware 14 off.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
 - A wrong value can crash the game or spoil a save.
@@ -58,7 +74,7 @@ make -C payload && make -C target
 python3 tests/e2e.py                  # on Linux, needs numpy
 ```
 
-`payload/scan.c` is the scanner, `mem.c` says what may be touched, `sys_ps5.c` is all that talks to the console.
+`payload/scan.c` is the scanner, `ptr.c` looks for pointers, `table.c` keeps and saves, `mem.c` says what may be touched, `sys_ps5.c` is all that talks to the console.
 
 ## Thanks
 

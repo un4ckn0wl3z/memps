@@ -58,6 +58,32 @@ int mem_ok(int pid, uint64_t addr, size_t len, int write) {
     return ok;
 }
 
+int mem_marked(int pid, uint64_t *base, uint64_t *size) {
+    static const char want[] = "memps:image";    /* the target has a 0x01 in front of it, this copy doesn't */
+    struct { char mark[16]; uint64_t start, end; } h;
+    int n = 0;
+    map_t *m = mem_data(pid, &n);
+    uint8_t *b = malloc(1 << 20), ok[(1 << 20) / 4096 + 1];
+    int rc = -1;
+    for (int i = 0; m && b && rc && i < n; i++)
+        for (uint64_t a = m[i].start; a < m[i].end && rc; a += 1 << 20) {
+            size_t len = m[i].end - a < 1 << 20 ? (size_t)(m[i].end - a) : 1 << 20;
+            if (!mem_read(pid, a, b, len, ok)) continue;
+            for (size_t k = 0; k + sizeof h <= len; k += 16) {
+                if (b[k] != 1 || memcmp(b + k + 1, want, sizeof want)) continue;
+                memcpy(&h, b + k, sizeof h);
+                if (h.start >= h.end || a + k < h.start || a + k >= h.end) continue;
+                *base = h.start;
+                *size = h.end - h.start;
+                rc = 0;
+                break;
+            }
+        }
+    free(b);
+    free(m);
+    return rc;
+}
+
 size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok) {
     size_t at = 0, good = 0, pages = (len + SYS_PAGE - 1) / SYS_PAGE;
     memset(ok, 0, pages);

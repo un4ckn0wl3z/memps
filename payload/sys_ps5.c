@@ -41,6 +41,7 @@ typedef struct { int status; unsigned long len; } mdbg_res_t;
 
 int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
 int sceKernelGetAppInfo(pid_t, app_info_t *);
+int kernel_dynlib_obj(int, unsigned int, void *); /* in the SDK, but not in its headers */
 int sceNetCtlInit(void);
 int sceNetCtlGetInfo(int, void *);
 int mdbg_call(mdbg_cmd_t *, mdbg_args_t *, mdbg_res_t *);
@@ -142,6 +143,12 @@ proc_t *sys_procs(int *count) {
     return out ? out : calloc(1, sizeof *out);
 }
 
+static int is_payload(int pid) {
+    app_info_t a;
+    memset(&a, 0, sizeof a);
+    return sceKernelGetAppInfo(pid, &a) != 0 || (strncmp(a.title_id, "CUSA", 4) && strncmp(a.title_id, "PPSA", 4));
+}
+
 int sys_alive(int pid) { return kill(pid, 0) == 0 || errno == EPERM; }
 
 map_t *sys_maps(int pid, int *count) {
@@ -165,6 +172,55 @@ map_t *sys_maps(int pid, int *count) {
     free(b);
     *count = n;
     return out ? out : calloc(1, sizeof *out);
+}
+
+/* The system keeps a list of what it loaded; 0 is the game itself. */
+int sys_image(int pid, uint64_t *base, uint64_t *size) {
+    struct { uint64_t head[6], mapbase, mapsize, rest[250]; } o; /* the start of the SDK's dynlib_obj_t, with room to spare */
+    memset(&o, 0, sizeof o);
+    /* A payload lives inside another program, whose image it isn't in. */
+    if (is_payload(pid)) return mem_marked(pid, base, size);
+    if (kernel_dynlib_obj(pid, 0, &o) != 0 || !o.mapbase || !o.mapsize || o.mapsize > 4ull << 30) { app_log("image: not known (%llx, %llx)", (unsigned long long)o.mapbase, (unsigned long long)o.mapsize); return -1; }
+    *base = o.mapbase;
+    *size = o.mapsize;
+    return 0;
+}
+
+static char *small_file(const char *p, size_t *n) {
+    FILE *f = fopen(p, "rb");
+    char *b = f ? calloc(1, 256 * 1024 + 1) : NULL;
+    if (b) *n = fread(b, 1, 256 * 1024, f);
+    if (f) fclose(f);
+    return b;
+}
+static void take_version(const char *s, size_t n, char out[17]) {
+    size_t k = 0;
+    while (k < n && k < 16 && (strchr("0123456789.", s[k]) && s[k])) { out[k] = s[k]; k++; }
+    out[k] = 0;
+}
+static uint32_t le(const char *p, int n) { uint32_t v = 0; while (n--) v = v << 8 | (uint8_t)p[n]; return v; }
+
+void sys_version(const char *id, char out[17]) {
+    static const char *const dirs[] = { "/system_data/priv/appmeta", "/system_data/priv/appmeta/external", "/user/appmeta", "/user/appmeta/external" };
+    *out = 0;
+    for (size_t i = 0; *id && i < sizeof dirs / sizeof *dirs && !*out; i++) {
+        char p[128], *b, *s;
+        size_t n = 0;
+        snprintf(p, sizeof p, "%s/%s/param.json", dirs[i], id);
+        if ((b = small_file(p, &n)) && (s = strstr(b, "\"contentVersion\"")) && (s = strchr(s, ':')) && (s = strchr(s, '"'))) take_version(s + 1, strlen(s + 1), out);
+        free(b);
+        if (*out) break;
+        snprintf(p, sizeof p, "%s/%s/param.sfo", dirs[i], id);
+        if ((b = small_file(p, &n)) && n > 20 && !memcmp(b, "\0PSF", 4)) {
+            uint32_t keys = le(b + 8, 4), data = le(b + 12, 4), c = le(b + 16, 4);
+            for (uint32_t k = 0; k < c && 20 + (size_t)k * 16 + 16 <= n; k++) {
+                const char *e = b + 20 + k * 16;
+                size_t name = (size_t)keys + le(e, 2), len = le(e + 4, 4), at = (size_t)data + le(e + 12, 4);
+                if (name + 8 <= n && at <= n && len <= n - at && !memcmp(b + name, "APP_VER", 8)) take_version(b + at, len, out);
+            }
+        }
+        free(b);
+    }
 }
 
 /* The system's own way to look into a process. It checks each page and answers with an error

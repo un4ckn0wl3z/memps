@@ -153,6 +153,7 @@ static int current(void) {
 
 /* With the lock held. */
 static void let_go(void) {
+    ptr_stop();
     scan_reset();
     table_clear();
     if (paused && game.pid && sys_alive(game.pid)) sys_pause(game.pid, 0);
@@ -197,8 +198,11 @@ static void attach(req_t *q) {
     if (pid == 0) { let_go(); found = 1; }
     for (int i = 0; i < n; i++) if (p[i].pid == pid && !p[i].system) {
         let_go();
+        char v[17];
         game = p[i];
         found = 1;
+        sys_version(game.title_id, v);
+        table_open(pid, game.title_id, game.name, v);
         app_log("looking at %s %s (%d)", game.title_id, game.name, pid);
     }
     pthread_mutex_unlock(&lock);
@@ -243,11 +247,18 @@ static void table(req_t *q, const char *what) {
     char s[512], type[8], err[200] = "it isn't in the list any more";
     int id = form_int(q->body, "id", 0), rc = -1, t;
     uint64_t a;
+    pthread_mutex_lock(&lock);
+    int stopped = paused;
+    pthread_mutex_unlock(&lock);
     if (!strcmp(what, "add")) {
         snprintf(err, sizeof err, "there is no data that can be changed at this address");
         if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form_addr(q->body, &a) == 0 && form(q->body, "label", s, 64) >= 0 && current())
             rc = table_add(current(), a, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
-    } else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");
+    } else if (!strcmp(what, "save")) rc = table_save(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
+    else if (!strcmp(what, "same")) rc = table_same(id, form_int(q->body, "now", 0), form_int(q->body, "pause", 0) && !stopped, err, sizeof err) < 0 ? -1 : 0;
+    else if (!strcmp(what, "stop")) { ptr_cancel(); rc = 0; }
+    else if (!strcmp(what, "holdsaved")) { snprintf(err, sizeof err, "none of the saved values is there yet; go on in the game a little"); rc = table_hold_saved() < 0 ? -1 : 0; }
+    else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");
     else if (!strcmp(what, "set")) rc = table_set(id, s, err, sizeof err);
     else if (!strcmp(what, "hold")) { snprintf(err, sizeof err, "this address can't be held"); rc = table_hold(id, atoi(s)); }
     else if (!strcmp(what, "label")) rc = table_label(id, s);
