@@ -39,11 +39,26 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
+/* How it is written: see settings.c. */
+enum { W_AUTO, W_DMAP, W_PTRACE, W_MDBG, W_COUNT };
+typedef struct { const char *id, *name, *about; } way_t;
+extern const way_t WRITE_WAYS[W_COUNT];
+int    sys_write_auto(void);               /* which one "automatic" is here */
+void   sys_write_way(int way);
+/* One way has to stop the game. Between on and off it is stopped at most once. */
+void   sys_write_together(int on);
+/* Before memps ends: lets the game go and allows no more writing. */
+void   sys_write_end(void);
 typedef struct { char name[40]; uint64_t base, size; int system; } mod_t;
 mod_t *sys_mods(int pid, int *n);          /* what is loaded, the game itself as eboot.bin; free it */
 void   sys_version(const char *title_id, char out[17]);     /* "01.05", or "" */
 int    sys_pause(int pid, int on);         /* 0, or -1 */
 long long sys_free_bytes(const char *path);
+
+/* ---- settings.c: kept in /data/memps/settings.txt ---- */
+void   settings_load(void);
+int    settings_json(char *out, size_t cap);
+int    settings_set(const char *key, const char *value); /* 0, or -1 when there is no such thing */
 
 /* ---- mem.c: what may be touched ---- */
 /* Data only: readable, writable, not code. Neighbours are joined. */

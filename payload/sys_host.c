@@ -122,7 +122,14 @@ size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
     }
     return done;
 }
+/* One way does it all here, but mdbg refuses, as on firmware 14. */
+static _Atomic int way;
+int  sys_write_auto(void) { return W_DMAP; }
+void sys_write_way(int w) { way = w; }
+void sys_write_together(int on) { (void)on; }
+void sys_write_end(void) {}
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
+    if (way == W_MDBG) return 0;
     struct iovec l = { (void *)(uintptr_t)buf, len }, r = { (void *)addr, len };
     ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);
     return n < 0 ? 0 : (size_t)n;

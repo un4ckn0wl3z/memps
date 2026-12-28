@@ -208,11 +208,18 @@ try:
         time.sleep(.1)
     check("the practice target: New game moves the player, the saved one follows", s.startswith("Saved") and rows()[0]["now"] == "100", (s, rows()))
 
+    # ---- settings ----
+    s = M("/api/settings")[1]; check("ways to write", s["write"] == "auto" and [w["id"] for w in s["ways"]] == ["auto", "dmap", "ptrace", "mdbg"], s)
+    M("/api/table/hold", id=rows()[0]["id"], v=0); check("one that the system refuses", M("/api/settings", write="mdbg")[0] == 200 and "refused" in str(M("/api/table/set", id=rows()[0]["id"], v="55")[1]))
+    check("and back", M("/api/settings", write="ptrace")[0] == 200 and M("/api/table/set", id=rows()[0]["id"], v="55")[0] == 200 and T()["health"] == 55)
+    check("only those there are", M("/api/settings", write="x")[0] == 400 and M("/api/settings")[1]["write"] == "ptrace")
+
     # ---- who may ask ----
     check("other web sites can't", http(9778, "/api/quit", {})[0] == 403 and http(9778, "/", None, {"Host": "evil.example"})[0] == 403)
     M("/api/attach", pid=g[0]["pid"]); M("/api/pause", on=1); p2 = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=open(W + "/log2", "w"), stderr=subprocess.STDOUT); procs.append(p2)
     check("a newer copy takes over", procs[0].wait(10) == 0); time.sleep(.6)
     check("and the game wasn't left paused", open(f"/proc/{g[0]['pid']}/stat").read().split(")")[1].split()[0] != "T" and M("/api/state")[1]["pid"] == 0)
+    check("the setting is still there", M("/api/settings")[1]["write"] == "ptrace")
 finally:
     for p in procs: p.kill()
     L = open(W + "/log").read() + (open(W + "/log2").read() if os.path.exists(W + "/log2") else "")

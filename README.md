@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.5).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work, and so does changing a value (the way it is done is new in 0.5.4). Save your game first.
+> **New (0.6).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work, and so does changing a value (three ways, see below). Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -87,11 +87,21 @@ A game keeps what belongs together in one object. If the health is at offset `1A
 - The memory view takes them, too.
 - *Dissect data/structures* is **Nearby**.
 
+## Three ways to write
+
+Since firmware 8.40 the system's debug call reads but no longer writes. **Settings** has all the ways memps knows, to compare them. The Log says whether one works and how long the first write took.
+
+| | How | Good | Bad |
+|---|---|---|---|
+| **DMAP** ([write_dmap.c](payload/write_dmap.c)), automatic from 8.40 on | finds the place in physical memory through the game's page tables, as ps5debug-NG does | the game keeps running | touching protected code this way turns a console on firmware 14 off. memps writes only to pages the game itself may write to, and only after both ways of reading show the same content |
+| **ptrace** ([write_ptrace.c](payload/write_ptrace.c)) | attaches as a debugger, writes, detaches, as etaHEN does | the kernel checks every address | the game stops for a moment each time; one PS5 game behaved oddly afterwards |
+| **mdbg** (in [sys_ps5.c](payload/sys_ps5.c)), automatic before 8.40 | the system's debug call | the simplest | refused from firmware 8.40 on |
+
 ## Limits
 
 - **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
 - Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
-- Reading goes through the system's own debug call, which answers with an error for protected pages. Since firmware 8.40 that call no longer writes, so a value is put where it is in physical memory, as ps5debug-NG does. The game isn't stopped for it. Touching protected code that way turns a console on firmware 14 off, so memps writes only to pages the game itself may write to, never to protected ones, and only after checking that the same content is found on both ways.
+- Reading goes through the system's own debug call, which answers with an error for protected pages. Writing has three ways, see below.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
 - A wrong value can crash the game or spoil a save.
 

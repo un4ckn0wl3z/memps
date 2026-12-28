@@ -347,6 +347,7 @@ static void quit(req_t *q) {
     reply_text(q, 200, "bye");
     shutdown(q->fd, SHUT_RDWR);
     close(q->fd);
+    sys_write_end();
     _exit(0);
 }
 
@@ -411,6 +412,12 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/settings")) {
+        char b[2048];
+        int n = settings_json(b, sizeof b);
+        if (n > 0) reply(q, 200, "application/json", b, (size_t)n); else reply_text(q, 500, "too long");
+        return;
+    }
     if (get && !strcmp(p, "/api/log")) {
         char *b = malloc(48 * 1024);
         if (b) reply(q, 200, "text/plain; charset=utf-8", b, log_tail(b, 48 * 1024));
@@ -428,6 +435,12 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/undo")) { if (scan_undo() == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "there is nothing to go back to"); return; }
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
+        if (!strcmp(p, "/api/settings")) {
+            char v[16] = "";
+            form(q->body, "write", v, sizeof v);
+            if (settings_set("write", v) == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, "there is no such setting");
+            return;
+        }
         if (!strcmp(p, "/api/quit")) { quit(q); return; }
     }
     reply_text(q, 404, "not found");
@@ -498,6 +511,7 @@ int main(void) {
     log_open(path);
     app_log("memps " APP_VERSION);
     scan_reset(); /* files from before */
+    settings_load();
     table_run();
     if (sys_lan_ip(ip, sizeof ip) != 0) snprintf(ip, sizeof ip, "<PS5 IP>");
     snprintf(msg, sizeof msg, "memps " APP_VERSION "\nhttp://%s:%d", ip, APP_PORT);

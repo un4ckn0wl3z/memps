@@ -1,6 +1,5 @@
 /* Everything that is only true on the console. */
-#include "app.h"
-#include "pages.h"
+#include "ps5.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -13,6 +12,7 @@
 #include <sys/proc.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
@@ -20,14 +20,10 @@
 const char *const SYS_DATA_DIR = "/data/memps";
 const size_t      SYS_PAGE = 0x4000;
 
-#define AUTHID_SYSTEM   0x4801000000000013ull
-#define AUTHID_COREDUMP 0x4800000000000006ull /* the one that mdbg_call answers to */
-
 typedef struct {
     char reserved[45];
     char message[3075];
 } notify_t;
-
 
 typedef struct { unsigned long type, op; } mdbg_cmd_t;
 typedef struct { int pid; unsigned long addr, buf, len; } mdbg_args_t;
@@ -105,9 +101,7 @@ static uint8_t *query(int what, int arg, size_t *len) {
     return b;
 }
 
-/* For who memps says it is, which counts for the whole process, and for every look into the kernel:
- * the SDK does that through one pipe, and two threads at once would mix up their addresses. */
-static pthread_mutex_t identity = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t identity = PTHREAD_MUTEX_INITIALIZER;
 
 /* Four capitals and five digits, as in PPSA01234. NPXS are the console's own programs. */
 static int find_title(const uint8_t *b, size_t len, char out[12]) {
@@ -283,10 +277,9 @@ void sys_version(const char *id, char out[17]) {
  * the protected code of firmware 14 that way turns the console off.
  *
  * The SDK has mdbg_copyout for this, but that says "fine" when only a part was read. */
-/* With the lock held. *why is the error when not all went through. */
-static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int *why) {
+size_t mdbg(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int *error) {
     size_t done = 0;
-    *why = 0;
+    *error = 0;
     if (kernel_set_ucred_authid(getpid(), AUTHID_COREDUMP) != 0) return 0;
     while (done < len) {
         mdbg_cmd_t c = { 1, op };
@@ -294,7 +287,7 @@ static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t 
         mdbg_res_t r = { 0, 0 };
         errno = 0;
         int rc = mdbg_call(&c, &a, &r);
-        if (rc != 0 || !r.len || r.len > len - done) { *why = !rc ? r.status : errno ? errno : rc; break; }
+        if (rc != 0 || !r.len || r.len > len - done) { *error = !rc ? r.status : errno ? errno : rc; break; }
         done += r.len;
     }
     kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
@@ -302,97 +295,70 @@ static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t 
 }
 
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
-    int why;
+    int e;
     pthread_mutex_lock(&identity);
-    size_t n = memop(0x12, pid, addr, buf, len, &why);
+    size_t n = mdbg(MDBG_READ, pid, addr, buf, len, &e);
     pthread_mutex_unlock(&identity);
     return n;
 }
 
-/* Since firmware 8.40 the system refuses writes on that way. Being a debugger works, but stops the
- * game each time, and a real one did not take that well. So the value is put where it is in
- * physical memory, which the kernel can reach at a fixed distance (the direct map). A wrong place
- * there can take the console down, so for every write: only pages the game itself may write to,
- * nothing protected, and what is there must be what the system reads at the game's address. */
-static uint64_t dmap; /* 0 until it is found and tried out */
+/* ---------- writing: three ways, chosen in the settings ---------- */
 
-static int entry_read(uint64_t phys, uint64_t *e) { return kernel_copyout(dmap + phys, e, sizeof *e); }
-
-/* The process's top page table, and the distance to physical memory that follows from it. */
-static uint64_t tables_of(int pid, uint64_t *distance) {
-    uint64_t vm = 0, pm[2] = { 0, 0 };
-    intptr_t proc = kernel_get_proc(pid);
-    if (!proc || !KERNEL_OFFSET_VMSPACE_VM_PMAP || kernel_copyout(proc + KERNEL_OFFSET_PROC_P_VMSPACE, &vm, sizeof vm) != 0 || !vm) return 0;
-    if (kernel_copyout(vm + KERNEL_OFFSET_VMSPACE_VM_PMAP + 0x20, pm, sizeof pm) != 0) return 0; /* address, physical address */
-    if (pm[0] >> 47 != 0x1ffff || pm[0] & 0xfff || !pm[1] || pm[1] & 0xfff || pm[1] >= 0x1000000000ull) return 0;
-    *distance = pm[0] - pm[1];
-    return *distance & 0xffffffff || *distance >> 47 != 0x1ffff ? 0 : pm[1];
+size_t write_mdbg(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
+    int e;
+    size_t n = mdbg(MDBG_WRITE, pid, addr, (void *)(uintptr_t)buf, len, &e);
+    *why = e == EPERM ? "the system refused (not permitted; from firmware 8.40 on it always does)" : "the system refused";
+    return n;
 }
 
-/* Tried on memps itself first: a number of its own has to be where the tables say. */
-static int dmap_find(void) {
-    static volatile uint64_t mine;
-    static int state;
-    if (state) return state > 0;
-    state = -1;
-    uint64_t d = 0, cr3 = tables_of(getpid(), &d), phys = 0, left = 0, got = 0;
-    mine = 0x6d656d7073ull ^ (uint64_t)time(NULL) << 32 ^ (uint64_t)(uintptr_t)&mine;
-    if (!cr3) { app_log("write: no page tables found (offset %llx)", (unsigned long long)KERNEL_OFFSET_VMSPACE_VM_PMAP); return 0; }
-    dmap = d;
-    int rc = pages_find(entry_read, cr3, (uint64_t)(uintptr_t)&mine, &phys, &left);
-    if (rc != PAGES_OK || left < 8 || kernel_copyout(dmap + phys, &got, sizeof got) != 0 || got != mine) {
-        dmap = 0;
-        app_log("write: the page tables don't add up (%d)", rc);
-        return 0;
-    }
-    state = 1;
-    app_log("write: ready, without stopping the game");
-    return 1;
-}
+static int way = W_AUTO, together;
+static const char *told; /* the last thing that went wrong, or this when all is well: */
+static const char FINE[] = "";
 
-static size_t dmap_write(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
-    size_t done = 0;
-    *why = "no way found";
-    if (!dmap_find()) return 0;
-    uint64_t d = 0, cr3 = tables_of(pid, &d);
-    *why = "the game's page tables are odd";
-    if (!cr3 || d != dmap) return 0;
-    while (done < len) {
-        uint64_t phys = 0, left = 0;
-        uint8_t is[257], there[257];
-        size_t n = len - done, pre;
-        int why_not, same = 0;
-        static const char *const words[] = { "", "nothing is there any more", "the page is read-only", "the page is protected", "the page tables are odd" };
-        if ((why_not = pages_find(entry_read, cr3, addr + done, &phys, &left)) != PAGES_OK) { *why = words[why_not]; break; }
-        if (n > left) n = left;
-        if (n > 256) n = 256;
-        /* ps5debug-NG found that writes starting at ..FF go wrong. One byte earlier is on the same page. */
-        pre = (phys & 0xff) == 0xff;
-        for (int i = 0, w; i < 20 && !same; i++) /* the game may be changing it */
-            same = memop(0x12, pid, addr + done - pre, is, n + pre, &w) == n + pre && kernel_copyout(dmap + phys - pre, there, n + pre) == 0 && !memcmp(is, there, n + pre);
-        if (!same) { *why = "the place in memory could not be confirmed"; break; }
-        memcpy(there + pre, buf + done, n);
-        if (kernel_copyin(there, dmap + phys - pre, n + pre) != 0) { *why = "the kernel refused"; break; }
-        done += n;
-    }
-    return done;
+/* What "automatic" stands for on this firmware. */
+int sys_write_auto(void) { return (kernel_get_fw_version() & 0xffff0000u) < 0x08400000u ? W_MDBG : W_DMAP; }
+
+void sys_write_way(int w) {
+    pthread_mutex_lock(&identity);
+    ptrace_let_go();
+    way = w;
+    told = NULL;
+    pthread_mutex_unlock(&identity);
 }
 
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
-    static const char *told;
     const char *why = "";
-    int e = 0;
-    size_t n;
+    struct timespec a, b;
     pthread_mutex_lock(&identity);
-    if ((kernel_get_fw_version() & 0xffff0000u) < 0x08400000u) {
-        n = memop(0x13, pid, addr, (void *)(uintptr_t)buf, len, &e);
-        if (n != len) why = "the system refused";
-    } else n = dmap_write(pid, addr, buf, len, &why);
-    if (n != len && told != why) app_log("write: %llx: %s", (unsigned long long)addr, why);
-    told = n == len ? NULL : why;
+    int w = way == W_AUTO ? sys_write_auto() : way;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    size_t n = (w == W_MDBG ? write_mdbg : w == W_PTRACE ? write_ptrace : write_dmap)(pid, addr, buf, len, &why);
+    if (!together) ptrace_let_go();
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    if (n != len && told != why) app_log("write: %s, %llx: %s", WRITE_WAYS[w].id, (unsigned long long)addr, why);
+    if (n == len && told != FINE) app_log("write: %s works, took %ld us", WRITE_WAYS[w].id, (long)((b.tv_sec - a.tv_sec) * 1000000 + (b.tv_nsec - a.tv_nsec) / 1000));
+    told = n == len ? FINE : why;
     pthread_mutex_unlock(&identity);
     return n;
 }
 
-int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }
+void sys_write_together(int on) {
+    pthread_mutex_lock(&identity);
+    together = on;
+    if (!on) ptrace_let_go();
+    pthread_mutex_unlock(&identity);
+}
 
+/* The lock is kept: a game that is attached when memps ends would end with it. */
+void sys_write_end(void) {
+    pthread_mutex_lock(&identity);
+    ptrace_let_go();
+}
+
+int sys_pause(int pid, int on) {
+    pthread_mutex_lock(&identity);
+    int rc = kill(pid, on ? SIGSTOP : SIGCONT);
+    if (rc == 0) paused_pid = on ? pid : 0;
+    pthread_mutex_unlock(&identity);
+    return rc;
+}
