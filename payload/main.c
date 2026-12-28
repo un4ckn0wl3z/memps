@@ -347,7 +347,6 @@ static void quit(req_t *q) {
     reply_text(q, 200, "bye");
     shutdown(q->fd, SHUT_RDWR);
     close(q->fd);
-    sys_write_end();
     _exit(0);
 }
 

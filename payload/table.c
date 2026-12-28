@@ -166,7 +166,6 @@ static void *hold(void *arg) {
     for (unsigned turn = 1;; turn++) {
         usleep(50 * 1000);
         pthread_mutex_lock(&lock);
-        sys_write_together(1);
         for (int i = 0; i < count; i++) {
             row_t *r = &rows[i];
             if (r->paths && (turn + (unsigned)i) % 60 == 0) vote(r);
@@ -175,7 +174,6 @@ static void *hold(void *arg) {
             if (r->paths && r->addr && ptr_walk(r->pid, &r->best) != r->addr) { vote(r); continue; }
             r->bad = poke(r, &r->v) != 0;
         }
-        sys_write_together(0);
         pthread_mutex_unlock(&lock);
     }
     return NULL;

@@ -9,9 +9,9 @@ CFLAGS := -DAPP_VERSION='"$(VER)"' -std=gnu11 -O3 -g -Wall -Wextra -Werror -I. -
 SDK_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 
 all: memps.elf
-memps.elf: $(SRCS) sys_ps5.c page.S page.html app.h ../VERSION Makefile
+memps.elf: $(SRCS) sys_ps5.c pages.c pages.h page.S page.html app.h ../VERSION Makefile
 	@test -n "$(PS5_PAYLOAD_SDK)" || { echo "set PS5_PAYLOAD_SDK"; exit 1; }
-	$(SDK_CC) $(CFLAGS) -march=znver2 -o $@ $(SRCS) sys_ps5.c page.S -lSceNetCtl -lkernel_sys -lpthread
+	$(SDK_CC) $(CFLAGS) -march=znver2 -o $@ $(SRCS) sys_ps5.c pages.c page.S -lSceNetCtl -lkernel_sys -lpthread
 host: memps-host
 memps-host: $(SRCS) sys_host.c page.S page.html app.h ../VERSION Makefile
 	$(CC) $(CFLAGS) $(HOST_FLAGS) -o $@ $(SRCS) sys_host.c page.S -lpthread -lm

@@ -122,8 +122,6 @@ size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
     }
     return done;
 }
-void sys_write_together(int on) { (void)on; }
-void sys_write_end(void) {}
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
     struct iovec l = { (void *)(uintptr_t)buf, len }, r = { (void *)addr, len };
     ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);

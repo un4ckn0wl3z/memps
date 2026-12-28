@@ -1,5 +1,6 @@
 /* Everything that is only true on the console. */
 #include "app.h"
+#include "pages.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -10,11 +11,8 @@
 #include <sys/param.h>
 #include <sys/mount.h>
 #include <sys/proc.h>
-#include <sys/ptrace.h>
-#include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
@@ -23,7 +21,6 @@ const char *const SYS_DATA_DIR = "/data/memps";
 const size_t      SYS_PAGE = 0x4000;
 
 #define AUTHID_SYSTEM   0x4801000000000013ull
-#define AUTHID_DEBUGGER 0x4800000000010003ull
 #define AUTHID_COREDUMP 0x4800000000000006ull /* the one that mdbg_call answers to */
 
 typedef struct {
@@ -108,6 +105,10 @@ static uint8_t *query(int what, int arg, size_t *len) {
     return b;
 }
 
+/* For who memps says it is, which counts for the whole process, and for every look into the kernel:
+ * the SDK does that through one pipe, and two threads at once would mix up their addresses. */
+static pthread_mutex_t identity = PTHREAD_MUTEX_INITIALIZER;
+
 /* Four capitals and five digits, as in PPSA01234. NPXS are the console's own programs. */
 static int find_title(const uint8_t *b, size_t len, char out[12]) {
     for (size_t i = 0; i + 9 <= len; i++) {
@@ -129,8 +130,10 @@ static void title_of(int pid, const char *name, char out[12]) {
     memset(b, 0, sizeof b);
     if (sceKernelGetAppInfo(pid, b) == 0 && find_title(b, sizeof b, out)) return;
     if (strcmp(name, "eboot.bin")) return;
+    pthread_mutex_lock(&identity);
     intptr_t proc = kernel_get_proc(pid); /* the kernel's own note about it */
     if (proc && kernel_copyout(proc + 0x440, b, sizeof b) == 0) find_title(b, sizeof b, out);
+    pthread_mutex_unlock(&identity);
 }
 
 proc_t *sys_procs(int *count) {
@@ -208,6 +211,7 @@ mod_t *sys_mods(int pid, int *count) {
         if (mem_marked(pid, &out[0].base, &out[0].size) == 0) { strcpy(out[0].name, "eboot.bin"); *count = 1; }
         return out;
     }
+    pthread_mutex_lock(&identity);
     intptr_t proc = kernel_get_proc(pid), at = 0;
     if (proc) kernel_copyout(proc + 0x3e8, &at, sizeof at);
     if (at) kernel_copyout(at, &at, sizeof at);
@@ -226,6 +230,7 @@ mod_t *sys_mods(int pid, int *count) {
         }
         at = (intptr_t)o.next;
     }
+    pthread_mutex_unlock(&identity);
     static int told;
     if (told != pid) {
         told = pid;
@@ -278,8 +283,6 @@ void sys_version(const char *id, char out[17]) {
  * the protected code of firmware 14 that way turns the console off.
  *
  * The SDK has mdbg_copyout for this, but that says "fine" when only a part was read. */
-static pthread_mutex_t identity = PTHREAD_MUTEX_INITIALIZER; /* it belongs to the whole process */
-
 /* With the lock held. *why is the error when not all went through. */
 static size_t memop(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int *why) {
     size_t done = 0;
@@ -306,89 +309,90 @@ size_t sys_read(int pid, uint64_t addr, void *buf, size_t len) {
     return n;
 }
 
-/* Since firmware 8.40 the system refuses writes on that way, but not to a debugger. So memps
- * becomes one for a moment: attach, which stops the game, write, let it go. The game would be
- * killed if memps ended in between, so all of it happens under the lock. */
-static int attached;    /* pid, or 0 */
-static int together;
-static int paused_pid;  /* stopped by the user; being let go must not wake it */
+/* Since firmware 8.40 the system refuses writes on that way. Being a debugger works, but stops the
+ * game each time, and a real one did not take that well. So the value is put where it is in
+ * physical memory, which the kernel can reach at a fixed distance (the direct map). A wrong place
+ * there can take the console down, so for every write: only pages the game itself may write to,
+ * nothing protected, and what is there must be what the system reads at the game's address. */
+static uint64_t dmap; /* 0 until it is found and tried out */
 
-long __crt_syscall(long, ...); /* in the SDK, in no header */
+static int entry_read(uint64_t phys, uint64_t *e) { return kernel_copyout(dmap + phys, e, sizeof *e); }
 
-static int trace(int what, int pid, void *addr, int data) {
-    if (kernel_set_ucred_authid(getpid(), AUTHID_DEBUGGER) != 0) return -1;
-    errno = 0;
-    /* Through libkernel, where system calls are allowed to come from. It returns the error itself. */
-    int rc = (int)__crt_syscall(SYS_ptrace, what, pid, addr, data), e = errno ? errno : rc;
-    kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
-    errno = e;
-    return rc;
+/* The process's top page table, and the distance to physical memory that follows from it. */
+static uint64_t tables_of(int pid, uint64_t *distance) {
+    uint64_t vm = 0, pm[2] = { 0, 0 };
+    intptr_t proc = kernel_get_proc(pid);
+    if (!proc || !KERNEL_OFFSET_VMSPACE_VM_PMAP || kernel_copyout(proc + KERNEL_OFFSET_PROC_P_VMSPACE, &vm, sizeof vm) != 0 || !vm) return 0;
+    if (kernel_copyout(vm + KERNEL_OFFSET_VMSPACE_VM_PMAP + 0x20, pm, sizeof pm) != 0) return 0; /* address, physical address */
+    if (pm[0] >> 47 != 0x1ffff || pm[0] & 0xfff || !pm[1] || pm[1] & 0xfff || pm[1] >= 0x1000000000ull) return 0;
+    *distance = pm[0] - pm[1];
+    return *distance & 0xffffffff || *distance >> 47 != 0x1ffff ? 0 : pm[1];
 }
 
-static void detach(void) {
-    if (!attached) return;
-    int pid = attached;
-    attached = 0;
-    if (trace(PT_DETACH, pid, NULL, 0) != 0) app_log("write: the game could not be let go (%s)", strerror(errno));
-    if (paused_pid == pid) kill(pid, SIGSTOP);
-}
-
-static int attach(int pid) {
-    if (attached == pid) return 0;
-    detach();
-    if (trace(PT_ATTACH, pid, NULL, 0) != 0) return -1;
-    attached = pid;
-    for (int i = 0; i < 1000; i++) { /* a second at most */
-        int st, r = waitpid(pid, &st, WNOHANG | WUNTRACED);
-        if (r == pid && WIFSTOPPED(st)) return 0;
-        if (r == pid || (r < 0 && errno != EINTR)) { int e = errno; if (r == pid) attached = 0; else detach(); errno = r == pid ? ESRCH : e; return -1; }
-        usleep(1000);
+/* Tried on memps itself first: a number of its own has to be where the tables say. */
+static int dmap_find(void) {
+    static volatile uint64_t mine;
+    static int state;
+    if (state) return state > 0;
+    state = -1;
+    uint64_t d = 0, cr3 = tables_of(getpid(), &d), phys = 0, left = 0, got = 0;
+    mine = 0x6d656d7073ull ^ (uint64_t)time(NULL) << 32 ^ (uint64_t)(uintptr_t)&mine;
+    if (!cr3) { app_log("write: no page tables found (offset %llx)", (unsigned long long)KERNEL_OFFSET_VMSPACE_VM_PMAP); return 0; }
+    dmap = d;
+    int rc = pages_find(entry_read, cr3, (uint64_t)(uintptr_t)&mine, &phys, &left);
+    if (rc != PAGES_OK || left < 8 || kernel_copyout(dmap + phys, &got, sizeof got) != 0 || got != mine) {
+        dmap = 0;
+        app_log("write: the page tables don't add up (%d)", rc);
+        return 0;
     }
-    detach();
-    errno = ETIMEDOUT;
-    return -1;
+    state = 1;
+    app_log("write: ready, without stopping the game");
+    return 1;
+}
+
+static size_t dmap_write(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
+    size_t done = 0;
+    *why = "no way found";
+    if (!dmap_find()) return 0;
+    uint64_t d = 0, cr3 = tables_of(pid, &d);
+    *why = "the game's page tables are odd";
+    if (!cr3 || d != dmap) return 0;
+    while (done < len) {
+        uint64_t phys = 0, left = 0;
+        uint8_t is[257], there[257];
+        size_t n = len - done, pre;
+        int why_not, same = 0;
+        static const char *const words[] = { "", "nothing is there any more", "the page is read-only", "the page is protected", "the page tables are odd" };
+        if ((why_not = pages_find(entry_read, cr3, addr + done, &phys, &left)) != PAGES_OK) { *why = words[why_not]; break; }
+        if (n > left) n = left;
+        if (n > 256) n = 256;
+        /* ps5debug-NG found that writes starting at ..FF go wrong. One byte earlier is on the same page. */
+        pre = (phys & 0xff) == 0xff;
+        for (int i = 0, w; i < 20 && !same; i++) /* the game may be changing it */
+            same = memop(0x12, pid, addr + done - pre, is, n + pre, &w) == n + pre && kernel_copyout(dmap + phys - pre, there, n + pre) == 0 && !memcmp(is, there, n + pre);
+        if (!same) { *why = "the place in memory could not be confirmed"; break; }
+        memcpy(there + pre, buf + done, n);
+        if (kernel_copyin(there, dmap + phys - pre, n + pre) != 0) { *why = "the kernel refused"; break; }
+        done += n;
+    }
+    return done;
 }
 
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
-    static int direct = 1, told;
-    int why = 0;
-    size_t n = 0;
+    static const char *told;
+    const char *why = "";
+    int e = 0;
+    size_t n;
     pthread_mutex_lock(&identity);
-    if (direct) {
-        n = memop(0x13, pid, addr, (void *)(uintptr_t)buf, len, &why);
-        if (n != len && !told) app_log("write: refused directly (error %d), trying as a debugger", why);
-    }
-    if (n != len) {
-        n = 0;
-        if (attach(pid) != 0) { if (told != 1) app_log("write: can't attach to the game (%s)", strerror(errno)); told = 1; }
-        else {
-            struct ptrace_io_desc d = { .piod_op = PIOD_WRITE_D, .piod_offs = (void *)addr, .piod_addr = (void *)(uintptr_t)buf, .piod_len = len };
-            if (trace(PT_IO, pid, &d, 0) == 0) { n = d.piod_len; direct = 0; if (told != 3) app_log("write: works as a debugger"); told = 3; }
-            else { if (told != 2) app_log("write: refused as a debugger, too (%s)", strerror(errno)); told = 2; }
-        }
-        if (!together) detach();
-    }
+    if ((kernel_get_fw_version() & 0xffff0000u) < 0x08400000u) {
+        n = memop(0x13, pid, addr, (void *)(uintptr_t)buf, len, &e);
+        if (n != len) why = "the system refused";
+    } else n = dmap_write(pid, addr, buf, len, &why);
+    if (n != len && told != why) app_log("write: %llx: %s", (unsigned long long)addr, why);
+    told = n == len ? NULL : why;
     pthread_mutex_unlock(&identity);
     return n;
 }
 
-void sys_write_together(int on) {
-    pthread_mutex_lock(&identity);
-    together = on;
-    if (!on) detach();
-    pthread_mutex_unlock(&identity);
-}
+int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }
 
-/* The lock is kept: a game that is attached when memps ends would end with it. */
-void sys_write_end(void) {
-    pthread_mutex_lock(&identity);
-    detach();
-}
-
-int sys_pause(int pid, int on) {
-    pthread_mutex_lock(&identity);
-    int rc = kill(pid, on ? SIGSTOP : SIGCONT);
-    if (rc == 0) paused_pid = on ? pid : 0;
-    pthread_mutex_unlock(&identity);
-    return rc;
-}
