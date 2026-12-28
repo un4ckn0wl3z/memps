@@ -1,0 +1,13 @@
+/* Code of one's own in the game: hook.c plans it, patch.c writes it. */
+#pragma once
+#include "app.h"
+
+#define PIECES     9   /* the place itself, and up to 8 gaps */
+#define PIECE_LONG 64
+typedef struct { uint64_t a; int len; uint8_t was[PIECE_LONG], now[PIECE_LONG]; } piece_t;
+
+/* how "up":  the value that the instruction at a writes is only written when it isn't less than before
+ *     "own": these bytes, and with `keep` the old instruction after them
+ * taken: is something else planned for this place? Nothing is written. Returns how many pieces, the first
+ * is the place itself, or -1. */
+int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap);

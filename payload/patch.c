@@ -7,9 +7,13 @@
  *
  * Saved in /data/memps/saved/<title>.patches:
  *   code <module>+<place> <old bytes> <new bytes> <name>
- *   pointer <module>+<place> <module>+<place> <module>+<place> <name>  */
+ *   pointer <module>+<place> <module>+<place> <module>+<place> <name>
+ *   hook <module>+<place> <old bytes> <new bytes> <pieces> <name>
+ * where the pieces are the gaps that the code of one's own lies in, see hook.c:
+ *   <place>:<old bytes>:<new bytes>,<place>:... */
 #include "app.h"
 #include "code.h"
+#include "hook.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -22,7 +26,9 @@
 #define LONG 64
 
 typedef struct { char mod[40]; uint64_t off; } place_t;
-typedef struct { int id, pointer, len; place_t at, from, to; uint8_t was[LONG], now[LONG]; char name[64]; } patch_t;
+typedef struct { uint64_t off; int len; uint8_t was[LONG], now[LONG]; } part_t; /* in the same module as the place itself */
+typedef struct { int id, pointer, len, parts; place_t at, from, to; uint8_t was[LONG], now[LONG]; char name[192]; part_t part[PIECES - 1]; } patch_t;
+#define PARTS_TEXT ((PIECES - 1) * (LONG * 4 + 24))
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static patch_t p[MANY];
@@ -57,11 +63,47 @@ static int sides(const patch_t *x, uint8_t *off, uint8_t *on) {
     return a && b ? 0 : -1;
 }
 enum { OFF, ON, OTHER, AWAY };
+static uint64_t part_at(const patch_t *x, int k) { return where(&x->at) - x->at.off + x->part[k].off; }
+/* The gaps: ON when all of our code is in them, OFF when each has either that or what was there. */
+static int gaps(const patch_t *x) {
+    uint8_t is[LONG];
+    int all = 1;
+    for (int k = 0; k < x->parts; k++) {
+        const part_t *q = &x->part[k];
+        if (sys_read(pid, part_at(x, k), is, (size_t)q->len) != (size_t)q->len) return AWAY;
+        if (!memcmp(is, q->now, (size_t)q->len)) continue;
+        all = 0;
+        if (memcmp(is, q->was, (size_t)q->len)) return OTHER;
+    }
+    return all ? ON : OFF;
+}
 static int state(const patch_t *x) {
     uint8_t off[LONG], on[LONG], is[LONG];
     uint64_t a = where(&x->at);
     if (!a || sides(x, off, on) || sys_read(pid, a, is, (size_t)x->len) != (size_t)x->len) return AWAY;
-    return !memcmp(is, on, (size_t)x->len) ? ON : !memcmp(is, off, (size_t)x->len) ? OFF : OTHER;
+    int s = !memcmp(is, on, (size_t)x->len) ? ON : !memcmp(is, off, (size_t)x->len) ? OFF : OTHER, g = x->parts ? gaps(x) : ON;
+    return s == OTHER || g == OTHER ? OTHER : g == AWAY ? AWAY : s == ON && g != ON ? OTHER : s;
+}
+
+/* The game may be running through this very place. Eight bytes at a multiple of eight get there in one go,
+ * so if the change fits into such eight, it is written together with what stands around it. */
+static int put(uint64_t a, const uint8_t *b, int len) {
+    uint8_t w[8];
+    uint64_t at = a & ~7ull;
+    if (a + (uint64_t)len <= at + 8 && code_in(pid, at) && sys_read(pid, at, w, 8) == 8) {
+        memcpy(w + (a - at), b, (size_t)len);
+        return sys_write_fixed(pid, at, w, 8) == 8 ? 0 : -1;
+    }
+    return sys_write_fixed(pid, a, b, (size_t)len) == (size_t)len ? 0 : -1;
+}
+
+/* Our code into its gaps, or what was in them before. */
+static int fill(const patch_t *x, int on) {
+    for (int k = 0; k < x->parts; k++) {
+        uint64_t a = part_at(x, k);
+        if (!code_in(pid, a) || !code_in(pid, a + (uint64_t)x->part[k].len - 1) || sys_write_fixed(pid, a, on ? x->part[k].now : x->part[k].was, (size_t)x->part[k].len) != (size_t)x->part[k].len) return -1;
+    }
+    return 0;
 }
 
 static int turn(patch_t *x, int on, char *err, size_t cap) {
@@ -72,8 +114,12 @@ static int turn(patch_t *x, int on, char *err, size_t cap) {
     if (s == OTHER) { snprintf(err, cap, "something else is at this place. Is it another version of the game?"); return -1; }
     sides(x, a, b);
     if (x->pointer ? !!code_in(pid, where(&x->at)) : !code_in(pid, where(&x->at))) { snprintf(err, cap, "this isn't the right kind of place"); return -1; }
-    size_t n = sys_write_fixed(pid, where(&x->at), on ? b : a, (size_t)x->len);
-    if (n != (size_t)x->len || state(x) != (on ? ON : OFF)) { snprintf(err, cap, "the console didn't let it be changed; the Log says why"); return -1; }
+    /* First the code, then the jump to it; and back, first the jump. Whoever is in there gets time to leave. */
+    int bad = x->parts && on && (fill(x, 1) || gaps(x) != ON);
+    if (!bad) bad = put(where(&x->at), on ? b : a, x->len);
+    if (!bad && x->parts && !on) { usleep(200 * 1000); bad = fill(x, 0); }
+    if (bad && x->parts && on && state(x) != ON) fill(x, 0);
+    if (bad || state(x) != (on ? ON : OFF)) { snprintf(err, cap, "the console didn't let it be changed; the Log says why"); return -1; }
     app_log("patch: %s, %s+%llX, %s", on ? "on" : "off", x->at.mod, (unsigned long long)x->at.off, x->name);
     return 0;
 }
@@ -92,7 +138,34 @@ static int unhex(const char *s, uint8_t *b) {
     return n;
 }
 
+static void parts_text(const patch_t *x, char out[PARTS_TEXT]) {
+    char a[LONG * 2 + 1], b[LONG * 2 + 1];
+    size_t at = 0;
+    *out = 0;
+    for (int k = 0; k < x->parts; k++) { hex(a, x->part[k].was, x->part[k].len); hex(b, x->part[k].now, x->part[k].len); at += (size_t)snprintf(out + at, PARTS_TEXT - at, "%s%llX:%s:%s", k ? "," : "", (unsigned long long)x->part[k].off, a, b); }
+}
+static int parts_read(const char *t, patch_t *x) {
+    for (x->parts = 0; *t; x->parts++) {
+        char a[LONG * 2 + 1], b[LONG * 2 + 1];
+        unsigned long long off;
+        int n = 0;
+        part_t *q = &x->part[x->parts];
+        if (x->parts == PIECES - 1 || sscanf(t, "%llx:%128[0-9a-fA-F]:%128[0-9a-fA-F]%n", &off, a, b, &n) != 3 || !n) return -1;
+        q->off = off;
+        q->len = unhex(a, q->was);
+        if (q->len < 1 || unhex(b, q->now) != q->len) return -1;
+        t += n;
+        if (*t && *t++ != ',') return -1;
+    }
+    /* Only gaps are filled, and the place itself becomes a jump to the first one. */
+    for (int k = 0; k < x->parts; k++) for (int i = 0; i < x->part[k].len; i++) if (x->part[k].was[i] != 0xcc && x->part[k].was[i]) return -1;
+    int32_t d;
+    memcpy(&d, x->now + 1, 4);
+    return x->parts && x->len >= 5 && x->now[0] == 0xe9 && x->at.off + 5 + (uint64_t)(int64_t)d == x->part[0].off ? 0 : -1;
+}
+
 static void store(void) {
+    static char parts[PARTS_TEXT];
     char f1[256], f2[264], a[LONG * 2 + 1], b[LONG * 2 + 1];
     if (!*key) return;
     file_of(f1, sizeof f1);
@@ -103,7 +176,12 @@ static void store(void) {
     for (int i = 0; i < count; i++) {
         const patch_t *x = &p[i];
         if (x->pointer) fprintf(f, "pointer %s+%llX %s+%llX %s+%llX %s\n", x->at.mod, (unsigned long long)x->at.off, x->from.mod, (unsigned long long)x->from.off, x->to.mod, (unsigned long long)x->to.off, x->name);
-        else { hex(a, x->was, x->len); hex(b, x->now, x->len); fprintf(f, "code %s+%llX %s %s %s\n", x->at.mod, (unsigned long long)x->at.off, a, b, x->name); }
+        else {
+            hex(a, x->was, x->len);
+            hex(b, x->now, x->len);
+            parts_text(x, parts);
+            fprintf(f, "%s %s+%llX %s %s %s%s%s\n", x->parts ? "hook" : "code", x->at.mod, (unsigned long long)x->at.off, a, b, parts, x->parts ? " " : "", x->name);
+        }
     }
     int bad = ferror(f);
     if (fclose(f) != 0 || bad || rename(f2, f1) != 0) { unlink(f2); app_log("patch: could not be saved"); }
@@ -114,12 +192,23 @@ static void named(patch_t *x, const char *name) {
     for (char *c = x->name; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
 }
 
+/* Which change has something between these two places of a module? */
+static const patch_t *owner(const char *mod, uint64_t from, uint64_t to) {
+    for (int i = 0; i < count; i++) {
+        const patch_t *o = &p[i];
+        if (strcmp(o->at.mod, mod)) continue;
+        if (o->at.off < to && from < o->at.off + (uint64_t)o->len) return o;
+        for (int k = 0; k < o->parts; k++) if (o->part[k].off < to && from < o->part[k].off + (uint64_t)o->part[k].len) return o;
+    }
+    return NULL;
+}
+
 /* With the lock held. NULL and *err when it can't be. */
 static patch_t *fresh(const patch_t *x, char *err, size_t cap) {
     if (count == MANY) { snprintf(err, cap, "the list is full"); return NULL; }
-    for (int i = 0; i < count; i++) {
-        const patch_t *o = &p[i];
-        if (strcmp(o->at.mod, x->at.mod) || o->at.off >= x->at.off + (uint64_t)x->len || x->at.off >= o->at.off + (uint64_t)o->len) continue;
+    for (int k = -1; k < x->parts; k++) {
+        const patch_t *o = k < 0 ? owner(x->at.mod, x->at.off, x->at.off + (uint64_t)x->len) : owner(x->at.mod, x->part[k].off, x->part[k].off + (uint64_t)x->part[k].len);
+        if (!o) continue;
         snprintf(err, cap, "there is a change at this place already (%s). Remove that one first", *o->name ? o->name : "without a name");
         return NULL;
     }
@@ -136,11 +225,22 @@ static int read_line(const char *l, patch_t *x) {
     named(x, l[end] == ' ' ? l + end + 1 : "");
     if (!strcmp(kind, "pointer")) { x->pointer = 1; x->len = 8; return place_text(a, &x->from) || place_text(b, &x->to) ? -1 : 0; }
     x->len = unhex(a, x->was);
+    if (!strcmp(kind, "hook")) {
+        static char parts[PARTS_TEXT];
+        size_t n = strcspn(l + end + (l[end] == ' '), " ");
+        const char *q = l + end + (l[end] == ' ');
+        if (n >= sizeof parts || x->len < 1 || unhex(b, x->now) != x->len) return -1;
+        memcpy(parts, q, n);
+        parts[n] = 0;
+        named(x, q[n] == ' ' ? q + n + 1 : "");
+        return parts_read(parts, x);
+    }
     return strcmp(kind, "code") || x->len < 1 || unhex(b, x->now) != x->len ? -1 : 0;
 }
 
 void patch_open(int id, const char *title, const char *name) {
-    char f1[256], l[600], err[200];
+    static char l[PARTS_TEXT + 600];
+    char f1[256], err[200];
     pthread_mutex_lock(&lock);
     count = 0;
     pid = id;
@@ -167,18 +267,18 @@ void patch_close(void) {
     pthread_mutex_unlock(&lock);
 }
 
-static int add(const patch_t *x, char *err, size_t cap) {
+static int add(const patch_t *x, int on, char *err, size_t cap) {
     patch_t *n = fresh(x, err, cap);
     if (!n) return -1;
     int id = n->id;
-    if (turn(n, 1, err, cap)) { count--; return -1; }
+    if (on && turn(n, 1, err, cap)) { count--; return -1; }
     store();
     return id;
 }
 
 /* nop: the instruction does nothing. never, always: a jump that depends on something. ret: the function
  * ends here at once. bytes: these; what is left of the last instruction becomes nops. */
-int patch_code(uint64_t a, const char *how, const char *bytes, const char *name, char *err, size_t cap) {
+int patch_code(uint64_t a, const char *how, const char *bytes, const char *name, int on, char *err, size_t cap) {
     patch_t x;
     uint8_t is[LONG + 16] = { 0 }, new[LONG];
     int rc = -1, n = 0, len = 0;
@@ -210,7 +310,7 @@ int patch_code(uint64_t a, const char *how, const char *bytes, const char *name,
             memset(x.now, 0x90, (size_t)len);
             memcpy(x.now, new, (size_t)n);
             x.len = len;
-            if (!memcmp(x.was, x.now, (size_t)len)) snprintf(err, cap, "that changes nothing"); else rc = add(&x, err, cap);
+            if (!memcmp(x.was, x.now, (size_t)len)) snprintf(err, cap, "that changes nothing"); else rc = add(&x, on, err, cap);
         }
     }
     pthread_mutex_unlock(&lock);
@@ -237,19 +337,56 @@ int patch_pointer(uint64_t at, uint64_t to, const char *how, const char *name, c
     else if (!code_in(pid, to)) snprintf(err, cap, *how ? "no such piece of code was found in the game" : "that isn't the address of a function in the game");
     else if (place_of(v, &x.from) || place_of(to, &x.to)) snprintf(err, cap, "the function isn't in the game's own modules");
     else if (v == to) snprintf(err, cap, "that changes nothing");
-    else rc = add(&x, err, cap);
+    else rc = add(&x, 1, err, cap);
     pthread_mutex_unlock(&lock);
     return rc;
 }
 
-int patch_import(int pointer, const char *at, const char *was, const char *now, const char *name, char *err, size_t cap) {
+static int taken(uint64_t from, uint64_t to) {
+    place_t o;
+    return place_of(from, &o) || owner(o.mod, o.off, o.off + (to - from));
+}
+
+/* Code of one's own, see hook.c. With `plan` nothing is changed, and it says what would be. */
+int patch_hook(uint64_t a, const char *how, const char *bytes, int keep, const char *name, int on, char *plan, size_t room, char *err, size_t cap) {
+    piece_t q[PIECES];
+    patch_t *x = calloc(1, sizeof *x);
+    uint8_t own[LONG];
+    int rc = -1, n = *bytes ? unhex(bytes, own) : 0;
+    pthread_mutex_lock(&lock);
+    if (!x) snprintf(err, cap, "out of memory");
+    else if (n < 0) snprintf(err, cap, "write bytes in hex, at most %d", LONG);
+    else if (!pid || place_of(a, &x->at)) snprintf(err, cap, "there is no code of the game at this address");
+    else if ((n = hook_plan(pid, a, how, own, n, keep, taken, q, err, cap)) > 0) {
+        named(x, name);
+        x->len = q[0].len;
+        memcpy(x->was, q[0].was, LONG);
+        memcpy(x->now, q[0].now, LONG);
+        x->parts = n - 1;
+        for (int k = 1; k < n; k++) { x->part[k - 1] = (part_t){ .off = x->at.off + (q[k].a - a), .len = q[k].len }; memcpy(x->part[k - 1].was, q[k].was, LONG); memcpy(x->part[k - 1].now, q[k].now, LONG); }
+        if (plan) {
+            size_t at = 0;
+            char t[900];
+            for (int k = 0; k < n && at + 1000 < room; k++) {
+                code_text(q[k].a, q[k].now, (size_t)q[k].len, t, sizeof t);
+                at += (size_t)snprintf(plan + at, room - at, "%s%s+%llX (%d bytes%s): %s", k ? "\n" : "", x->at.mod, (unsigned long long)(x->at.off + (q[k].a - a)), q[k].len, k ? q[k].was[0] ? ", a gap" : ", behind the last function" : "", t);
+            }
+            rc = 0;
+        } else if ((rc = add(x, on, err, cap)) > 0) app_log("patch: hook, %d gaps, the first at %s+%llX", x->parts, x->at.mod, (unsigned long long)x->part[0].off);
+    }
+    pthread_mutex_unlock(&lock);
+    free(x);
+    return rc;
+}
+
+int patch_import(int pointer, const char *at, const char *was, const char *now, const char *parts, const char *name, char *err, size_t cap) {
     patch_t x;
     memset(&x, 0, sizeof x);
     named(&x, name);
     x.pointer = pointer;
     int bad = place_text(at, &x.at) != 0;
     if (pointer) { x.len = 8; bad |= place_text(was, &x.from) || place_text(now, &x.to); }
-    else { x.len = unhex(was, x.was); bad |= x.len < 1 || unhex(now, x.now) != x.len; }
+    else { x.len = unhex(was, x.was); bad |= x.len < 1 || unhex(now, x.now) != x.len; if (*parts) bad |= parts_read(parts, &x) != 0; }
     if (bad) { snprintf(err, cap, "this change can't be read"); return -1; }
     pthread_mutex_lock(&lock);
     int rc = -1;
@@ -289,6 +426,7 @@ int patch_edit(int id, const char *bytes, char *err, size_t cap) {
     for (int i = 0; i < count; i++) {
         patch_t *x = &p[i], y = *x;
         if (x->id != id) continue;
+        if (x->parts) { snprintf(err, cap, "this one leads to code of its own; remove it and make it anew"); break; }
         if (x->pointer) { snprintf(err, cap, "this one leads to another function; remove it and choose anew"); break; }
         if (n < 1) { snprintf(err, cap, "write bytes in hex"); break; }
         if (n > x->len) { snprintf(err, cap, "there is only room for %d bytes. For more, remove it and change the instruction anew", x->len); break; }
@@ -327,14 +465,14 @@ int patch_del(int id, char *err, size_t cap) {
 char *patch_json(size_t *len) {
     static const char *const words[] = { "off", "on", "other", "away" };
     pthread_mutex_lock(&lock);
-    char *out = malloc((size_t)count * 1700 + 100), name[400], a[330], b[330], ja[660], jb[660];
+    char *out = malloc((size_t)count * (2600 + PARTS_TEXT + 7000) + 100), name[1200], a[330], b[330], ja[660], jb[660];
     size_t at = 0;
     if (out) {
         at = (size_t)sprintf(out, "[");
         for (int i = 0; i < count; i++) {
             const patch_t *x = &p[i];
             json_str(name, sizeof name, x->name);
-            at += (size_t)sprintf(out + at, "%s{\"id\":%d,\"kind\":\"%s\",\"name\":\"%s\",\"at\":\"%s+%llX\",\"state\":\"%s\",", i ? "," : "", x->id, x->pointer ? "pointer" : "code", name, x->at.mod, (unsigned long long)x->at.off, words[state(x)]);
+            at += (size_t)sprintf(out + at, "%s{\"id\":%d,\"kind\":\"%s\",\"name\":\"%s\",\"at\":\"%s+%llX\",\"state\":\"%s\",", i ? "," : "", x->id, x->pointer ? "pointer" : x->parts ? "hook" : "code", name, x->at.mod, (unsigned long long)x->at.off, words[state(x)]);
             if (x->pointer) at += (size_t)sprintf(out + at, "\"was\":\"%s+%llX\",\"now\":\"%s+%llX\"}", x->from.mod, (unsigned long long)x->from.off, x->to.mod, (unsigned long long)x->to.off);
             else {
                 uint64_t w = where(&x->at);
@@ -348,7 +486,19 @@ char *patch_json(size_t *len) {
                 at += (size_t)sprintf(out + at, "\",\"now\":\"");
                 hex(out + at, x->now, x->len);
                 at += (size_t)x->len * 2;
-                at += (size_t)sprintf(out + at, "\"}");
+                if (x->parts) {
+                    static char t[900], jt[1800];
+                    at += (size_t)sprintf(out + at, "\",\"parts\":\"");
+                    parts_text(x, out + at);
+                    at += strlen(out + at);
+                    at += (size_t)sprintf(out + at, "\",\"own\":[");
+                    for (int k = 0; k < x->parts; k++) {
+                        code_text(part_at(x, k), x->part[k].now, (size_t)x->part[k].len, t, 700);
+                        json_str(jt, 860, t);
+                        at += (size_t)sprintf(out + at, "%s[\"%s+%llX\",\"%s\"]", k ? "," : "", x->at.mod, (unsigned long long)x->part[k].off, jt);
+                    }
+                    at += (size_t)sprintf(out + at, "]}");
+                } else at += (size_t)sprintf(out + at, "\"}");
             }
         }
         at += (size_t)sprintf(out + at, "]");

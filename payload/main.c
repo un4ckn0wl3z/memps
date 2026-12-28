@@ -1,6 +1,7 @@
 /* memps payload: a web page on the console to look for values in a running game's memory,
  * change them, and hold them. Made for one's own console and for games played alone. */
 #include "app.h"
+#include "mcp.h"
 #include "sig.h"
 
 #include <arpa/inet.h>
@@ -38,6 +39,8 @@ typedef struct {
     char query[512];
     char head[REQ_CAP];
     char body[64 * 1024]; /* a value to import, with all its ways */
+    int  inside, status;  /* asked by mcp.c: the answer isn't sent, but kept here */
+    char *answer;
 } req_t;
 
 static int send_all(int fd, const void *p, size_t n) {
@@ -54,6 +57,13 @@ static int send_all(int fd, const void *p, size_t n) {
 
 static void reply(req_t *q, int status, const char *type, const void *body, size_t n) {
     char h[512];
+    if (q->inside) {
+        if (q->answer || !(q->answer = malloc(n + 1))) return;
+        memcpy(q->answer, body, n);
+        q->answer[n] = 0;
+        q->status = status;
+        return;
+    }
     int m = snprintf(h, sizeof h,
                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
                      "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
@@ -392,18 +402,27 @@ static void code_find(req_t *q) {
 }
 
 static void patch(req_t *q, const char *what) {
-    char err[200] = "that isn't an address", how[16] = "", name[64] = "", bytes[200] = "", at[72] = "", was[140] = "", out[16];
+    char err[200] = "that isn't an address", how[16] = "", name[192] = "", bytes[200] = "", at[72] = "", was[140] = "", out[16];
     uint64_t a = 0, to = 0;
     int rc = -1, id = form_int(q->body, "id", 0);
     if (form(q->body, "how", how, sizeof how) < 0 || form(q->body, "name", name, sizeof name) < 0 || form(q->body, "bytes", bytes, sizeof bytes) < 0 || form(q->body, "at", at, sizeof at) < 0 || form(q->body, "was", was, sizeof was) < 0) snprintf(err, sizeof err, "that is too long");
     else if (watch_busy() && strcmp(what, "import")) snprintf(err, sizeof err, "wait until memps has found out who writes to the value");
-    else if (!strcmp(what, "code")) { if (place(q, q->body, "a", &a) == 0) rc = patch_code(a, how, bytes, name, err, sizeof err); }
+    else if (!strcmp(what, "code")) { if (place(q, q->body, "a", &a) == 0) rc = patch_code(a, how, bytes, name, !form_int(q->body, "off", 0), err, sizeof err); }
     else if (!strcmp(what, "pointer")) { if (place(q, q->body, "a", &a) == 0 && (*how || place(q, q->body, "to", &to) == 0)) rc = patch_pointer(a, to, how, name, err, sizeof err); }
     else if (!strcmp(what, "on")) rc = patch_on(id, form_int(q->body, "v", 0), err, sizeof err);
     else if (!strcmp(what, "del")) rc = patch_del(id, err, sizeof err);
     else if (!strcmp(what, "name")) rc = patch_name(id, name, err, sizeof err);
     else if (!strcmp(what, "edit")) rc = patch_edit(id, bytes, err, sizeof err);
-    else if (!strcmp(what, "import")) rc = patch_import(!strcmp(how, "pointer"), at, was, bytes, name, err, sizeof err);
+    else if (!strcmp(what, "import")) {
+        char *parts = malloc(8192);
+        if (parts && form(q->body, "parts", parts, 8192) >= 0) rc = patch_import(!strcmp(how, "pointer"), at, was, bytes, parts, name, err, sizeof err); else snprintf(err, sizeof err, "that is too long");
+        free(parts);
+    } else if (!strcmp(what, "hook")) {
+        char *plan = form_int(q->body, "plan", 0) ? calloc(1, 9000) : NULL;
+        if (place(q, q->body, "a", &a) == 0) rc = patch_hook(a, how, bytes, form_int(q->body, "keep", 0), name, !form_int(q->body, "off", 0), plan, 9000, err, sizeof err);
+        if (plan && rc == 0) { reply_text(q, 200, plan); free(plan); return; }
+        free(plan);
+    }
     if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
 }
 
@@ -521,6 +540,38 @@ static int read_request(req_t *q) {
     return 0;
 }
 
+static void route(req_t *q);
+
+static char *from_inside(void *me, int post, const char *path, const char *form, int *status) {
+    (void)me;
+    req_t *q = calloc(1, sizeof *q);
+    if (!q || strlen(form) >= (post ? sizeof q->body : sizeof q->query)) { free(q); *status = 400; return strdup("that is too long"); }
+    q->fd = -1;
+    q->inside = 1;
+    strcpy(q->method, post ? "POST" : "GET");
+    snprintf(q->path, sizeof q->path, "%s", path);
+    strcpy(post ? q->body : q->query, form);
+    snprintf(q->head, sizeof q->head, "x\r\nHost: localhost\r\nX-Memps: 1\r\n");
+    route(q);
+    char *b = q->answer;
+    *status = q->status;
+    free(q);
+    return b;
+}
+
+/* A web site could send a request here, too, but not as JSON without being asked for leave first, which
+ * nobody gives it; and it would have to say where it comes from. */
+static void mcp(req_t *q) {
+    char type[80], origin[128], host[128];
+    if (header(q->head, "Content-Type", type, sizeof type) != 1 || strncasecmp(type, "application/json", 16) != 0) { reply_text(q, 415, "send JSON"); return; }
+    if (header(q->head, "Origin", origin, sizeof origin) != 0 && (header(q->head, "Host", host, sizeof host) != 1 || strncmp(origin, "http://", 7) != 0 || strcmp(origin + 7, host) != 0)) { reply_text(q, 403, "not from another web site"); return; }
+    static atomic_int told;
+    if (!atomic_exchange(&told, 1)) app_log("mcp: an AI has connected; it can read and propose, not change the game");
+    char *b = mcp_answer(q->body, from_inside, NULL);
+    if (b) reply(q, 200, "application/json", b, strlen(b)); else reply(q, 202, "application/json", "", 0);
+    free(b);
+}
+
 static void route(req_t *q) {
     int get = !strcmp(q->method, "GET") || !strcmp(q->method, "HEAD"), post = !strcmp(q->method, "POST");
     const char *p = q->path;
@@ -585,6 +636,7 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (!strcmp(p, "/mcp")) { if (post && !q->inside) mcp(q); else reply_text(q, 405, "POST only"); return; }
     if (post) {
         /* A page from another site cannot add this header without asking first. */
         char x[8];

@@ -124,7 +124,8 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <section id="set" class="wide" hidden><div class="row"><h2 class="grow">Settings</h2><button class="s" id="setx">Close</button></div>
  <h3>How values are written</h3><div id="ways"></div><p class="d">It counts at once, for held values too, and stays for next time. The Log says whether it works and how long the first write took.</p>
  <h3>How Save looks for pointers</h3><div class="row"><label>Pointers in a row, at most <select id="sd"></select></label><label>Distance, at most <select id="sr"></select></label></div>
- <p class="d">More of either finds more ways, but takes longer and brings more that are there by chance. 5 and 800 are a good start.</p></section>
+ <p class="d">More of either finds more ways, but takes longer and brings more that are there by chance. 5 and 800 are a good start.</p>
+ <h3>An AI as a helper (MCP)</h3><p class="d">Address for programs that speak MCP: <span class="m" id="mcpu"></span><br>It can read the game's code and data and search them. What it proposes appears under Changes to the code, begins with “AI:”, and is off until you switch it on.</p></section>
 <section id="log" class="wide" hidden><div class="row"><h2 class="grow">Log</h2><button class="s" id="quit">Stop memps</button></div><pre class="m"></pre></section>
 </main>
 <script>
@@ -415,7 +416,7 @@ $('shd').onclick = act(async () => {
   if (!l.length && !pl.length) throw new Error('Tick at least one value.');
   const from = new Set(l.flatMap(v => v.ways.map(w => w.replace(/^\[*/, '').replace(/\].*/, '')))), sg = ex.signatures.filter(g => g.version === ex.version && from.has(g.at));
   const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
-    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now })) } : {}) };
+    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now, ...(p.parts ? { parts: p.parts } : {}) })) } : {}) };
   const a = el('a', { download: ((ex.title_id || 'game') + '_' + (f.game || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + '.memps.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2) + '\n'], { type: 'application/json' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
   $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (sg.length ? ' with signatures for updates' : '') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
 });
@@ -438,7 +439,7 @@ $('shf').onchange = act(async () => {
   let pn = 0, moved = false;
   if (n && sn && gv && now.version && gv !== now.version) try { await api('/api/table/anew', { id: 0 }); moved = true; } catch { }
   for (const p of (Array.isArray(f.patches) ? f.patches : []).slice(0, 128)) {
-    try { if (+await api('/api/patch/import', { how: s(p.kind), at: s(p.at), was: s(p.was), bytes: s(p.now), name: s(p.name).slice(0, 60) })) pn++; } catch (e) { bad.push((s(p?.name) || 'a change') + ': ' + e.message); }
+    try { if (+await api('/api/patch/import', { how: s(p.kind), at: s(p.at), was: s(p.was), bytes: s(p.now), parts: s(p.parts), name: s(p.name).slice(0, 60) })) pn++; } catch (e) { bad.push((s(p?.name) || 'a change') + ': ' + e.message); }
   }
   await shareList();
   $('shm').textContent = [(pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. ' + (moved ? 'memps now looks in the code where things are in yours; what it found is said below.' : 'It may lead to wrong places.') : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
@@ -466,8 +467,19 @@ function pick(i, tr) {
     let bytes = ''; if (how === 'bytes') { bytes = prompt('Bytes in hex, in place of ' + i.b.replace(/../g, '$& ') + '\nIf they end within an instruction, the rest of it becomes nop.', i.b.replace(/../g, '$& ').trim()); if (bytes === null) return; }
     await api('/api/patch/code', { a: i.a, how, bytes, name: name.value.trim() || i.t.slice(0, 60) }); await showCode('a=' + cv.rows[0].a, true, i.a);
   }) }, t);
-  tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', ''), el('button', { className: 's', title: 'Find the jumps, calls and pointers to this instruction', onclick: act(() => usedBy(i.s || i.a)) }, 'Who comes here'), ...(i.to ? [el('button', { className: 's', title: 'Find all instructions that use ' + (i.ts || i.to), onclick: act(() => usedBy(i.ts || i.to)) }, i.d === 'code' ? 'Who else goes there' : 'Who else uses it')] : [])))));
+  tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', ''),
+    ...(/^(mov|vmovss|movss|add) .*\], [a-z]+\d*[a-z]*$/.test(i.t) ? [el('button', { className: 's', title: 'A hook: what is written here can go up, but not down. Unlike Do nothing, reloading still works.', onclick: act(() => hook(i, { how: 'up' }, name.value.trim() || 'Never goes down')) }, 'Never goes down')] : []),
+    el('button', { className: 's', title: 'A hook: the game runs your own machine code here', onclick: act(async () => {
+      const bytes = prompt('Your own code in hex, up to 64 bytes. It runs in place of\n' + i.t + '\n\nNo calls, and no addresses relative to rip. Leave registers and flags as the code after it needs them.', ''); if (!bytes) return;
+      await hook(i, { how: 'own', bytes, keep: +confirm('Run the old instruction after it, too?\n\n' + i.t + '\n\nOK: yes. Cancel: no, only your code.') }, name.value.trim() || 'Own code');
+    }) }, 'Own code…'), el('button', { className: 's', title: 'Find the jumps, calls and pointers to this instruction', onclick: act(() => usedBy(i.s || i.a)) }, 'Who comes here'), ...(i.to ? [el('button', { className: 's', title: 'Find all instructions that use ' + (i.ts || i.to), onclick: act(() => usedBy(i.ts || i.to)) }, i.d === 'code' ? 'Who else goes there' : 'Who else uses it')] : [])))));
   name.focus();
+}
+/* A jump to code of our own in the gaps between functions. First shown, then done. */
+async function hook(i, how, name) {
+  const plan = await api('/api/patch/hook', { a: i.a, ...how, plan: 1 });
+  if (!confirm('This will be written into the game:\n\n' + plan + '\n\nSave your game first: if something is wrong with it, the game crashes. Switch it on?')) return;
+  await api('/api/patch/hook', { a: i.a, ...how, name }); await showCode('a=' + cv.rows[0].a, true, i.a);
 }
 let plKey = '';
 async function changes() {
@@ -476,7 +488,7 @@ async function changes() {
   const go = a => el('a', { className: 'm g', tabIndex: 0, onclick: act(async () => { $('code').hidden = false; await around(encodeURIComponent(a)); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
   $('pl').tBodies[0].replaceChildren(...l.map(p => el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: p.state === 'on', disabled: p.state === 'other' || p.state === 'away', 'aria-label': 'On', onchange: act(async e => { try { await api('/api/patch/on', { id: p.id, v: +e.target.checked }); } finally { plKey = ''; } }) })),
     el('td', {}, el('input', { className: 'lb', value: p.name, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name of the change', onchange: act(e => api('/api/patch/name', { id: p.id, name: e.target.value.trim() })) }), p.state === 'other' ? el('div', { className: 'w d' }, 'Something else is there. Is it another version of the game?') : p.state === 'away' ? el('div', { className: 'd' }, 'Not there now') : ''), el('td', {}, p.kind === 'pointer' ? el('span', { className: 'm' }, p.at) : go(p.at)),
-    el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt, ...(p.kind === 'pointer' ? [] : [' ', el('button', { className: 's', title: 'Other bytes in its place', onclick: act(async () => {
+    el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt, ...(p.kind === 'hook' ? [el('details', {}, el('summary', {}, 'Own code'), ...p.own.map(([at, t]) => el('div', {}, go(at), ' ' + t)))] : []), ...(p.kind !== 'code' ? [] : [' ', el('button', { className: 's', title: 'Other bytes in its place', onclick: act(async () => {
       const room = p.was.length / 2, bytes = prompt('Bytes in hex, at most ' + room + '. What is left becomes nop.\nBefore: ' + p.was.replace(/../g, '$& '), p.now.replace(/../g, '$& ').trim());
       if (bytes !== null) await api('/api/patch/edit', { id: p.id, bytes });
     }) }, 'Edit')])), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
@@ -558,7 +570,7 @@ async function settings() {
   $('sr').replaceChildren(...[...new Set([1024, 2048, 4096, 8192, 16384, s.reach])].sort((a, b) => a - b).map(n => el('option', { value: n }, n.toString(16).toUpperCase()))); $('sr').value = s.reach;
 }
 $('sd').onchange = act(() => api('/api/settings', { depth: $('sd').value })); $('sr').onchange = act(() => api('/api/settings', { reach: $('sr').value }));
-$('setb').onclick = act(async () => { $('set').hidden = !$('set').hidden; if (!$('set').hidden) await settings(); }); $('setx').onclick = () => $('set').hidden = true;
+$('setb').onclick = act(async () => { $('set').hidden = !$('set').hidden; if (!$('set').hidden) await settings(); }); $('setx').onclick = () => $('set').hidden = true; $('mcpu').textContent = location.origin + '/mcp';
 $('logb').onclick = act(async () => { $('log').hidden = !$('log').hidden; if (!$('log').hidden) $('log').lastElementChild.textContent = await api('/api/log'); });
 $('quit').onclick = act(async () => { if (confirm('Stop memps on the console? Held values are let go.')) await api('/api/quit', {}); });
 

@@ -1,0 +1,283 @@
+/* An AI as a helper: the Model Context Protocol, over HTTP at /mcp. The AI's program asks which tools there
+ * are and calls them; each is one of the calls that the page makes, too, so nothing is done twice here.
+ *
+ * What it may do is on purpose less than what the page can: it reads, searches, and adds to lists. It can't
+ * change a value, and a change to code that it proposes is put on the list switched OFF. Whether the game
+ * is touched is up to the person in front of it.
+ *
+ * One request, one answer in JSON; no streams and no sessions, which the protocol leaves open. */
+#include "mcp.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+/* ---------- as much JSON as is needed ---------- */
+
+static const char *space(const char *s) { while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++; return s; }
+
+/* Behind the value at s, or NULL when it isn't one. */
+static const char *skip(const char *s, int deep) {
+    s = space(s);
+    if (deep > 32) return NULL;
+    if (*s == '"') {
+        for (s++; *s != '"'; s++) { if ((unsigned char)*s < 0x20) return NULL; if (*s == '\\' && !*++s) return NULL; }
+        return s + 1;
+    }
+    if (*s == '{' || *s == '[') {
+        char end = *s == '{' ? '}' : ']';
+        s = space(s + 1);
+        if (*s == end) return s + 1;
+        for (;;) {
+            if (end == '}') { s = space(s); if (*s != '"' || !(s = skip(s, deep + 1))) return NULL; s = space(s); if (*s++ != ':') return NULL; }
+            if (!(s = skip(s, deep + 1))) return NULL;
+            s = space(s);
+            if (*s == end) return s + 1;
+            if (*s++ != ',') return NULL;
+        }
+    }
+    size_t n = strspn(s, "+-0123456789.eEtrufalsn");
+    return n ? s + n : NULL;
+}
+
+/* A string without its quotes. -1 when it isn't one or is too long. */
+static int text(const char *s, char *out, size_t cap) {
+    size_t o = 0;
+    if (*s++ != '"') return -1;
+    for (; *s && *s != '"'; s++) {
+        unsigned c = (unsigned char)*s;
+        if (o + 5 > cap) return -1;
+        if (c != '\\') { out[o++] = (char)c; continue; }
+        switch (*++s) {
+            case 'n': out[o++] = '\n'; break;
+            case 't': out[o++] = '\t'; break;
+            case 'r': case 'b': case 'f': out[o++] = ' '; break;
+            case 'u': {
+                unsigned v = 0;
+                for (int i = 0; i < 4; i++) { int h = *++s; h = h >= '0' && h <= '9' ? h - '0' : (h | 32) >= 'a' && (h | 32) <= 'f' ? (h | 32) - 'a' + 10 : -1; if (h < 0) return -1; v = v << 4 | (unsigned)h; }
+                if (!v) return -1;
+                if (v < 0x80) out[o++] = (char)v;
+                else if (v < 0x800) { out[o++] = (char)(0xc0 | v >> 6); out[o++] = (char)(0x80 | (v & 63)); }
+                else if (v >= 0xd800 && v < 0xe000) out[o++] = '?'; /* one half of an emoji, say */
+                else { out[o++] = (char)(0xe0 | v >> 12); out[o++] = (char)(0x80 | (v >> 6 & 63)); out[o++] = (char)(0x80 | (v & 63)); }
+            } break;
+            case 0: return -1;
+            default: out[o++] = *s;
+        }
+    }
+    out[o] = 0;
+    return (int)o;
+}
+
+/* The value of a member of the object at s, which skip() has approved of. */
+static const char *member(const char *s, const char *name) {
+    char k[64];
+    if (!s) return NULL;
+    s = space(s);
+    if (*s++ != '{') return NULL;
+    for (s = space(s); *s == '"'; s = space(s + 1)) {
+        int n = text(s, k, sizeof k);
+        s = space(skip(s, 0)) + 1;
+        if (n >= 0 && !strcmp(k, name)) return space(s);
+        s = space(skip(s, 0));
+        if (*s != ',') break;
+    }
+    return NULL;
+}
+
+/* ---------- the tools ---------- */
+
+/* Each argument: the name for the AI, the name in the page's call, its type, whether it is needed. */
+typedef struct { const char *name, *as, *type; int needed; const char *about; } arg_t;
+enum { ONCE, SEARCH, SCAN };
+typedef struct { const char *name; int post, changes, how; const char *path, *fixed; const char *about; arg_t a[8]; } tool_t;
+
+#define ADDRESS "Module and offset (eboot.bin+1A2B30), a way over pointers ([[eboot.bin+1A2B30]+18]+4C), or a plain address. All numbers in hex."
+static const tool_t TOOLS[] = {
+    { "status", 0, 0, ONCE, "/api/state", "", "Which game is open in memps, whether it still runs, and whether its code can be read. If none is open, ask the user to choose it on memps' page.", { { 0 } } },
+    { "list_games", 0, 0, ONCE, "/api/procs", "", "The running games and programs. Choosing one is up to the user.", { { 0 } } },
+    { "read_code", 0, 0, ONCE, "/api/code", "", "Disassembles the running game's code. In each row: a address, s module+offset, b bytes, t instruction, to/ts where it leads.",
+      { { "address", "a", "string", 1, ADDRESS }, { "count", "n", "integer", 0, "How many instructions, up to 100. 40 if left out." }, { "before", "before", "integer", 0, "1: the instructions that end at the address, instead of those from it on." } } },
+    { "search_code", 1, 0, SEARCH, "/api/code/find", "kind=field", "Searches all code of the game for instructions that use an offset of an object, such as [reg+9C]. Give a second offset of the same object to narrow it down. access 4 (counts down) follows the value from reading to writing. Takes up to a minute.",
+      { { "offset", "v", "string", 1, "In hex, such as 9C" }, { "access", "access", "integer", 0, "0 any use, 1 writes, 2 reads, 3 changes what was there, 4 counts it down" }, { "size", "size", "integer", 0, "Bytes: 1, 2, 4, 8; 0 any" }, { "with", "with", "string", 0, "A second offset that is used close by, in hex" }, { "within", "within", "integer", 0, "How close, in bytes (decimal); 256 if left out" }, { "same_register", "same", "integer", 0, "1: the second offset of the same register" }, { "same_way", "both", "integer", 0, "1: the second offset is used in the same way (access), too" } } },
+    { "search_bytes", 1, 0, SEARCH, "/api/code/find", "kind=bytes", "Searches all code of the game for bytes, ?? for any.", { { "bytes", "v", "string", 1, "Such as 48 8B 05 ?? ?? ?? ?? 48 85 C0" } } },
+    { "who_uses", 1, 0, SEARCH, "/api/code/find", "kind=refs", "All instructions that use a static address or lead to a place in the code (xrefs). Calls over a table of functions don't show.", { { "address", "v", "string", 1, ADDRESS } } },
+    { "search_results", 0, 0, ONCE, "/api/code/found", "", "More rows of the last code search.", { { "from", "from", "integer", 0, "The first row, from 0" }, { "count", "n", "integer", 0, "Up to 100" } } },
+    { "read_memory", 0, 0, ONCE, "/api/mem", "", "256 bytes of the game's data around an address, as they are now. b: hex from address a on.", { { "address", "a", "string", 1, ADDRESS } } },
+    { "nearby", 0, 0, ONCE, "/api/near", "", "Raw bytes before and after a value, and which of them are pointers. Call it before and after something happens in the game to see what changes together.",
+      { { "id", "id", "integer", 0, "Of a kept value, from list_values" }, { "address", "a", "string", 0, "Or: " ADDRESS }, { "before", "before", "integer", 0, "Bytes before, in decimal, up to 2048" }, { "after", "after", "integer", 0, "Bytes after, in decimal, up to 2048" } } },
+    { "list_values", 0, 0, ONCE, "/api/table", "", "The values that the user has kept: name (label), address, value now, and the way over pointers to each.", { { 0 } } },
+    { "ways", 0, 0, ONCE, "/api/table/ways", "", "All ways over pointers to a kept value. seen of links: how many of its steps the game's own code has. All of them: most likely a way the game goes itself.", { { "id", "id", "integer", 1, "From list_values" } } },
+    { "functions", 0, 0, ONCE, "/api/functions", "", "The table of virtual functions of a C++ object, or at an address.", { { "address", "a", "string", 1, ADDRESS } } },
+    { "writers", 0, 0, ONCE, "/api/watch", "", "What the last \"Who writes\" found: the instructions that wrote to a value, with registers. Only the user can start one, as it stops the game again and again; after it a real game should be started anew.", { { 0 } } },
+    { "scan", 1, 0, SCAN, "/api/scan", "", "Looks for values in the game's data. Begin with first=1, let the user change the value in the game, then scan again without first to narrow it down. This replaces a scan of the user's, so ask before the first one.",
+      { { "op", "op", "string", 1, "exact, between, unknown (first scan), or changed, same, up, down (next scans)" }, { "value", "v", "string", 0, "In decimal" }, { "value2", "v2", "string", 0, "For between" }, { "type", "type", "string", 0, "First scan: i8 i16 i32 i64 f32 f64, or all" }, { "first", "first", "integer", 0, "1 for a new scan" } } },
+    { "scan_results", 0, 0, ONCE, "/api/results", "", "What the scan has left, with the values now.", { { "from", "from", "integer", 0, "The first one, from 0" }, { "count", "n", "integer", 0, "Up to 200" } } },
+    { "keep_value", 1, 1, ONCE, "/api/table/add", "", "Puts an address on the user's list of kept values. Changes nothing in the game.", { { "address", "a", "string", 1, ADDRESS }, { "type", "type", "string", 1, "i8 i16 i32 i64 f32 f64" }, { "name", "label", "string", 0, "What it is" } } },
+    { "list_changes", 0, 0, ONCE, "/api/patches", "", "The changes to code on the list, with the old and the new bytes, and whether each is on.", { { 0 } } },
+    { "propose_change", 1, 1, ONCE, "/api/patch/code", "off=1", "Puts a change of an instruction on the list, switched off. Read the code around it first and say what else may use it. Tell the user to save the game and to switch it on himself.",
+      { { "address", "a", "string", 1, ADDRESS }, { "how", "how", "string", 1, "nop (does nothing), never or always (for a jump that depends on something), ret (the function ends here), bytes" }, { "bytes", "bytes", "string", 0, "For how=bytes, in hex. What is left of the last instruction becomes nop." }, { "name", "name", "string", 1, "What it does for the player, in a few words" } } },
+    { "plan_hook", 1, 0, ONCE, "/api/patch/hook", "plan=1", "Shows what a hook would look like: the game jumps to code of one's own in a gap between functions, and back. Changes nothing.",
+      { { "address", "a", "string", 1, ADDRESS " The instruction where the jump is put." }, { "how", "how", "string", 1, "up: the value written there can only go up, never down. own: the bytes given" }, { "bytes", "bytes", "string", 0, "For how=own: machine code in hex, up to 64 bytes. No calls and no addresses relative to rip. It has to leave all registers and flags as the code after it needs them." }, { "keep", "keep", "integer", 0, "For how=own: 1 to run the old instruction after it" } } },
+    { "propose_hook", 1, 1, ONCE, "/api/patch/hook", "off=1", "Puts such a hook on the list, switched off. Use plan_hook first, and tell the user what it does.",
+      { { "address", "a", "string", 1, "As for plan_hook" }, { "how", "how", "string", 1, "up or own" }, { "bytes", "bytes", "string", 0, "For own" }, { "keep", "keep", "integer", 0, "For own" }, { "name", "name", "string", 1, "What it does for the player, in a few words" } } },
+    { "log", 0, 0, ONCE, "/api/log", "", "What memps has done, with errors.", { { 0 } } },
+};
+#define NTOOLS ((int)(sizeof TOOLS / sizeof *TOOLS))
+
+static const char GUIDE[] =
+    "memps is a memory tool for games on the user's own PS5, for games played alone. You see the running game: its code, its data now, and what the user has found. "
+    "You can't change the game. What you propose is put on a list switched off, and the user switches it on on memps' page.\n"
+    "How to find the instruction behind a value: 1. list_values, and nearby to see the fields around it; ask the user to do something in the game and look again, to see which change together. "
+    "2. The last number of its way is the offset in its object. search_code for it with access 4, and with a second field that changes along. If nothing is found try access 3: a function may add a negative number. "
+    "The code may count offsets from an inner part of the object, so try smaller offsets as well. 3. read_code around each candidate, before and after. Counting with lock is how programs count who uses an object: never change that. "
+    "Loops of or/andn are flags, runs of cmp/mov over many fields copy an object. 4. Say what else may go through the instruction: other weapons, enemies, reloading. "
+    "Prefer a hook that only lets the value go up over a nop, since then reloading still works. 5. If the code doesn't tell, the user can press Who writes on the page; he should save first and start the game anew afterwards. "
+    "Say plainly what is a guess.";
+
+/* ---------- answers ---------- */
+
+typedef struct { char *b; size_t n, cap; int bad; } out_t;
+static void add(out_t *o, const char *s, size_t n) {
+    if (o->n + n + 1 > o->cap) {
+        size_t cap = (o->n + n + 1) * 2;
+        char *b = realloc(o->b, cap);
+        if (!b) { o->bad = 1; return; }
+        o->b = b;
+        o->cap = cap;
+    }
+    memcpy(o->b + o->n, s, n);
+    o->b[o->n += n] = 0;
+}
+static void say(out_t *o, const char *s) { add(o, s, strlen(s)); }
+static void quote(out_t *o, const char *s) {
+    say(o, "\"");
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        char e[8];
+        if (c == '"' || c == '\\') { e[0] = '\\'; e[1] = (char)c; add(o, e, 2); }
+        else if (c == '\n') say(o, "\\n");
+        else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); say(o, e); }
+        else add(o, s, 1);
+    }
+    say(o, "\"");
+}
+static void encode(out_t *o, const char *s) {
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        char e[4];
+        if ((c | 32) >= 'a' && (c | 32) <= 'z') { add(o, s, 1); continue; }
+        if ((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_') { add(o, s, 1); continue; }
+        snprintf(e, sizeof e, "%%%02X", c);
+        say(o, e);
+    }
+}
+
+static void list(out_t *o) {
+    say(o, "{\"tools\":[");
+    for (int i = 0; i < NTOOLS; i++) {
+        const tool_t *t = &TOOLS[i];
+        say(o, i ? ",{\"name\":" : "{\"name\":");
+        quote(o, t->name);
+        say(o, ",\"description\":");
+        quote(o, t->about);
+        say(o, ",\"inputSchema\":{\"type\":\"object\",\"properties\":{");
+        for (int k = 0; k < 8 && t->a[k].name; k++) {
+            say(o, k ? "," : "");
+            quote(o, t->a[k].name);
+            say(o, ":{\"type\":");
+            quote(o, t->a[k].type);
+            say(o, ",\"description\":");
+            quote(o, t->a[k].about);
+            say(o, "}");
+        }
+        say(o, "},\"required\":[");
+        for (int k = 0, n = 0; k < 8 && t->a[k].name; k++) if (t->a[k].needed) { say(o, n++ ? "," : ""); quote(o, t->a[k].name); }
+        say(o, "]},\"annotations\":{\"readOnlyHint\":");
+        say(o, t->changes ? "false,\"destructiveHint\":false,\"openWorldHint\":false}}" : "true,\"openWorldHint\":false}}");
+    }
+    say(o, "]}");
+}
+
+/* Waits until a search or a scan is done; the page asks again and again, too. */
+static char *wait_for(mcp_call_t call, void *me, const char *path, const char *busy, int *status) {
+    char *b = NULL;
+    for (int i = 0; i < 250; i++) { /* 50 seconds; programs give up after a minute */
+        free(b);
+        b = call(me, 0, path, "n=50", status);
+        if (!b || *status != 200 || !strstr(b, busy)) break;
+        usleep(200 * 1000);
+    }
+    return b;
+}
+
+static void run(out_t *o, const char *params, mcp_call_t call, void *me) {
+    char name[64] = "", v[1024];
+    const char *n = member(params, "name"), *args = member(params, "arguments"), *why = NULL;
+    const tool_t *t = NULL;
+    out_t form = { 0 };
+    if (n) text(n, name, sizeof name);
+    for (int i = 0; i < NTOOLS; i++) if (!strcmp(TOOLS[i].name, name)) t = &TOOLS[i];
+    if (!t) why = "there is no such tool";
+    else say(&form, t->fixed);
+    for (int k = 0; !why && k < 8 && t->a[k].name; k++) {
+        const char *s = member(args, t->a[k].name);
+        if (!s || !strncmp(s, "null", 4)) { if (t->a[k].needed) why = "an argument that is needed is missing"; continue; }
+        if (*s == '"') { if (text(s, v, sizeof v) < 0) { why = "an argument is too long or can't be read"; break; } }
+        else if (!strncmp(s, "true", 4)) strcpy(v, "1");
+        else if (!strncmp(s, "false", 5)) strcpy(v, "0");
+        else { size_t l = strspn(s, "+-0123456789.eE"); if (!l || l > 30) { why = "an argument has to be a text or a number"; break; } memcpy(v, s, l); v[l] = 0; }
+        if (form.n) say(&form, "&");
+        say(&form, t->a[k].as);
+        say(&form, "=");
+        if (t->changes && !strcmp(t->a[k].name, "name")) { /* so that it is seen whose it is */
+            say(&form, "AI%3A%20");
+            size_t l = strlen(v);
+            if (l > 55) { l = 55; while (l && ((unsigned char)v[l] & 0xc0) == 0x80) l--; v[l] = 0; } /* not in the middle of a letter */
+        }
+        encode(&form, v);
+    }
+    int status = 400;
+    char *b = why || form.bad ? NULL : call(me, t->post, t->path, form.n ? form.b : "", &status);
+    if (b && status == 200 && t->how == SEARCH) { free(b); b = wait_for(call, me, "/api/code/found", "\"busy\":true", &status); }
+    if (b && status == 200 && t->how == SCAN) { free(b); b = wait_for(call, me, "/api/state", "\"scan\":{\"busy\":true", &status); }
+    free(form.b);
+    say(o, "{\"content\":[{\"type\":\"text\",\"text\":");
+    quote(o, why ? why : b ? b : "out of memory");
+    say(o, status == 200 ? "}],\"isError\":false}" : "}],\"isError\":true}");
+    free(b);
+}
+
+char *mcp_answer(const char *body, mcp_call_t call, void *me) {
+    char method[64] = "", id[80] = "", v[32] = "";
+    const char *end = skip(body, 0), *m, *i, *p;
+    out_t o = { 0 };
+    int ok = end && !*space(end) && *space(body) == '{';
+    m = ok ? member(body, "method") : NULL;
+    i = ok ? member(body, "id") : NULL;
+    p = ok ? member(body, "params") : NULL;
+    if (m) text(m, method, sizeof method);
+    if (i) { size_t n = (size_t)(skip(i, 0) - i); if (n < sizeof id && (*i == '"' || *i == '-' || (*i >= '0' && *i <= '9'))) { memcpy(id, i, n); id[n] = 0; } }
+    if (ok && m && !i) return NULL; /* only told us something */
+    if (ok && !m && i) return NULL;
+    say(&o, "{\"jsonrpc\":\"2.0\",\"id\":");
+    say(&o, *id ? id : "null");
+    if (!ok) say(&o, ",\"error\":{\"code\":-32700,\"message\":\"this isn't one JSON object\"}");
+    else if (!strcmp(method, "initialize")) {
+        const char *w = member(p, "protocolVersion");
+        if (w) text(w, v, sizeof v);
+        say(&o, ",\"result\":{\"protocolVersion\":");
+        quote(&o, !strcmp(v, "2024-11-05") || !strcmp(v, "2025-03-26") ? v : "2025-06-18");
+        say(&o, ",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"memps\",\"version\":\"" APP_VERSION "\"},\"instructions\":");
+        quote(&o, GUIDE);
+        say(&o, "}");
+    } else if (!strcmp(method, "ping")) say(&o, ",\"result\":{}");
+    else if (!strcmp(method, "tools/list")) { say(&o, ",\"result\":"); list(&o); }
+    else if (!strcmp(method, "tools/call")) { say(&o, ",\"result\":"); run(&o, p, call, me); }
+    else say(&o, ",\"error\":{\"code\":-32601,\"message\":\"no such method\"}");
+    say(&o, "}");
+    if (o.bad) { free(o.b); o.b = NULL; }
+    return o.b ? o.b : strdup("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"out of memory\"}}");
+}

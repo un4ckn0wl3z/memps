@@ -234,6 +234,13 @@ These three only read.
 
 **Changing code.** Click an instruction in **Code**: let it do nothing, let a jump be taken always or never, return at once, or give other bytes. With **Who writes** the first one is a button: the instruction that takes the ammo away does nothing, and shots are free.
 
+**Hooks: code of your own.** Click an instruction in **Code**:
+
+- **Never goes down** for one that writes a value, such as `mov [rdi+C], eax`. What is written there can go up but not down, so shots are free and reloading still works, which **Do nothing** can't offer.
+- **Own code…** runs your own machine code there, up to 64 bytes, with or without the old instruction after it.
+
+As on the PC, a jump of 5 bytes leads to a code cave and back. There is no `VirtualAllocEx` here: a game would have to be made to ask for memory as a debugger does it, which leaves it odd. So the code goes into gaps between functions, up to 15 bytes of `int3` each, strung together with jumps, or into the zeros after the last function. memps shows all of it before anything is written, writes the code first and the jump last, and undoes it in the other order. If the instruction is shorter than 5 bytes, the next ones move along; if the game jumps to one of those, memps says so and does nothing. Wrong code crashes the game, so save first.
+
 **Functions of an object.** Objects of a C++ class with virtual functions begin with a pointer to a table of functions. Give the address of one, and lead an entry elsewhere: to nothing, to a piece of code that returns 0 or 1, or to another function. It counts for all objects of the class. No code is changed for it.
 
 In the list a change can be named, and **Edit** puts other bytes in its place, no longer than what was there.
@@ -241,6 +248,25 @@ In the list a change can be named, and **Edit** puts other bytes in its place, n
 All changes are listed with what was there before. They are saved, but never switched on by themselves, only made where the old bytes are found, and undone when you choose another game or stop memps. **Share** takes them along; switch on only what comes from someone you trust, since a change can do anything within the game.
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
+
+## An AI as a helper (MCP, beta)
+
+memps speaks the Model Context Protocol at `http://<console>:9778/mcp`, so an AI program on your PC can read the running game's code and data, search them, see what you have found, and work out which instruction is behind a value.
+
+It can't change the game. A value it can't set at all, and a change to code that it proposes is put under **Changes to the code**, named "AI: …" and switched off. Read what it says, save your game, and switch it on yourself. AIs guess wrong, too.
+
+- **Claude Code:** `claude mcp add --transport http memps http://192.168.1.50:9778/mcp`
+- **The Claude app on a PC** (needs Node.js), in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "memps": { "command": "npx", "args": ["-y", "mcp-remote", "http://192.168.1.50:9778/mcp", "--allow-http", "--transport", "http-only"] }
+  }
+}
+```
+
+Put your console's address in. memps has to run and a game has to be chosen on its page. The code and data that the AI reads go to the company behind it, as with anything you give it.
 
 ## Known issues
 
@@ -256,6 +282,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
+- Hooks and MCP (0.9.0-beta.12) have only been tested on Linux so far.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits
