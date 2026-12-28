@@ -82,24 +82,33 @@ map_t *sys_maps(int pid, int *count) {
     return out;
 }
 
-int sys_image(int pid, uint64_t *base, uint64_t *size) {
+/* The program and its .so files stand for eboot.bin and .prx. */
+mod_t *sys_mods(int pid, int *count) {
     char p[64], exe[512], l[4400];
+    mod_t *out = calloc(256, sizeof *out);
+    int n = 0;
+    *count = 0;
+    if (!out) return NULL;
     snprintf(p, sizeof p, "/proc/%d/exe", pid);
-    ssize_t n = readlink(p, exe, sizeof exe - 1);
-    if (n <= 0 || getenv("MARKED")) return mem_marked(pid, base, size);
-    exe[n] = 0;
+    ssize_t k = readlink(p, exe, sizeof exe - 1);
+    exe[k > 0 ? k : 0] = 0;
+    uint64_t a0, s0;
+    if (getenv("MARKED") && mem_marked(pid, &a0, &s0) == 0) { out[0] = (mod_t){ "eboot.bin", a0, s0, 0 }; *count = 1; return out; }
     snprintf(p, sizeof p, "/proc/%d/maps", pid);
     FILE *f = fopen(p, "r");
-    uint64_t end = 0;
-    *base = 0;
     while (f && fgets(l, sizeof l, f)) {
         unsigned long a, b;
-        if (sscanf(l, "%lx-%lx", &a, &b) != 2) continue;
-        if (strstr(l, exe) || (end == a && !strstr(l, "[") && !strchr(l, '/'))) { if (!*base) *base = a; end = b; }
+        l[strcspn(l, "\n")] = 0;
+        if (sscanf(l, "%lx-%lx", &a, &b) != 2 || strchr(l, '[')) continue;
+        char *path = strchr(l, '/'), *name = path ? strrchr(path, '/') + 1 : NULL;
+        if (name && !strcmp(path, exe)) name = "eboot.bin";
+        else if (name && !strstr(name, ".so")) continue;
+        if (n && a == out[n - 1].base + out[n - 1].size && (!name || !strncmp(out[n - 1].name, name, 39))) out[n - 1].size = b - out[n - 1].base; /* .bss has no name */
+        else if (name && n < 256) { out[n] = (mod_t){ .base = a, .size = b - a, .system = !strncmp(path, "/usr/", 5) || !strncmp(path, "/lib", 4) }; snprintf(out[n++].name, 40, "%s", name); }
     }
     if (f) fclose(f);
-    *size = end - *base;
-    return *base ? 0 : -1;
+    *count = n;
+    return out;
 }
 void sys_version(const char *title_id, char out[17]) { snprintf(out, 17, "%s", *title_id ? "01.00" : ""); }
 

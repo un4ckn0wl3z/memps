@@ -1,7 +1,7 @@
 /* Pointer paths.
  *
  * Where a value lies changes with each start of a game, but the game itself has to find it
- * too: from a place inside its own image, over one pointer or a few, each time plus a fixed
+ * too: from a static place, over one pointer or a few, each time plus a fixed
  * distance. Such a path stays good.
  *
  * It is looked for backwards. First: which pointers lead to the value, or to a place a little
@@ -39,11 +39,15 @@ static int by_worth(const void *a, const void *b) { /* short ones over short dis
     const path_t *x = a, *y = b;
     if (x->n != y->n) return x->n - y->n;
     int p = far(x), q = far(y);
-    return p != q ? (p > q) - (p < q) : (x->base > y->base) - (x->base < y->base);
+    if (p != q) return (p > q) - (p < q);
+    int m = strcmp(x->mod, "eboot.bin") != 0, k = strcmp(y->mod, "eboot.bin") != 0;
+    return m != k ? m - k : (x->base > y->base) - (x->base < y->base);
 }
 
-uint64_t ptr_walk(int pid, uint64_t image, const path_t *p) {
-    uint64_t a = image + p->base;
+uint64_t ptr_walk(int pid, const path_t *p) {
+    uint64_t a = mod_base(pid, p->mod);
+    if (!a) return 0;
+    a += p->base;
     for (int i = 0; i < p->n; i++) {
         uint64_t v;
         if (!mem_ok(pid, a, 8, 0) || sys_read(pid, a, &v, 8) != 8 || !v) return 0;
@@ -84,14 +88,21 @@ static const char *pass(const job_t *j, const map_t *m, int maps, const node_t *
 }
 
 static const char *search(const job_t *j, int32_t reach, path_t *found, int *nfound) {
-    uint64_t image, size;
-    int maps = 0;
-    if (sys_image(j->pid, &image, &size) != 0) return "the game's own image wasn't found";
-    if (j->addr >= image && j->addr < image + size) { /* the value itself never moves */
-        found[0] = (path_t){ .base = j->addr - image };
+    int maps = 0, nmods = 0;
+    mod_t *mods = mod_list(j->pid, &nmods);
+    const mod_t *in = mods ? mod_in(mods, nmods, j->addr) : NULL;
+    if (in) { /* static: the value itself never moves */
+        memset(found, 0, sizeof *found);
+        memcpy(found[0].mod, in->name, sizeof in->name);
+        found[0].base = j->addr - in->base;
         *nfound = 1;
+        free(mods);
         return NULL;
     }
+    /* The console's own libraries keep pointers to nearly everything, but not to any purpose. */
+    int own = 0;
+    for (int i = 0; i < nmods; i++) if (!mods[i].system) mods[own++] = mods[i];
+    if (!own) { free(mods); return "the game's modules weren't found"; }
     map_t *m = mem_data(j->pid, &maps);
     node_t *level[PATH_MAX_STEPS + 1] = { 0 };
     uint32_t count[PATH_MAX_STEPS + 1] = { 1 };
@@ -110,12 +121,14 @@ static const char *search(const job_t *j, int32_t reach, path_t *found, int *nfo
         uint32_t n = 0, keep = 0;
         if ((bad = pass(j, m, maps, level[d - 1], count[d - 1], reach, all, &n, filter, buf, ok))) break;
         for (uint32_t i = 0; i < n; i++) {
-            if (all[i].at < image || all[i].at >= image + size) { all[keep++] = all[i]; continue; }
+            const mod_t *from = mod_in(mods, own, all[i].at);
+            if (!from) { all[keep++] = all[i]; continue; }
             if (*nfound == FOUND) continue;
-            /* It begins in the image: follow it to the value to write it down. */
+            /* It begins in a module: follow it to the value to write it down. */
             path_t *p = &found[(*nfound)++];
             memset(p, 0, sizeof *p);
-            p->base = all[i].at - image;
+            memcpy(p->mod, from->name, sizeof p->mod);
+            p->base = all[i].at - from->base;
             const node_t *x = &all[i];
             for (int up = d; up >= 1; up--) { p->off[p->n++] = x->off; x = &level[up - 1][x->parent]; }
         }
@@ -127,11 +140,11 @@ static const char *search(const job_t *j, int32_t reach, path_t *found, int *nfo
         count[d] = keep;
     }
     for (int d = 0; d <= PATH_MAX_STEPS; d++) free(level[d]);
-    free(all); free(filter); free(buf); free(ok); free(m);
+    free(all); free(filter); free(buf); free(ok); free(m); free(mods);
     if (bad) return bad;
     /* The game went on meanwhile: only what still leads there counts. */
     int k = 0;
-    for (int i = 0; i < *nfound; i++) if (ptr_walk(j->pid, image, &found[i]) == j->addr) found[k++] = found[i];
+    for (int i = 0; i < *nfound; i++) if (ptr_walk(j->pid, &found[i]) == j->addr) found[k++] = found[i];
     qsort(found, (size_t)k, sizeof *found, by_worth);
     *nfound = k;
     return NULL;

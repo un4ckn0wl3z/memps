@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.2).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
+> **New (0.3).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. **It has not run on a console yet.** Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -35,6 +35,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Next scan | the same, and changed, not changed, up, down, up by, down by; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
 | Save | for the next time you play, by title; see below |
+| Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
 
@@ -58,6 +59,13 @@ Nothing is written by itself: held values begin when you press the button. After
 
 <img src="docs/images/phone.png" alt="memps on a phone" width="300">
 
+## If you know Cheat Engine
+
+- **Green** is a static address, module + offset, in `eboot.bin` or in a library the game loaded. **Save** keeps it as it is.
+- Any other address is on the heap. **Save** runs a pointer scan, and the path is shown below the address.
+- **Add by hand** takes both, and the quotes that Cheat Engine puts around names: `"eboot.bin"+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`. Offsets are in hex, up to five pointers. What you add this way is saved at once.
+- The memory view takes them, too.
+
 ## Limits
 
 - **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
@@ -74,7 +82,7 @@ make -C payload && make -C target
 python3 tests/e2e.py                  # on Linux, needs numpy
 ```
 
-`payload/scan.c` is the scanner, `ptr.c` looks for pointers, `table.c` keeps and saves, `mem.c` says what may be touched, `sys_ps5.c` is all that talks to the console.
+`payload/scan.c` is the scanner, `ptr.c` looks for pointers, `mod.c` knows the modules, `table.c` keeps and saves, `mem.c` says what may be touched, `sys_ps5.c` is all that talks to the console.
 
 ## Thanks
 

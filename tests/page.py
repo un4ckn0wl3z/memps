@@ -23,10 +23,12 @@ try:
         assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide for a phone"
         w.select_option("#op", "between"); assert w.is_visible("#v2"); w.click("#undo"); w.wait_for_timeout(500); w.click("#reset"); w.wait_for_timeout(500); w.select_option("#op", "unknown"); assert not w.is_visible("#v")
         w.click("#go"); w.wait_for_function("document.querySelector('#go').textContent=='Next scan' && !document.querySelector('#go').disabled"); w.wait_for_timeout(600); w.click("text=More >> nth=-1"); w.wait_for_timeout(500); assert "51 to 100" in w.inner_text("#res")
-        w.fill("#ma", "zz"); w.press("#ma", "Enter"); w.wait_for_timeout(500); assert "not an address" in w.inner_text("#hex")
+        w.fill("#ma", "2]"); w.press("#ma", "Enter"); w.wait_for_timeout(500); assert "not an address" in w.inner_text("#hex")
         t.kill(); t.wait(); t = game(); time.sleep(.5); w.click("#leave"); w.wait_for_selector(".proc"); w.click(".proc"); w.wait_for_selector("#t tbody tr"); w.wait_for_timeout(1300)
         assert w.input_value("#t .ed") == "100" and w.input_value("#t .lb") == "Health", w.inner_text("#tab"); w.click("#hs"); w.wait_for_timeout(1300); assert w.input_value("#t .ed") == "9999" and w.is_checked("#t input[type=checkbox]")
         w.fill("#v", "1250"); w.select_option("#op", "exact"); w.fill("#v", "1250"); w.click("#go"); w.wait_for_selector("#res button:has-text('Keep')"); w.click("#res button:has-text('Keep')"); w.wait_for_selector("#t select"); assert "This is “Health”" in w.inner_text("#t select"); w.screenshot(path=out + "/saved.png")
-        w.select_option("#t select", "0"); w.wait_for_timeout(2500); assert len(w.query_selector_all("#t select")) == 0; m.wait_for_timeout(1500); m.screenshot(path=out + "/phone.png"); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide for a phone"
-        w.click("#leave"); w.wait_for_selector(".proc"); assert not errs, errs; print("ok"); b.close()
+        w.fill("#ma", "eboot.bin+0") if w.is_visible("#ma") else None; way = w.inner_text("#t .pt >> nth=0"); assert way.startswith("[["), way
+        w.click("#byhand"); w.fill("#ha", way.split("]+")[0].strip("[")); w.select_option("#ht", "i64"); w.screenshot(path=out + "/hand.png"); w.click("#hand .p"); w.wait_for_selector("#t a.g"); w.click("#t a.g"); w.wait_for_selector("#ms.g"); w.wait_for_timeout(1200); w.mouse.move(5, 5); w.screenshot(path=out + "/static.png")
+        w.select_option("#t select", "0"); w.wait_for_timeout(2500); assert "Saved" in w.inner_text("#t tbody tr >> nth=1"); m.wait_for_timeout(1500); m.screenshot(path=out + "/phone.png"); assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide for a phone"
+        w.click("#leave"); w.wait_for_selector(".proc"); errs = [e for e in errs if "status of 400" not in e]; assert not errs, errs; print("ok"); b.close()
 finally: t.kill(); h.kill()

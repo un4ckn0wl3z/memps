@@ -39,8 +39,8 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
-/* The game's own image, whose insides never move against each other. */
-int    sys_image(int pid, uint64_t *base, uint64_t *size); /* 0, or -1 */
+typedef struct { char name[40]; uint64_t base, size; int system; } mod_t;
+mod_t *sys_mods(int pid, int *n);          /* what is loaded, the game itself as eboot.bin; free it */
 void   sys_version(const char *title_id, char out[17]);     /* "01.05", or "" */
 int    sys_pause(int pid, int on);         /* 0, or -1 */
 long long sys_free_bytes(const char *path);
@@ -83,11 +83,19 @@ void   scan_reset(void);                             /* waits for a running one 
 size_t scan_state(char *out, size_t cap);            /* JSON object */
 char  *scan_results(uint64_t from, int n, size_t *len); /* JSON; free it */
 
-/* ---- ptr.c ---- */
+/* ---- mod.c ---- */
 #define PATH_MAX_STEPS 5
 #define PATHS          256
-typedef struct { uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; } path_t; /* a place in the image; then n times: follow, and add */
-uint64_t ptr_walk(int pid, uint64_t image, const path_t *p);           /* where it leads, or 0 */
+typedef struct { char mod[40]; uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; } path_t; /* a place in a module; then n times: follow, and add */
+mod_t *mod_list(int pid, int *n);                    /* sorted by address; free it */
+const mod_t *mod_in(const mod_t *m, int n, uint64_t addr);
+uint64_t mod_base(int pid, const char *name);        /* 0: not loaded */
+size_t mod_text(int pid, uint64_t addr, char *out, size_t cap); /* "eboot.bin+1A2B30", or "" when it isn't static */
+void   path_text(const path_t *p, char *out, size_t cap);
+int    addr_parse(const char *text, uint64_t *addr, path_t *p);
+
+/* ---- ptr.c ---- */
+uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */
 int    ptr_start(int pid, uint64_t addr, int pause, int id, void (*then)(int id, path_t *p, int n, const char *err));
 void   ptr_cancel(void);
 void   ptr_stop(void);                               /* and waits for it */
@@ -96,6 +104,7 @@ size_t ptr_state(char *out, size_t cap);
 /* ---- table.c: the addresses kept, held at a value, and saved for next time ---- */
 void   table_run(void);
 void   table_open(int pid, const char *title_id, const char *name, const char *version); /* with what was saved for it */
+int    table_add_path(int pid, const path_t *p, int type, int len, const char *label); /* saved at once */
 int    table_save(int id, int pause, char *err, size_t cap);
 int    table_same(int id, int now, int pause, char *err, size_t cap);
 int    table_hold_saved(void);

@@ -496,7 +496,7 @@ size_t scan_state(char *out, size_t cap) {
 
 /* Up to n results from the from-th on, with the value then and the value now. */
 char *scan_results(uint64_t from, int n, size_t *len) {
-    size_t cap = (size_t)n * 900 + 200, at = 0;
+    size_t cap = (size_t)n * 1000 + 200, at = 0;
     char *out = malloc(cap);
     uint8_t *buf = malloc((size_t)WIN * 9);
     uint32_t *off = malloc((size_t)WIN * 4);
@@ -533,8 +533,10 @@ char *scan_results(uint64_t from, int n, size_t *len) {
             if (there) val_print(now.type, cur, size, b, sizeof b); else *b = 0;
             json_str(ja, sizeof ja, a);
             json_str(jb, sizeof jb, b);
-            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"was\":\"%s\",\"now\":%s%s%s}", have ? "," : "",
-                                   (unsigned long long)(r.addr + off[c]), ja, there ? "\"" : "", there ? jb : "null", there ? "\"" : "");
+            char st[72];
+            mod_text(target, r.addr + off[c], st, sizeof st);
+            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"s\":\"%s\",\"was\":\"%s\",\"now\":%s%s%s}", have ? "," : "",
+                                   (unsigned long long)(r.addr + off[c]), st, ja, there ? "\"" : "", there ? jb : "null", there ? "\"" : "");
         }
     }
     if (f) fclose(f);

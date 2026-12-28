@@ -41,7 +41,6 @@ typedef struct { int status; unsigned long len; } mdbg_res_t;
 
 int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
 int sceKernelGetAppInfo(pid_t, app_info_t *);
-int kernel_dynlib_obj(int, unsigned int, void *); /* in the SDK, but not in its headers */
 int sceNetCtlInit(void);
 int sceNetCtlGetInfo(int, void *);
 int mdbg_call(mdbg_cmd_t *, mdbg_args_t *, mdbg_res_t *);
@@ -174,16 +173,45 @@ map_t *sys_maps(int pid, int *count) {
     return out ? out : calloc(1, sizeof *out);
 }
 
-/* The system keeps a list of what it loaded; 0 is the game itself. */
-int sys_image(int pid, uint64_t *base, uint64_t *size) {
-    struct { uint64_t head[6], mapbase, mapsize, rest[250]; } o; /* the start of the SDK's dynlib_obj_t, with room to spare */
-    memset(&o, 0, sizeof o);
-    /* A payload lives inside another program, whose image it isn't in. */
-    if (is_payload(pid)) return mem_marked(pid, base, size);
-    if (kernel_dynlib_obj(pid, 0, &o) != 0 || !o.mapbase || !o.mapsize || o.mapsize > 4ull << 30) { app_log("image: not known (%llx, %llx)", (unsigned long long)o.mapbase, (unsigned long long)o.mapsize); return -1; }
-    *base = o.mapbase;
-    *size = o.mapsize;
-    return 0;
+/* What the system loaded for a process, from its own list; the first fields of the SDK's
+ * dynlib_obj_t. Handle 0 is the game itself. */
+typedef struct { uint64_t next, path, x[2], refs, handle, mapbase, mapsize; } dynlib_t;
+
+mod_t *sys_mods(int pid, int *count) {
+    int cap = 512, n = 0;
+    mod_t *out = calloc((size_t)cap, sizeof *out);
+    *count = 0;
+    if (!out) return NULL;
+    if (is_payload(pid)) { /* it lives inside another program, whose modules aren't its own */
+        if (mem_marked(pid, &out[0].base, &out[0].size) == 0) { strcpy(out[0].name, "eboot.bin"); *count = 1; }
+        return out;
+    }
+    intptr_t proc = kernel_get_proc(pid), at = 0;
+    if (proc) kernel_copyout(proc + 0x3e8, &at, sizeof at);
+    if (at) kernel_copyout(at, &at, sizeof at);
+    for (int i = 0; at && i < 1024 && n < cap; i++) {
+        dynlib_t o;
+        char path[256] = "";
+        if (kernel_copyout(at, &o, sizeof o) != 0) break;
+        if (o.path) kernel_copyout((intptr_t)o.path, path, sizeof path - 1);
+        const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+        if (o.mapbase && o.mapsize && o.mapsize <= 4ull << 30 && (o.handle == 0 || *name)) {
+            mod_t *m = &out[n++];
+            m->base = o.mapbase;
+            m->size = o.mapsize;
+            snprintf(m->name, sizeof m->name, "%s", o.handle == 0 ? "eboot.bin" : name);
+            m->system = o.handle != 0 && (strstr(path, "/common/lib") || strstr(path, "/priv/lib") || strstr(name, ".sprx"));
+        }
+        at = (intptr_t)o.next;
+    }
+    static int told;
+    if (told != pid) {
+        told = pid;
+        app_log("modules: %d", n);
+        for (int i = 0; i < n; i++) if (!out[i].system) app_log("module: %s %llx, %llu KB", out[i].name, (unsigned long long)out[i].base, (unsigned long long)out[i].size >> 10);
+    }
+    *count = n;
+    return out;
 }
 
 static char *small_file(const char *p, size_t *n) {

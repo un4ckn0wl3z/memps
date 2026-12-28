@@ -31,7 +31,6 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static row_t    rows[ROWS];
 static int      count, last_id;
 static char     key[40], version[17]; /* the game that is open */
-static uint64_t image;
 static char     said[200]; /* how the last search went */
 
 static row_t *find(int id) {
@@ -49,7 +48,7 @@ static void remove_row(row_t *r) {
 static void file_of(char *out, size_t cap) { snprintf(out, cap, "%s/saved/%s.txt", SYS_DATA_DIR, key); }
 
 /* row <type> <len> <version> <value in hex, or -> <name>
- * path <place in the image> <distance>…                    */
+ * path <module>+<place in it> <distance>…   (0.2.0 left out the module when it was eboot.bin) */
 static int store(void) {
     char p[256], tmp[260];
     if (!*key) return -1;
@@ -67,7 +66,7 @@ static int store(void) {
         if (r->has_v) for (int k = 0; k < r->v.len; k++) snprintf(hex + k * 2, 3, "%02x", r->v.b[k]);
         fprintf(f, "row %s %d %s %s %s\n", TYPE_NAMES[r->type], r->len, *r->version ? r->version : "-", hex, r->label);
         for (int k = 0; k < r->npaths; k++) {
-            fprintf(f, "path %llx", (unsigned long long)r->paths[k].base);
+            fprintf(f, "path %s+%llx", r->paths[k].mod, (unsigned long long)r->paths[k].base);
             for (int d = 0; d < r->paths[k].n; d++) fprintf(f, " %x", (unsigned)r->paths[k].off[d]);
             fputc('\n', f);
         }
@@ -110,7 +109,11 @@ static void load(int pid) {
             for (int k = 0; k < len && r->has_v; k++) { unsigned b; if (sscanf(hex + k * 2, "%2x", &b) == 1) r->v.b[k] = (uint8_t)b; else r->has_v = 0; }
         } else if (r && !strncmp(l, "path ", 5) && r->npaths < PATHS) {
             path_t *q = &r->paths[r->npaths];
-            char *s = l + 5, *e;
+            char *s = l + 5, *e, *plus = strchr(s, '+');
+            size_t m = plus ? (size_t)(plus - s) : 0;
+            memset(q, 0, sizeof *q);
+            if (m >= sizeof q->mod) continue;
+            if (m) { memcpy(q->mod, s, m); s = plus + 1; } else strcpy(q->mod, "eboot.bin");
             q->base = strtoull(s, &e, 16);
             int ok = e != s;
             while (ok && *(s = e) && q->n < PATH_MAX_STEPS) { long v = strtol(s, &e, 16); if (e == s) break; q->off[q->n++] = (int32_t)v; }
@@ -129,17 +132,17 @@ static void vote(row_t *r) {
     uint64_t a[PATHS];
     int most = 0;
     uint64_t won = 0;
-    if (!image) { uint64_t size; if (sys_image(r->pid, &image, &size) != 0) image = 0; }
-    for (int i = 0; image && i < r->npaths; i++) {
-        a[i] = ptr_walk(r->pid, image, &r->paths[i]);
+    for (int i = 0; i < r->npaths; i++) {
+        a[i] = ptr_walk(r->pid, &r->paths[i]);
         if (a[i] && !mem_ok(r->pid, a[i], (size_t)r->len, 1)) a[i] = 0;
     }
-    for (int i = 0; image && i < r->npaths; i++) {
+    for (int i = 0; i < r->npaths; i++) {
         if (!a[i]) continue;
         int n = 0;
         for (int k = 0; k < r->npaths; k++) n += a[k] == a[i];
         if (n > most) { most = n; won = a[i]; r->best = r->paths[i]; }
     }
+    if (!most && r->npaths) r->best = r->paths[0];
     r->addr = won;
     r->agree = most;
 }
@@ -166,7 +169,7 @@ static void *hold(void *arg) {
             if (r->paths && (turn + (unsigned)i) % 60 == 0) vote(r);
             if (!r->hold) continue;
             /* A new level can move it. Nothing is written until all paths were asked again. */
-            if (r->paths && r->addr && ptr_walk(r->pid, image, &r->best) != r->addr) { vote(r); continue; }
+            if (r->paths && r->addr && ptr_walk(r->pid, &r->best) != r->addr) { vote(r); continue; }
             r->bad = poke(r, &r->v) != 0;
         }
         pthread_mutex_unlock(&lock);
@@ -188,7 +191,6 @@ void table_open(int pid, const char *title, const char *name, const char *ver) {
     snprintf(key, sizeof key, "%s", *title ? title : name);
     for (char *c = key; *c; c++) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '-')) *c = '_';
     snprintf(version, sizeof version, "%s", ver);
-    image = 0;
     *said = 0;
     load(pid);
     for (int i = 0; i < count; i++) vote(&rows[i]);
@@ -212,6 +214,30 @@ int table_add(int pid, uint64_t addr, int type, int len, const char *label) {
         snprintf(r->label, sizeof r->label, "%s", label);
         for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
     }
+    pthread_mutex_unlock(&lock);
+    return id;
+}
+
+int table_add_path(int pid, const path_t *p, int type, int len, const char *label) {
+    if (type_size(type)) len = type_size(type);
+    path_t *paths = len < 1 || len > VAL_MAX ? NULL : calloc(PATHS, sizeof *paths);
+    if (!paths) return -1;
+    pthread_mutex_lock(&lock);
+    if (count == ROWS) { pthread_mutex_unlock(&lock); free(paths); return -1; }
+    row_t *r = &rows[count++];
+    memset(r, 0, sizeof *r);
+    int id = r->id = ++last_id;
+    r->pid = pid;
+    r->type = type;
+    r->len = len;
+    r->paths = paths;
+    r->npaths = 1;
+    r->paths[0] = *p;
+    snprintf(r->version, sizeof r->version, "%s", version);
+    snprintf(r->label, sizeof r->label, "%s", label);
+    for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
+    vote(r);
+    store();
     pthread_mutex_unlock(&lock);
     return id;
 }
@@ -345,8 +371,7 @@ int table_same(int id, int now, int pause, char *err, size_t cap) {
     }
     uint64_t a = k->addr;
     int n = 0;
-    if (!image) vote(s);
-    for (int i = 0; image && i < s->npaths; i++) if (ptr_walk(s->pid, image, &s->paths[i]) == a) s->paths[n++] = s->paths[i];
+    for (int i = 0; i < s->npaths; i++) if (ptr_walk(s->pid, &s->paths[i]) == a) s->paths[n++] = s->paths[i];
     app_log("saved: %d of %d paths of “%s” were right", n, s->npaths, s->label);
     s->hold = 0;
     s->addr = a;
@@ -366,7 +391,7 @@ int table_same(int id, int now, int pause, char *err, size_t cap) {
 }
 
 char *table_json(size_t *len) {
-    size_t cap = ROWS * 1500 + 1000, at = 0;
+    size_t cap = ROWS * 1700 + 1000, at = 0;
     char *out = malloc(cap), ps[200], js[420];
     if (!out) return NULL;
     ptr_state(ps, sizeof ps);
@@ -383,9 +408,11 @@ char *table_json(size_t *len) {
         json_str(jv, sizeof jv, v);
         json_str(jw, sizeof jw, w);
         json_str(jl, sizeof jl, r->label);
-        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"now\":%s%s%s,\"saved\":%d,\"agree\":%d,\"steps\":%d,\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
+        char way[160] = "";
+        if (r->paths) path_text(&r->best, way, sizeof way); else mod_text(r->pid, r->addr, way, sizeof way);
+        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"now\":%s%s%s,\"saved\":%d,\"agree\":%d,\"steps\":%d,\"way\":\"%s\",\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
                                r->id, (unsigned long long)r->addr, TYPE_NAMES[r->type], jl, r->hold ? "true" : "false", r->bad ? "true" : "false",
-                               there ? "\"" : "", there ? jv : "null", there ? "\"" : "", r->paths ? r->npaths : 0, r->agree, r->best.n, jw, r->version);
+                               there ? "\"" : "", there ? jv : "null", there ? "\"" : "", r->paths ? r->npaths : 0, r->agree, r->best.n, way, jw, r->version);
     }
     at += (size_t)snprintf(out + at, cap - at, "]}");
     pthread_mutex_unlock(&lock);

@@ -135,15 +135,6 @@ static int form_int(const char *s, const char *name, int none) {
     return form(s, name, b, sizeof b) == 1 && *b ? atoi(b) : none;
 }
 
-static int form_addr(const char *s, uint64_t *out) {
-    char b[24];
-    if (form(s, "a", b, sizeof b) != 1) return -1;
-    const char *p = b[0] == '0' && (b[1] == 'x' || b[1] == 'X') ? b + 2 : b;
-    if (!only(p, "0123456789abcdefABCDEF") || strlen(p) > 16) return -1;
-    *out = strtoull(p, NULL, 16);
-    return 0;
-}
-
 static int current(void) {
     pthread_mutex_lock(&lock);
     int pid = game.pid;
@@ -252,8 +243,15 @@ static void table(req_t *q, const char *what) {
     pthread_mutex_unlock(&lock);
     if (!strcmp(what, "add")) {
         snprintf(err, sizeof err, "there is no data that can be changed at this address");
-        if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form_addr(q->body, &a) == 0 && form(q->body, "label", s, 64) >= 0 && current())
-            rc = table_add(current(), a, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
+        if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form(q->body, "label", s, 64) >= 0 && current()) {
+            char text[300];
+            path_t way;
+            int k = form(q->body, "a", text, sizeof text) == 1 ? addr_parse(text, &a, &way) : -1;
+            if (k == 1) rc = table_add(current(), a, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
+            else if (k == 2 && !mod_base(current(), way.mod)) snprintf(err, sizeof err, "no module called %.39s is loaded", way.mod);
+            else if (k == 2) { rc = table_add_path(current(), &way, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1; snprintf(err, sizeof err, "the list is full"); }
+            else snprintf(err, sizeof err, "not an address; write it like 2A3F0010, eboot.bin+1A2B30 or [[eboot.bin+1A2B30]+18]+4C");
+        }
     } else if (!strcmp(what, "save")) rc = table_save(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
     else if (!strcmp(what, "same")) rc = table_same(id, form_int(q->body, "now", 0), form_int(q->body, "pause", 0) && !stopped, err, sizeof err) < 0 ? -1 : 0;
     else if (!strcmp(what, "stop")) { ptr_cancel(); rc = 0; }
@@ -266,14 +264,21 @@ static void table(req_t *q, const char *what) {
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
-/* 256 bytes from an address on; -- where nothing is. */
+/* 256 bytes around an address, from 64 before it on; -- where nothing is. */
 static void memory(req_t *q) {
     uint64_t a;
     int pid = current();
-    if (!pid || form_addr(q->query, &a) != 0) { reply_text(q, 400, "not an address"); return; }
-    a &= ~15ull;
-    char out[256 * 2 + 64];
-    int at = snprintf(out, sizeof out, "{\"a\":\"%llx\",\"b\":\"", (unsigned long long)a), any = 0;
+    char text[300], st[72];
+    path_t way;
+    int k = pid && form(q->query, "a", text, sizeof text) == 1 ? addr_parse(text, &a, &way) : -1;
+    if (k < 0) { reply_text(q, 400, "not an address; write it like 2A3F0010, eboot.bin+1A2B30 or [[eboot.bin+1A2B30]+18]+4C"); return; }
+    if (k == 2 && !mod_base(pid, way.mod)) { snprintf(text, sizeof text, "no module called %.39s is loaded", way.mod); reply_text(q, 404, text); return; }
+    if (k == 2 && !(a = ptr_walk(pid, &way))) { reply_text(q, 404, "it leads nowhere now"); return; }
+    uint64_t t = a;
+    mod_text(pid, t, st, sizeof st);
+    a = (a > 64 ? a - 64 : 0) & ~15ull;
+    char out[256 * 2 + 240];
+    int at = snprintf(out, sizeof out, "{\"a\":\"%llx\",\"t\":\"%llx\",\"s\":\"%s\",\"b\":\"", (unsigned long long)a, (unsigned long long)t, st), any = 0;
     for (int i = 0; i < 256; i += 16) {
         uint8_t b[16];
         int ok = mem_ok(pid, a + (uint64_t)i, 16, 0) && sys_read(pid, a + (uint64_t)i, b, 16) == 16;

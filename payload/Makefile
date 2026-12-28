@@ -4,7 +4,7 @@
 PS5_HOST ?= ps5
 PS5_PORT ?= 9021
 VER := $(shell cat ../VERSION)
-SRCS := main.c scan.c ptr.c mem.c table.c value.c log.c
+SRCS := main.c scan.c ptr.c mod.c mem.c table.c value.c log.c
 CFLAGS := -DAPP_VERSION='"$(VER)"' -std=gnu11 -O3 -g -Wall -Wextra -Werror -I. -DPAGE_FILE='"page.html"'
 SDK_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 

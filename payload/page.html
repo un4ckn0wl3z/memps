@@ -28,7 +28,7 @@ td,th{padding:5px 6px;border-top:1px solid var(--line)}thead th{border:0}
 code,.m{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px}td.v{color:#fff;overflow-wrap:anywhere}td.n{white-space:nowrap;width:1%;text-align:right}
 a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
-.sb select{max-width:92px}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
+.sb select{max-width:92px}.pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
@@ -61,6 +61,9 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 
 <section id="tab" hidden>
  <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="byhand">Add by hand</button></div>
+ <form id="hand" hidden><label>Address, static or pointer <input id="ha" class="m" placeholder="[[eboot.bin+1A2B30]+18]+4C" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <div class="two"><label>Type <select id="ht"></select></label><label id="hl">Bytes <input id="hn" inputmode="numeric" value="16"></label></div>
+  <div class="row"><button class="p">Add</button><button type="button" id="hx">Cancel</button></div></form>
  <p class="d" id="none">Press Keep on a result, then change or hold it here. Save makes memps find it by itself next time.</p>
  <div id="look" hidden style="margin-top:8px"><div class="row"><span class="d grow"></span><button class="s" id="lstop">Stop</button></div><div class="bar" style="margin-top:6px"><i></i></div></div>
  <p class="d" id="said" hidden></p>
@@ -68,7 +71,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </section>
 
 <section id="mem" class="wide" hidden>
- <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:170px" aria-label="Address" spellcheck="false"><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
+ <div class="row"><h2>Memory</h2><input id="ma" class="m" style="width:min(320px,100%)" aria-label="Address" spellcheck="false"><span id="ms"></span><button class="s" id="up">− 256</button><button class="s" id="dn">+ 256</button><span class="grow"></span><button class="s" id="mx">Close</button></div>
  <pre id="hex" class="m"></pre>
 </section>
 <section id="log" class="wide" hidden><div class="row"><h2 class="grow">Log</h2><button class="s" id="quit">Stop memps</button></div><pre class="m"></pre></section>
@@ -90,7 +93,7 @@ const act = f => async e => { e?.preventDefault?.(); try { await f(e); say(''); 
 const FIRST = [['exact', 'This value'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than'], ['unknown', 'Unknown value']];
 const NEXT = [['exact', 'This value'], ['changed', 'Has changed'], ['same', 'Has not changed'], ['up', 'Has gone up'], ['down', 'Has gone down'], ['up_by', 'Has gone up by'], ['down_by', 'Has gone down by'], ['between', 'Between'], ['greater', 'More than'], ['less', 'Less than']];
 const VALUE = ['exact', 'between', 'greater', 'less', 'up_by', 'down_by'], RAW = ['text', 'bytes'];
-let S = null, from = 0, seen = '', opsFor = '', mem = '', busy = false;
+let S = null, from = 0, seen = '', opsFor = '', mem = '', memAt = '0', busy = false;
 
 function ops() {
   const next = S?.scan.there, raw = RAW.includes(next ? S.scan.type : $('type').value), key = next + '|' + raw;
@@ -132,12 +135,13 @@ async function results() {
   if (!S.scan.there) return $('res').replaceChildren();
   const r = await api('/api/results?n=50&from=' + from), len = r.size;
   $('res').replaceChildren(r.count ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Address'), el('th', { className: 'was' }, 'Found as'), el('th', {}, 'Now'), el('th'))),
-    el('tbody', {}, ...r.items.map(i => el('tr', {}, el('td', {}, addr(i.a)), el('td', { className: 'was d' }, i.was), el('td', { className: 'v' + (i.now !== i.was ? ' g' : '') }, i.now ?? 'gone'),
+    el('tbody', {}, ...r.items.map(i => el('tr', {}, el('td', {}, addr(i.a, i.s)), el('td', { className: 'was d' }, i.was), el('td', { className: 'v' + (i.now !== i.was ? ' g' : '') }, i.now ?? 'gone'),
       el('td', { className: 'n' }, el('button', { className: 's', 'aria-label': 'Keep ' + i.a, onclick: act(() => api('/api/table/add', { a: i.a, type: S.scan.type, len, label: '' })) }, 'Keep')))))) : el('p', { className: 'd' }, 'Nothing fits any more. Undo goes one step back.'),
     ...(r.count > 50 ? [el('div', { className: 'row', style: 'margin-top:8px' }, el('button', { className: 's', disabled: !from, onclick: () => { from = Math.max(0, from - 50); tick(); } }, 'Back'),
       el('button', { className: 's', disabled: from + 50 >= r.count, onclick: () => { from += 50; tick(); } }, 'More'), el('span', { className: 'd' }, N.format(from + 1) + ' to ' + N.format(Math.min(from + 50, r.count)) + ' of ' + N.format(r.count)))] : []));
 }
-const addr = a => el('a', { className: 'm', tabIndex: 0, title: 'Show the memory here', onclick: () => { mem = a; $('ma').value = a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
+/* Green: static, the same place each time. */
+const addr = (a, s) => el('a', { className: 'm' + (s ? ' g' : ''), tabIndex: 0, title: s ? a + ', static' : 'Show the memory here', onclick: () => { mem = a; $('ma').value = s || a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, s || a);
 
 async function kept() {
   const T = await api('/api/table'), l = T.rows, b = $('t').tBodies[0], q = T.search;
@@ -155,10 +159,12 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
-    if (r.dataset.a !== i.a) { r.dataset.a = i.a; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a)); }
+    /* A pointer path is shown under the address it leads to now; a static one instead of it. */
+    const fix = i.way && !i.way.startsWith('['), where = i.a + i.way;
+    if (r.dataset.a !== where) { r.dataset.a = where; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a, fix && i.way)); r.querySelector('.pt').textContent = i.way && (!fix || i.a === '0') ? i.way : ''; }
     const sure = i.agree > i.saved / 2, sv = r.querySelector('.sv');
     sv.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure ? ' g' : ' w' : '');
     sv.textContent = !i.saved ? '' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree)' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '');
@@ -177,12 +183,11 @@ async function kept() {
   }
 }
 
-/* a few lines before it, too */
-const near = () => { let a; try { a = BigInt('0x' + mem.replace(/^0x/i, '')); } catch { throw new Error('not an address'); } return (a > 64n ? a - 64n : 0n).toString(16); };
 async function hex() {
   let r;
-  try { r = await api('/api/mem?a=' + near()); } catch (e) { $('hex').textContent = e.message; return; }
-  const b = r.b.match(/../g), at = BigInt('0x' + r.a), t = BigInt('0x' + mem.replace(/^0x/i, '')) - at, out = [];
+  try { r = await api('/api/mem?a=' + encodeURIComponent(mem)); } catch (e) { $('hex').textContent = e.message; return; }
+  const b = r.b.match(/../g), at = BigInt('0x' + r.a), t = BigInt('0x' + r.t) - at, out = [];
+  memAt = r.t; $('ms').textContent = r.s ? r.s === $('ma').value ? 'static' : r.s : r.t === mem ? '' : r.t; $('ms').className = 'm ' + (r.s ? 'g' : 'd');
   for (let i = 0; i < 256; i += 16) {
     const l = b.slice(i, i + 16);
     out.push(el('span', { className: 'z' }, (at + BigInt(i)).toString(16).padStart(10, '0') + '  '));
@@ -191,7 +196,7 @@ async function hex() {
   }
   $('hex').replaceChildren(...out);
 }
-const move = d => () => { mem = (BigInt('0x' + mem.replace(/^0x/i, '')) + BigInt(d)).toString(16); $('ma').value = mem; tick(); };
+const move = d => () => { mem = (BigInt('0x' + memAt) + BigInt(d)).toString(16); $('ma').value = mem; tick(); };
 $('up').onclick = move(-256); $('dn').onclick = move(256); $('mx').onclick = () => $('mem').hidden = true;
 $('ma').onchange = () => { mem = $('ma').value.trim(); tick(); };
 
@@ -205,7 +210,10 @@ $('leave').onclick = act(async () => { await api('/api/attach', { pid: 0 }); awa
 $('pause').onclick = act(() => api('/api/pause', { on: +!S.paused }));
 $('f').onsubmit = act(() => api('/api/scan', { first: +!S.scan.there, type: $('type').value, op: $('op').value, v: $('v').value, v2: $('v2').value, aligned: +$('al').checked, pause: +$('ps').checked }));
 $('stop').onclick = act(() => api('/api/scan/cancel', {})); $('undo').onclick = act(() => api('/api/scan/undo', {})); $('reset').onclick = act(() => api('/api/scan/reset', {}));
-$('byhand').onclick = act(async () => { const a = prompt('Address, in hex'); if (!a) return; const t = prompt('Type: i8 i16 i32 i64 f32 f64 text bytes', 'i32'); if (!t) return; await api('/api/table/add', { a: a.trim(), type: t.trim(), len: RAW.includes(t.trim()) ? prompt('How many bytes?', '16') : 0, label: '' }); });
+for (const o of $('type').options) $('ht').append(o.cloneNode(true));
+$('ht').onchange = () => $('hl').hidden = !RAW.includes($('ht').value); $('ht').onchange();
+$('byhand').onclick = () => { $('hand').hidden = !$('hand').hidden; if (!$('hand').hidden) $('ha').focus(); }; $('hx').onclick = () => $('hand').hidden = true;
+$('hand').onsubmit = act(async () => { await api('/api/table/add', { a: $('ha').value, type: $('ht').value, len: $('hn').value, label: '' }); $('ha').value = ''; $('hand').hidden = true; });
 $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick = act(() => api('/api/table/stop', {}));
 $('logb').onclick = act(async () => { $('log').hidden = !$('log').hidden; if (!$('log').hidden) $('log').lastElementChild.textContent = await api('/api/log'); });
 $('quit').onclick = act(async () => { if (confirm('Stop memps on the console? Held values are let go.')) await api('/api/quit', {}); });
