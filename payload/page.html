@@ -199,14 +199,16 @@ async function kept() {
     const fix = i.way && !i.way.startsWith('['), where = i.a + i.way;
     if (r.dataset.a !== where) { r.dataset.a = where; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a, fix && i.way)); r.querySelector('.pt').textContent = i.way && (!fix || i.a === '0') ? i.way : ''; }
     const sure = i.agree > i.saved / 2, sv = r.querySelector('.sv');
-    sv.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure ? ' g' : ' w' : '');
-    sv.textContent = !i.saved ? '' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree' + (i.all > i.saved ? ', ' + N.format(i.all) + ' kept' : '') + ')' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '') + (sure ? '' : '. Is the value wrong? Find it again, press Keep, and choose “This is … from last time” at its Save.');
+    sv.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure && !i.waits ? ' g' : ' w' : '');
+    sv.textContent = !i.saved ? '' : i.waits ? 'It has moved. Holding goes on when more than half of its ways agree (' + i.agree + ' of ' + i.saved + ' now).' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree' + (i.all > i.saved ? ', ' + N.format(i.all) + ' kept' : '') + ')' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '') + (sure ? '' : '. If the number is right, press Drop others. If it is wrong, find it again, press Keep, and choose “This is … from last time” at its Save.');
     /* Not saved: a new one, or one from last time that led to the wrong place? */
-    const others = l.filter(o => o.saved && o.type === i.type), k = i.saved ? 'saved' : q.busy + others.map(o => o.id + o.label).join('|');
+    const mixed = i.saved && i.a !== '0' && (i.agree < i.saved || i.all > i.saved), others = l.filter(o => o.saved && o.type === i.type), k = i.saved ? 'saved' + mixed + (mixed && q.busy) : q.busy + others.map(o => o.id + o.label).join('|');
     if (r.dataset.k !== k) {
       r.dataset.k = k; r.dataset.saved = i.saved;
       const go = same => act(() => same ? api('/api/table/same', { id: same, now: i.id, pause: +$('ps').checked }) : api('/api/table/save', { id: i.id, pause: +$('ps').checked }));
-      r.querySelector('.sb').replaceChildren(...(i.saved ? [] : !others.length ? [el('button', { className: 's', disabled: q.busy, onclick: go() }, 'Save')] :
+      r.querySelector('.sb').replaceChildren(...(mixed ? [el('button', { className: 's', disabled: q.busy, title: 'Keep only the ways that lead to this place now', onclick: act(async () => {
+        const o = rowsNow.find(o => o.id === i.id); if (o && confirm('Is ' + o.now + ' the right number in the game at this moment?\n\nOnly the ways that lead here now are kept, the others are forgotten. If the number is wrong, press Cancel: the right ways would be lost.')) await api('/api/table/trim', { id: i.id, pause: +$('ps').checked });
+      }) }, 'Drop others')] : i.saved ? [] : !others.length ? [el('button', { className: 's', disabled: q.busy, onclick: go() }, 'Save')] :
         [el('select', { className: 's', disabled: q.busy, 'aria-label': 'Save', onchange: e => { const v = e.target.value; e.target.value = ''; if (v) go(+v)(); } }, el('option', { value: '' }, 'Save…'), el('option', { value: '0' }, 'As a new one'), ...others.map(o => el('option', { value: o.id }, 'This is “' + (o.label || o.a) + '” from last time')))]));
     }
     const [lab, val, h] = r.querySelectorAll('input');

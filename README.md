@@ -60,7 +60,7 @@ An address is good until the game ends. **Save** looks for the way the game itse
 
 The first time, memps can find several ways and can't know which of them the game really uses. All are saved (up to 400,000), and next time the best 256 vote. If the wrong place wins, find the value once more, **Keep** it, and choose **Save… → This is "…" from last time**. The wrong ways are thrown out. It is the rescan of Cheat Engine: after two or three rounds only good ones are left.
 
-Nothing is written by itself: held values begin when you press the button. After an update of the game the ways may no longer fit; memps shows which version a value was saved with. The files are in `/data/memps/saved`, one for each title.
+Nothing is written by itself: held values begin when you press the button. When a held value moves, as while a level loads, memps waits until more than half of its ways agree before it writes again. After an update of the game the ways may no longer fit; memps shows which version a value was saved with. The files are in `/data/memps/saved`, one for each title.
 
 <img src="docs/images/saved.png" alt="A game opened again: the saved health was found and is held" width="100%">
 
@@ -110,6 +110,10 @@ Among so many numbers a lot point to the right place by chance. You can't see to
 4. memps follows every way it kept and throws out those that lead elsewhere. Values added with **Nearby** come along.
 
 Do this until the number is right by itself after two starts in a row.
+
+### 4. Drop what is right only sometimes
+
+Some ways lead there only while a menu is open or an enemy is near. The row then turns from green to yellow and back, though the address stays the same. While **the number is right**, press **Drop others**: only the ways that fit at this moment are kept. Do it in several situations, after loading a save, in another level, after changing weapons and back. Don't aim for a single way. A handful that always agree is best, since they check each other.
 
 ### What it looked like in a real PS5 game
 

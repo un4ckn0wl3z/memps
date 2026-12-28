@@ -283,6 +283,7 @@ static void table(req_t *q, const char *what) {
         if (form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form(q->body, "label", s, 64) >= 0 && abs(d) <= NEAR_MAX) rc = table_near(id, d, t, form_int(q->body, "len", 1), s) > 0 ? 0 : -1;
     } else if (!strcmp(what, "save")) rc = table_save(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
     else if (!strcmp(what, "same")) rc = table_same(id, form_int(q->body, "now", 0), form_int(q->body, "pause", 0) && !stopped, err, sizeof err) < 0 ? -1 : 0;
+    else if (!strcmp(what, "trim")) rc = table_trim(id, form_int(q->body, "pause", 0) && !stopped, err, sizeof err);
     else if (!strcmp(what, "stop")) { ptr_cancel(); rc = 0; }
     else if (!strcmp(what, "holdsaved")) { snprintf(err, sizeof err, "none of the saved values is there yet; go on in the game a little"); rc = table_hold_saved() < 0 ? -1 : 0; }
     else if (form(q->body, "v", s, sizeof s) < 0) snprintf(err, sizeof err, "that is too long");

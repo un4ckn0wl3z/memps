@@ -135,6 +135,7 @@ int    table_near(int id, int d, int type, int len, const char *label);   /* the
 int    table_where(int id, uint64_t *addr, path_t *way, int *saved);       /* 0, or -1 */
 int    table_save(int id, int pause, char *err, size_t cap);
 int    table_same(int id, int now, int pause, char *err, size_t cap);
+int    table_trim(int id, int pause, char *err, size_t cap);              /* it is right now: drops the ways that lead elsewhere */
 int    table_hold_saved(void);
 int    table_add(int pid, uint64_t addr, int type, int len, const char *label);  /* its id, or -1 */
 int    table_set(int id, const char *v, char *err, size_t cap);

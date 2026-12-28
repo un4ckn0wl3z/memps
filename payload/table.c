@@ -18,6 +18,8 @@
 typedef struct {
     int      id, pid, type, len, hold, bad;
     uint64_t addr;      /* 0: a saved one that leads nowhere yet */
+    uint64_t held_at;   /* where the user, or most of its ways, said it is; nothing is held anywhere else */
+    int      waits;     /* held, but it moved and its ways don't agree yet */
     val_t    v;         /* what it is held at */
     int      has_v;     /* v is worth saving */
     char     label[64];
@@ -190,6 +192,10 @@ static void *hold(void *arg) {
             if (!r->hold) continue;
             /* A new level can move it. Nothing is written until all paths were asked again. */
             if (r->paths && r->addr && ptr_walk(r->pid, &r->best) != r->addr) { vote(r); continue; }
+            /* It moved, as when a level loads. The place that wins then can be wrong for a moment. */
+            r->waits = r->paths && r->addr != r->held_at && r->agree <= r->npaths / 2;
+            if (r->waits) continue;
+            r->held_at = r->addr;
             r->bad = poke(r, &r->v) != 0;
         }
         sys_write_together(0);
@@ -325,6 +331,7 @@ int table_set(int id, const char *s, char *err, size_t cap) {
     else if ((p = poke(r, &v))) snprintf(err, cap, p == REFUSED ? "the console refused to write; the Log says why" : "there is no data that can be changed at this address now");
     else {
         rc = 0;
+        r->held_at = r->addr;
         if (type_size(r->type)) { r->v = v; r->has_v = 1; if (r->paths) store(); }
         else if (r->hold) r->v = v;
         app_log("write: %llx = %s (%s)", (unsigned long long)r->addr, s, TYPE_NAMES[r->type]);
@@ -345,7 +352,8 @@ static int hold_row(row_t *r, int again) {
         r->has_v = 1;
     }
     r->hold = 1;
-    r->bad = 0;
+    r->bad = r->waits = 0;
+    r->held_at = again ? 0 : r->addr; /* from last time: only once most ways agree */
     return 0;
 }
 
@@ -353,7 +361,7 @@ int table_hold(int id, int on) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);
     int rc = -1;
-    if (r && !on) { r->hold = r->bad = 0; rc = 0; }
+    if (r && !on) { r->hold = r->bad = r->waits = 0; rc = 0; }
     else if (r && (rc = hold_row(r, 0)) == 0 && r->paths) store();
     pthread_mutex_unlock(&lock);
     return rc;
@@ -407,6 +415,7 @@ static void spread(row_t *r, const path_t *p, int n, int all, int pool) {
         row_t *o = &rows[i];
         if (o != r && (!was || o->pool != was)) continue;
         path_t *q = calloc(PATHS, sizeof *q);
+        uint64_t before = o->addr;
         if (!q) continue;
         memcpy(q, p, (size_t)n * sizeof *q);
         further(q, n, o->shift - shift);
@@ -418,7 +427,7 @@ static void spread(row_t *r, const path_t *p, int n, int all, int pool) {
         o->shift -= shift;
         snprintf(o->version, sizeof o->version, "%s", version);
         vote(o);
-        if (o != r) o->hold = 0;
+        if (o != r && o->addr != before) o->hold = 0;
     }
     if (was != pool) pool_drop(was);
 }
@@ -449,6 +458,7 @@ static int begin(row_t *r, int narrow, int pause, char *err, size_t cap) {
     snprintf(err, cap, "another one is being saved");
     return -1;
 }
+static int narrow(row_t *s, int pause, char *err, size_t cap);
 
 int table_save(int id, int pause, char *err, size_t cap) {
     pthread_mutex_lock(&lock);
@@ -478,6 +488,25 @@ int table_same(int id, int now, int pause, char *err, size_t cap) {
     s = find(id); /* it may have moved */
     s->hold = 0;
     s->addr = a;
+    return narrow(s, pause, err, cap);
+}
+
+/* The number is right now: keeps only the ways that lead there now. */
+int table_trim(int id, int pause, char *err, size_t cap) {
+    char ps[200];
+    ptr_state(ps, sizeof ps);
+    if (strstr(ps, "\"busy\":true")) { snprintf(err, cap, "another one is being saved"); return -1; }
+    pthread_mutex_lock(&lock);
+    row_t *r = find(id);
+    if (r && r->paths && r->addr && ptr_walk(r->pid, &r->best) == r->addr) { r->held_at = r->addr; return narrow(r, pause, err, cap); }
+    pthread_mutex_unlock(&lock);
+    snprintf(err, cap, "it has just moved; look at the number again");
+    return -1;
+}
+
+/* With the lock held; gives it back. Throws out the ways that don't lead to s->addr now. */
+static int narrow(row_t *s, int pause, char *err, size_t cap) {
+    uint64_t a = s->addr;
     *said = 0;
     if (s->pool && s->all > PATHS) return begin(s, 1, pause, err, cap);
     int n = 0, before = s->npaths;
@@ -585,8 +614,8 @@ char *table_json(size_t *len) {
         json_str(jl, sizeof jl, r->label);
         char way[160] = "";
         if (r->paths) path_text(&r->best, way, sizeof way); else mod_text(r->pid, r->addr, way, sizeof way);
-        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"now\":%s%s%s,\"saved\":%d,\"all\":%d,\"agree\":%d,\"steps\":%d,\"way\":\"%s\",\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
-                               r->id, (unsigned long long)r->addr, TYPE_NAMES[r->type], jl, r->hold ? "true" : "false", r->bad ? "true" : "false",
+        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"waits\":%s,\"now\":%s%s%s,\"saved\":%d,\"all\":%d,\"agree\":%d,\"steps\":%d,\"way\":\"%s\",\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
+                               r->id, (unsigned long long)r->addr, TYPE_NAMES[r->type], jl, r->hold ? "true" : "false", r->bad ? "true" : "false", r->hold && r->waits ? "true" : "false",
                                there ? "\"" : "", there ? jv : "null", there ? "\"" : "", r->paths ? r->npaths : 0, r->all > r->npaths ? r->all : r->npaths, r->agree, r->best.n, way, jw, r->version);
     }
     at += (size_t)snprintf(out + at, cap - at, "]}");
