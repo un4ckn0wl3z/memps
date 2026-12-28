@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 const int tr_stop_signal = SIGSTOP, tr_trap_signal = SIGTRAP, tr_mprotect = SYS_mprotect;
-static struct { int id, stopped; } t[256];
+static struct { int id, stopped; } t[256]; /* stopped 3: held */
 static int n;
 
 static int slot(int id) { for (int i = 0; i < n; i++) if (t[i].id == id) return i; if (n < 256) { t[n].id = id; t[n].stopped = 0; return n++; } return 0; }
@@ -62,11 +62,25 @@ int  tr_go(int pid, int lwp, int sig) {
     int i = slot(lwp);
     t[i].stopped = 0;
     int rc = ptrace(PTRACE_CONT, lwp, 0, (void *)(long)sig) == 0 ? 0 : -1;
-    for (int k = 0; k < n; k++) if (t[k].stopped && t[k].stopped != 2) { t[k].stopped = 0; ptrace(PTRACE_CONT, t[k].id, 0, 0); } /* those from tr_attach */
+    for (int k = 0; k < n; k++) if (t[k].stopped && t[k].stopped != 3) { t[k].stopped = 0; ptrace(PTRACE_CONT, t[k].id, 0, 0); } /* those from tr_attach */
     return rc;
 }
 int  tr_step(int pid, int lwp) { (void)pid; t[slot(lwp)].stopped = 0; return ptrace(PTRACE_SINGLESTEP, lwp, 0, 0) == 0 ? 0 : -1; }
 void tr_step_off(int lwp) { (void)lwp; }
+int tr_hold(int pid, int lwp) {
+    for (int i = 0; i < n; i++) {
+        int st;
+        if (t[i].stopped || t[i].id == lwp) continue;
+        syscall(SYS_tgkill, pid, t[i].id, SIGSTOP);
+        for (;;) {
+            if (waitpid(t[i].id, &st, __WALL) != t[i].id || !WIFSTOPPED(st)) break;
+            if (WSTOPSIG(st) == SIGSTOP) { t[i].stopped = 3; break; }
+            ptrace(PTRACE_CONT, t[i].id, 0, 0); /* it ran into the page, and will do so again */
+        }
+    }
+    return 0;
+}
+void tr_release(int pid) { (void)pid; for (int i = 0; i < n; i++) if (t[i].stopped == 3) { t[i].stopped = 0; ptrace(PTRACE_CONT, t[i].id, 0, 0); } }
 int  tr_halt(int pid, int lwp) { return (int)syscall(SYS_tgkill, pid, lwp, SIGSTOP); }
 
 void tr_detach(int pid) {

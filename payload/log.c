@@ -15,6 +15,9 @@ static FILE  *file;
 
 void log_open(const char *path) {
     pthread_mutex_lock(&lock);
+    char old[256];
+    snprintf(old, sizeof old, "%s.old", path); /* the one before may say why it ended */
+    rename(path, old);
     file = fopen(path, "w");
     pthread_mutex_unlock(&lock);
 }

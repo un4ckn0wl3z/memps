@@ -23,6 +23,8 @@ static int pt(int what, int id, void *addr, int data) {
     return rc;
 }
 
+static int held[1024], nheld;
+
 static int wait_for(int pid, int ms, int *status) {
     for (int us = 0;; us += us < 2000 ? 50 : 500) {
         int r = waitpid(pid, status, WNOHANG | WUNTRACED);
@@ -37,6 +39,7 @@ int tr_attach(int pid, int *lwp) {
     int st;
     pthread_mutex_lock(&identity);
     ptrace_let_go();
+    nheld = 0;
     traced_pid = pid; /* no other writing as a debugger meanwhile */
     pthread_mutex_unlock(&identity);
     if (pt(PT_ATTACH, pid, NULL, 0) != 0) { app_log("watch: can't attach (%s)", strerror(errno)); traced_pid = 0; return -1; }
@@ -50,6 +53,7 @@ int tr_attach(int pid, int *lwp) {
 }
 
 void tr_detach(int pid) {
+    tr_release(pid);
     app_continue(pid);
     if (pt(PT_DETACH, pid, NULL, 0) != 0) app_log("watch: the game could not be let go (%s)", strerror(errno));
     traced_pid = 0;
@@ -57,6 +61,7 @@ void tr_detach(int pid) {
 
 int tr_wait(int pid, int ms, tr_ev *e) {
     int st, r = wait_for(pid, ms, &st);
+    if (r < 0) { traced_pid = 0; nheld = 0; } /* it is gone */
     if (r != 1) return r;
     struct ptrace_lwpinfo li;
     memset(&li, 0, sizeof li);
@@ -72,6 +77,47 @@ int  tr_go(int pid, int lwp, int sig) { (void)lwp; return pt(PT_CONTINUE, pid, (
 int  tr_step(int pid, int lwp) { (void)pid; return pt(PT_STEP, lwp, (void *)1, 0); }
 void tr_step_off(int lwp) { pt(PT_CLEARSTEP, lwp, NULL, 0); }
 int  tr_halt(int pid, int lwp) { (void)lwp; return kill(pid, SIGSTOP); }
+
+/* As ps5debug-NG does it: a game has a hundred threads, and while the page is open for one of them the
+ * others would write to it unseen, or stop the game again before the one has done its step. */
+int tr_hold(int pid, int lwp) {
+    static int all[1024];
+    int bad = 0;
+    pthread_mutex_lock(&identity);
+    if (kernel_set_ucred_authid(getpid(), AUTHID_DEBUGGER) != 0) bad = 1;
+    int n = bad ? 0 : (int)__crt_syscall(SYS_ptrace, PT_GETNUMLWPS, pid, NULL, 0);
+    if (n > 1024) n = 1024;
+    memset(all, 0, sizeof all);
+    if (n > 0) n = (int)__crt_syscall(SYS_ptrace, PT_GETLWPLIST, pid, all, n);
+    /* An error comes back as a small number, too. So the thread that is known has to be in the list. */
+    int known = 0;
+    for (int i = 0; i < n && i < 1024; i++) known |= all[i] == lwp;
+    if (n <= 0 || n > 1024 || !known) bad = 1;
+    for (int i = 0; !bad && i < n && nheld < 1024; i++) {
+        int there = all[i] == lwp;
+        for (int k = 0; k < nheld && !there; k++) there = held[k] == all[i];
+        if (there) continue;
+        errno = 0;
+        long rc = __crt_syscall(SYS_ptrace, PT_SUSPEND, all[i], NULL, 0);
+        if (rc == 0) held[nheld++] = all[i];
+        else if (rc != ESRCH && errno != ESRCH) bad = 1; /* that would be one that has just ended */
+    }
+    kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
+    pthread_mutex_unlock(&identity);
+    return bad ? -1 : 0;
+}
+void tr_release(int pid) {
+    (void)pid;
+    if (!nheld) return;
+    pthread_mutex_lock(&identity);
+    kernel_set_ucred_authid(getpid(), AUTHID_DEBUGGER);
+    int stay = 0;
+    for (int i = 0; i < nheld; i++) { long rc = __crt_syscall(SYS_ptrace, PT_RESUME, held[i], NULL, 0); if (rc != 0 && rc != ESRCH && errno != ESRCH) held[stay++] = held[i]; }
+    kernel_set_ucred_authid(getpid(), AUTHID_SYSTEM);
+    pthread_mutex_unlock(&identity);
+    if (stay) app_log("watch: %d threads of the game could not be let go yet", stay);
+    nheld = stay;
+}
 
 int tr_get(int lwp, tr_regs *o) {
     struct reg r;

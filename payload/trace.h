@@ -13,6 +13,8 @@ int  tr_wait(int pid, int ms, tr_ev *e);        /* 1, 0: nothing happened, -1: t
 int  tr_go(int pid, int lwp, int sig);          /* on, after an event of that thread */
 int  tr_step(int pid, int lwp);                 /* one instruction of that thread */
 void tr_step_off(int lwp);
+int  tr_hold(int pid, int lwp);                 /* all threads but this one stay where they are, whatever goes on; the game has to stand still */
+void tr_release(int pid);
 int  tr_halt(int pid, int lwp);                 /* an event with tr_stop_signal will follow */
 int  tr_get(int lwp, tr_regs *r);
 int  tr_set(int lwp, const tr_regs *r);

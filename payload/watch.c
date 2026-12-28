@@ -36,19 +36,30 @@ static int         nseen, of, vlen;
 static uint64_t    vaddr;
 static char        said[200];
 
-/* Runs until the thread did its one instruction. What others do meanwhile is dealt with on the way. */
+/* Runs until the thread did its one instruction. The others are held, but some may have been about to report
+ * something; what they ran into, they will run into again. */
+static int halted; /* the stop signal came while a thread did its step */
 static int one_step(int pid, int lwp, uint64_t page) {
     tr_ev e;
     if (tr_step(pid, lwp) != 0) return -1;
-    for (int i = 0; i < 200; i++) {
+    for (int quiet = 0, events = 0; quiet < 100 && events < 4000;) {
         int r = tr_wait(pid, 20, &e);
         if (r < 0) return -1;
-        if (!r) continue;
+        if (!r) { quiet++; continue; }
+        events++;
         if (e.lwp == lwp && e.sig == tr_trap_signal) { tr_step_off(lwp); return 0; }
         int ours = (e.guard && (e.addr & ~(uint64_t)(SYS_PAGE - 1)) == page) || e.sig == tr_stop_signal || e.sig == tr_trap_signal;
+        if (e.sig == tr_stop_signal) halted = 1;
+        if (e.lwp == lwp && e.sig == tr_stop_signal) { if (tr_step(pid, lwp) != 0) return -1; continue; } /* once more */
         if (e.lwp == lwp) { app_log("watch: signal %d instead of a step", e.sig); tr_step_off(lwp); return -2; }
         if (tr_go(pid, e.lwp, ours ? 0 : e.sig) != 0) return -1;
     }
+    /* It didn't come back, so stop it by force: a running game can't be put right. */
+    app_log("watch: a step took too long");
+    tr_step_off(lwp);
+    tr_release(pid);
+    tr_halt(pid, lwp);
+    for (int i = 0; i < 50; i++) if (tr_wait(pid, 20, &e) == 1) break;
     return -1;
 }
 
@@ -85,6 +96,14 @@ static int width(int pid, uint64_t rip, int none) {
     return none;
 }
 
+/* With all other threads held meanwhile. */
+static int protect_alone(int pid, int lwp, uint64_t gadget, uint64_t page, int prot) {
+    if (tr_hold(pid, lwp) != 0) app_log("watch: the other threads could not be held");
+    int rc = protect(pid, lwp, gadget, page, prot);
+    tr_release(pid);
+    return rc;
+}
+
 static uint64_t value(int pid, uint64_t a, int len) { uint64_t v = 0; sys_read(pid, a, &v, (size_t)len); return v; }
 
 static void saw(const tr_regs *r, uint64_t was, uint64_t is) {
@@ -112,7 +131,8 @@ static const char *session(const job_t *j) {
     int open = tr_prot(pid, page), shut = open & ~W;
     if (!open) return "the page can't be written to anyway";
     if (tr_attach(pid, &lwp) != 0) return "the console didn't let memps be the debugger; the Log says why";
-    if (protect(pid, lwp, gadget, page, shut) == 0) closed = 1; else bad = "the page could not be made read-only";
+    if (tr_hold(pid, lwp) != 0) { tr_detach(pid); return "the game's threads could not be held; nothing was changed"; }
+    if (protect_alone(pid, lwp, gadget, page, shut) == 0) closed = 1; else bad = "the page could not be made read-only";
     struct timespec t0, t;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     if (closed && tr_go(pid, lwp, 0) != 0) { bad = "the game doesn't go on"; gone = 1; }
@@ -132,33 +152,45 @@ static const char *session(const job_t *j) {
             continue;
         }
         atomic_fetch_add(&faults, 1);
+        if (tr_hold(pid, lwp) != 0) { bad = "the game's threads could not be held"; break; }
         tr_regs regs;
         int near = e.addr < j->addr + (uint64_t)j->len && e.addr + 64 > j->addr, hit = 0;
         uint64_t was = 0;
         if (near && tr_get(lwp, &regs) == 0 && e.addr + (uint64_t)width(pid, regs.rip, j->len) > j->addr) { hit = 1; was = value(pid, j->addr, j->len); }
-        if (protect(pid, lwp, gadget, page, open) != 0 || one_step(pid, lwp, page) == -1) { bad = "the game could not be led past a write"; break; }
+        if (protect(pid, lwp, gadget, page, open) != 0) { bad = "the page could not be opened for a write"; break; }
+        closed = 0;
+        if (one_step(pid, lwp, page) == -1) { bad = "the game could not be led past a write"; break; }
         if (hit) { hits++; saw(&regs, was, value(pid, j->addr, j->len)); }
         if (protect(pid, lwp, gadget, page, shut) != 0) { bad = "the page could not be made read-only again"; break; }
+        closed = 1;
+        tr_release(pid);
         if (tr_go(pid, lwp, 0) != 0) { bad = "the game doesn't go on"; gone = 1; }
     }
+    tr_release(pid); /* after a mistake; nothing is held otherwise */
     if (gone && !sys_alive(pid)) return bad;
     /* Leave it as it was. After the time ran out the game is running, so it has to stop once more. */
-    int still = !closed; /* it never ran */
-    if (!still) tr_go(pid, lwp, 0); /* in case it stands still after a mistake; does nothing otherwise */
+    int still = !closed && bad; /* the page is open, and the game stands still */
+    if (bad) app_log("watch: %s, after %d writes", bad, atomic_load(&faults));
+    halted = 0;
+    if (!still) {
+        tr_go(pid, lwp, 0); /* in case it stands still after a mistake; does nothing otherwise */
+        tr_halt(pid, lwp);
+    }
     for (int k = 0; !still && k < 400; k++) {
-        if (k == 0 && tr_halt(pid, lwp) != 0) break;
         int r = tr_wait(pid, 20, &e);
         if (r < 0) return bad ? bad : "the game is gone";
         if (!r) continue;
         lwp = e.lwp;
         if (e.sig == tr_stop_signal) { still = 1; break; }
         int ours = e.guard && (e.addr & ~(uint64_t)(SYS_PAGE - 1)) == page;
-        if (ours && protect(pid, lwp, gadget, page, open) != 0) app_log("watch: the page didn't open");
+        if (ours && closed && protect_alone(pid, lwp, gadget, page, open) == 0) closed = 0;
+        if (halted) { still = 1; break; } /* the stop came while the page was opened */
         tr_go(pid, lwp, ours || e.sig == tr_trap_signal ? 0 : e.sig);
     }
-    if (closed && still && protect(pid, lwp, gadget, page, open) != 0) app_log("watch: the page stayed read-only; the game will crash");
+    if (closed && still && protect_alone(pid, lwp, gadget, page, open) == 0) closed = 0;
+    if (closed) app_log("watch: the page stayed read-only; the game will crash");
     /* Threads that had run into the closed page already have a signal waiting, which the game must not get. */
-    if (still && closed) {
+    if (still) {
         tr_go(pid, lwp, 0);
         for (int k = 0; k < 10; k++) {
             int r = tr_wait(pid, 20, &e);

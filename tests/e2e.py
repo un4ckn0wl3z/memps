@@ -309,6 +309,14 @@ try:
     l = L(); [P("del", id=q["id"]) for q in l]; check("all gone", L() == [] and not os.path.exists("/tmp/memps-host/saved/CUSA99999.patches") and T("hit")["health"] == hp - 7)
     im = [P("import", how=q["kind"], at=q["at"], was=q["was"], bytes=q["now"], name=q["name"]) for q in l]; check("from a file: in the list, off", [q[0] for q in im] == [200, 200] and [(q["name"], q["state"]) for q in L()] == [("Endless ammo", "off"), ("Pain is gain", "off")], (im, L())); check("twice is once", str(P("import", how="code", at=l[0]["at"], was=l[0]["was"], bytes=l[0]["now"], name="x")[1]) == "0" and len(L()) == 2)
     check("for another version: kept off", P("import", how="code", at=sh_, was="1122", bytes="9090", name="old")[0] == 200 and L()[2]["state"] == "other" and P("on", id=L()[2]["id"], v=1)[0] == 400 and "version" in P("on", id=L()[2]["id"], v=1)[1]); [P("del", id=q["id"]) for q in L()]; M("/api/table/del", id=i)
+    # ---- the same where other threads write to that page all the time, as in a real game ----
+    subprocess.run(["cc", "-O1", "-o", W + "/storm", ROOT + "/tests/storm.c", "-lpthread"], check=True)
+    for k in (2, 24):
+        m = start([W + "/storm", str(k)], TITLE_ID="CUSA00796"); at_ = m.stdout.readline().strip(); M("/api/attach", pid=m.pid); M("/api/table/add", a=at_, type="i32", label="ammo"); i = next(q["id"] for q in rows() if q["a"] == at_); http(9778, "/api/watch", {"id": i, "len": 4}, {"X-Memps": "1"}); time.sleep(1); n_ = []
+        for _ in range(3): m.stdin.write("s"); m.stdin.flush(); n_.append(m.stdout.readline().strip())
+        time.sleep(.3); http(9778, "/api/watch/stop", {}, {"X-Memps": "1"})
+        while http(9778, "/api/watch")[1]["busy"]: time.sleep(.05)
+        w = http(9778, "/api/watch")[1]; time.sleep(.3); check(f"who writes, with {k} other threads on the page", w["said"] == "Done." and [q["times"] for q in w["rows"]] == [3] and n_ == ["4999", "4998", "4997"] and w["faults"] > 50 and m.poll() is None and rows()[-1]["now"] == "4997", (w["said"], w["faults"], n_, m.poll())); end(m)
     # ---- to and from others ----
     m = maze("3", title="CUSA00790"); i = keep(m.at, "Gold “x”"); M("/api/table/set", id=i, v="1234"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); x = http(9778, "/api/table/export")[1]; end(m)
     check("export", x["title_id"] == "CUSA00790" and [(v["name"], v["type"], v["value"]) for v in x["values"]] == [("Gold “x”", "i32", "1234"), ("Beside", "i32", None)] and x["values"][0]["group"] == x["values"][1]["group"] > 0 and x["values"][1]["shift"] == 4 and all(w.startswith("[") for w in x["values"][0]["ways"]), x)

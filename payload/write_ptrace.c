@@ -20,8 +20,6 @@
 static int attached;    /* pid, or 0 */
 int paused_pid, traced_pid;
 
-long __crt_syscall(long, ...); /* in the SDK, in no header */
-
 int ptrace_as_debugger(int what, int pid, void *addr, int data) {
     if (kernel_set_ucred_authid(getpid(), AUTHID_DEBUGGER) != 0) return -1;
     errno = 0;

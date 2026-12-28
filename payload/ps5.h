@@ -26,4 +26,5 @@ extern int traced_pid; /* watch.c is its debugger just now, and there can be onl
 /* A game that was stopped by a signal is asleep for the system, too, until it is told to go on.
  * Without this it runs, but not all of it. */
 void app_continue(int pid);
+long __crt_syscall(long, ...); /* in the SDK, in no header */
 extern int paused_pid; /* stopped by the user: being let go must not wake it */
