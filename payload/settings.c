@@ -2,7 +2,9 @@
 #include "app.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 const way_t WRITE_WAYS[W_COUNT] = {
@@ -13,10 +15,18 @@ const way_t WRITE_WAYS[W_COUNT] = {
 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int way = W_AUTO;
+static int        way = W_AUTO;
+static atomic_int depth = 5, reach = 0x800;
 
-static int way_of(const char *id) {
-    for (int i = 0; i < W_COUNT; i++) if (!strcmp(id, WRITE_WAYS[i].id)) return i;
+int settings_depth(void) { return atomic_load(&depth); }
+int settings_reach(void) { return atomic_load(&reach); }
+
+/* With the lock held. */
+static int take(const char *key, const char *v) {
+    int n = atoi(v);
+    if (!strcmp(key, "write")) { for (int i = 0; i < W_COUNT; i++) if (!strcmp(v, WRITE_WAYS[i].id)) { way = i; return 0; } return -1; }
+    if (!strcmp(key, "depth") && n >= 1 && n <= PATH_MAX_STEPS) { atomic_store(&depth, n); return 0; }
+    if (!strcmp(key, "reach") && n >= 0x100 && n <= 0x4000) { atomic_store(&reach, n); return 0; }
     return -1;
 }
 
@@ -29,27 +39,25 @@ void settings_load(void) {
     pthread_mutex_lock(&lock);
     while (f && fgets(l, sizeof l, f)) {
         l[strcspn(l, "\r\n")] = 0;
-        int w = !strncmp(l, "write=", 6) ? way_of(l + 6) : -1;
-        if (w >= 0) way = w;
+        char *v = strchr(l, '=');
+        if (v) { *v++ = 0; take(l, v); }
     }
     if (f) fclose(f);
     sys_write_way(way);
-    app_log("setting: write=%s", WRITE_WAYS[way].id);
+    app_log("settings: write=%s depth=%d reach=%d", WRITE_WAYS[way].id, depth, reach);
     pthread_mutex_unlock(&lock);
 }
 
 int settings_set(const char *key, const char *value) {
-    int w = !strcmp(key, "write") ? way_of(value) : -1;
-    if (w < 0) return -1;
     char p[256], t[264];
     path(p, sizeof p);
     snprintf(t, sizeof t, "%s.new", p);
     pthread_mutex_lock(&lock);
-    way = w;
-    sys_write_way(way);
-    app_log("setting: write=%s", WRITE_WAYS[way].id);
+    if (take(key, value) != 0) { pthread_mutex_unlock(&lock); return -1; }
+    if (!strcmp(key, "write")) sys_write_way(way);
+    app_log("setting: %s=%s", key, value);
     FILE *f = fopen(t, "w");
-    int bad = !f || fprintf(f, "write=%s\n", WRITE_WAYS[way].id) < 0;
+    int bad = !f || fprintf(f, "write=%s\ndepth=%d\nreach=%d\n", WRITE_WAYS[way].id, depth, reach) < 0;
     if (f && fclose(f) != 0) bad = 1;
     if (bad || rename(t, p) != 0) app_log("setting: could not be kept for next time");
     pthread_mutex_unlock(&lock);
@@ -58,7 +66,7 @@ int settings_set(const char *key, const char *value) {
 
 int settings_json(char *out, size_t cap) {
     pthread_mutex_lock(&lock);
-    size_t n = (size_t)snprintf(out, cap, "{\"write\":\"%s\",\"auto\":\"%s\",\"ways\":[", WRITE_WAYS[way].id, WRITE_WAYS[sys_write_auto()].id);
+    size_t n = (size_t)snprintf(out, cap, "{\"write\":\"%s\",\"auto\":\"%s\",\"depth\":%d,\"reach\":%d,\"ways\":[", WRITE_WAYS[way].id, WRITE_WAYS[sys_write_auto()].id, depth, reach);
     pthread_mutex_unlock(&lock);
     for (int i = 0; i < W_COUNT && n < cap; i++)
         n += (size_t)snprintf(out + n, cap - n, "%s{\"id\":\"%s\",\"name\":\"%s\",\"about\":\"%s\"}", i ? "," : "", WRITE_WAYS[i].id, WRITE_WAYS[i].name, WRITE_WAYS[i].about);

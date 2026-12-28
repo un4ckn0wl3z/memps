@@ -436,9 +436,11 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
         if (!strcmp(p, "/api/settings")) {
-            char v[16] = "";
-            form(q->body, "write", v, sizeof v);
-            if (settings_set("write", v) == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, "there is no such setting");
+            static const char *const keys[] = { "write", "depth", "reach" };
+            char v[16];
+            int ok = 0;
+            for (int i = 0; i < 3; i++) if (form(q->body, keys[i], v, sizeof v) > 0) ok |= settings_set(keys[i], v) == 0;
+            if (ok) reply_text(q, 200, "ok"); else reply_text(q, 400, "there is no such setting");
             return;
         }
         if (!strcmp(p, "/api/quit")) { quit(q); return; }

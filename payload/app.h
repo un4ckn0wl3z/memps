@@ -57,6 +57,8 @@ long long sys_free_bytes(const char *path);
 
 /* ---- settings.c: kept in /data/memps/settings.txt ---- */
 void   settings_load(void);
+int    settings_depth(void);               /* pointers in a row, at most */
+int    settings_reach(void);               /* bytes from where a pointer leads */
 int    settings_json(char *out, size_t cap);
 int    settings_set(const char *key, const char *value); /* 0, or -1 when there is no such thing */
 
@@ -99,8 +101,8 @@ size_t scan_state(char *out, size_t cap);            /* JSON object */
 char  *scan_results(uint64_t from, int n, size_t *len); /* JSON; free it */
 
 /* ---- mod.c ---- */
-#define PATH_MAX_STEPS 5
-#define PATHS          256
+#define PATH_MAX_STEPS 7
+#define PATHS          256 /* that vote; the others wait in a file */
 typedef struct { char mod[40]; uint64_t base; int n; int32_t off[PATH_MAX_STEPS]; } path_t; /* a place in a module; then n times: follow, and add */
 mod_t *mod_list(int pid, int *n);                    /* sorted by address; free it */
 const mod_t *mod_in(const mod_t *m, int n, uint64_t addr);
@@ -111,7 +113,11 @@ int    addr_parse(const char *text, uint64_t *addr, path_t *p);
 
 /* ---- ptr.c ---- */
 uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */
-int    ptr_start(int pid, uint64_t addr, int pause, int id, void (*then)(int id, path_t *p, int n, const char *err));
+/* Looks for ways to addr, or, with a file `in` of an earlier search, keeps those of it that lead
+ * there now (and looks anew when none does). All of them go to the file `out` if there are more than
+ * PATHS; p has the best n of `all`. `before` is how many `in` had, 0 for a new search. */
+typedef struct { const char *err; const path_t *p; int n, all, before; } ptr_done_t;
+int    ptr_start(int pid, uint64_t addr, int pause, const char *in, const char *out, int id, void (*then)(int id, const ptr_done_t *r));
 void   ptr_cancel(void);
 void   ptr_stop(void);                               /* and waits for it */
 size_t ptr_state(char *out, size_t cap);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The payload's Linux build against processes of known content: every scan is worked out
 a second time here with numpy. HOST_FLAGS="-fsanitize=address,undefined -g" checks memory use."""
-import json, mmap, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import glob, json, mmap, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); W = tempfile.mkdtemp(prefix="memps-"); procs, fails = [], []
 def check(name, ok, extra=""):
@@ -187,7 +187,7 @@ try:
     check("typed in: static, pointers, other ways to write them", add(W1) == 200 and add(way) == 200 and add('"' + L1.lower().replace("+", '" + 0x')) == 200 and add(m.at) == 200, rows()); r = rows()
     check("they lead to the right places", [x["a"] for x in r] == [m.fixed, m.at, m.lib] and [x["saved"] for x in r] == [1, 1, 1], (r, m.at)); q = urllib.parse.quote
     v = M("/api/mem?a=" + q(way))[1]; check("the memory view takes them", v["t"] == m.at and v["s"] == "" and M("/api/mem?a=" + q(W1))[1]["s"] == W1, v)
-    for bad in ("nothing.prx+10", "[2a3f0010]+18", "[eboot.bin+10", "eboot.bin+10]+4", "eboot.bin+xyz", "+10", "[[[[[[eboot.bin+1]]]]]]", "eboot.bin+1+2", "[eboot.bin+10]+fffffffff", "x" * 290, "[]", "", "]"): add(bad) == 400 or check("refused: " + bad, False)
+    for bad in ("nothing.prx+10", "[2a3f0010]+18", "[eboot.bin+10", "eboot.bin+10]+4", "eboot.bin+xyz", "+10", "[[[[[[[[eboot.bin+1]]]]]]]]", "eboot.bin+1+2", "[eboot.bin+10]+fffffffff", "x" * 290, "[]", "", "]"): add(bad) == 400 or check("refused: " + bad, False)
     check("nonsense is refused", len(rows()) == 3)
     for x in rows(): M("/api/table/del", id=x["id"])
     end(m); m = maze("3", "lib"); i = keep(m.at, "Far"); M("/api/table/save", id=i); searched(); w1 = rows()[0]["way"]; end(m); m = maze("3", "lib"); r = rows(); check("a path that begins in a library", "libgame.so+" in w1 and r[0]["a"] == m.at, (w1, r, m.at)); M("/api/table/del", id=r[0]["id"]); end(m)
@@ -195,13 +195,21 @@ try:
     m = maze("2", "hidden", title="CUSA00778"); i = keep(m.at); M("/api/table/save", id=i); said = searched(); check("no way to it: says so, saves nothing", "no way" in said and not rows()[0]["saved"], said); end(m)
     m = maze("3", "decoys"); i = keep(m.at, "HP"); M("/api/table/save", id=i); searched(); n1 = rows()[0]["saved"]; end(m)
     m = maze("3", "elsewhere"); r = rows()[0]; check("wrong ways can win at first", r["a"] != m.at and r["now"] == "5" and n1 > 40, (r, n1))
-    k = keep(m.at); M("/api/table/same", id=r["id"], now=k); r = rows(); check("the user puts it right", len(r) == 1 and r[0]["a"] == m.at and r[0]["label"] == "HP" and 0 < r[0]["saved"] < n1 and r[0]["agree"] == r[0]["saved"], r); end(m)
+    k = keep(m.at); M("/api/table/same", id=r["id"], now=k); searched(); r = rows(); check("the user puts it right", len(r) == 1 and r[0]["a"] == m.at and r[0]["label"] == "HP" and 0 < r[0]["saved"] < n1 and r[0]["agree"] == r[0]["saved"], r); end(m)
     m = maze("3", "elsewhere"); r = rows(); check("and it stays right", len(r) == 1 and r[0]["a"] == m.at, r)
     M("/api/table/label", id=r[0]["id"], v="Hit points\nrow i32 4 - - x"); end(m); m = maze("3"); r = rows(); check("names can't break the file", len(r) == 1 and r[0]["label"].startswith("Hit points"), r)
     M("/api/table/del", id=r[0]["id"]); end(m); m = maze("3", "big"); check("forgotten when removed", rows() == [] and not os.path.exists("/tmp/memps-host/saved/CUSA00777.txt"))
     i = keep(m.at); M("/api/table/save", id=i, pause=1); c = M("/api/table/save", id=i)[0]; M("/api/table/stop", x=1); said = searched(); check("one search at a time, and it can be stopped", c == 400 and ("stopped" in said or said.startswith("Saved")) and open(f"/proc/{m.pid}/stat").read().split(")")[1].split()[0] != "T", (c, said))
     M("/api/table/save", id=i); end(m); searched(); M("/api/attach", pid=0)
     open("/tmp/memps-host/saved/CUSA00777.txt", "w").write("path 5\nrow i32 4 - - ok\npath zz\nrow i32 9 - - bad\nrow i32 4 - zzzzzzzz two\npath ffffffffffffff 1 2 3 4 5 6 7\nrubbish\n" + "row " + "x" * 3000 + "\n"); m = maze("3"); r = rows(); check("a broken file does no harm", len(r) == 1 and r[0]["a"] == "0" and r[0]["now"] is None and M("/api/table/holdsaved", x=1)[0] == 200, r); end(m)
+    m = maze("4", "crowd", title="CUSA00780"); i = keep(m.at, "Gold"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); r = rows(); F = lambda: glob.glob("/tmp/memps-host/saved/CUSA00780.*.ways")
+    check("more ways than can vote are kept in a file", r[0]["saved"] == 256 and r[0]["all"] > 3000 and r[1]["all"] == r[0]["all"] and len(F()) == 1, (r, F())); all_ = r[0]["all"]; end(m)
+    m = maze("4", "crowd2", title="CUSA00780"); r = rows(); wrong = r[0]["a"] != m.at and r[0]["now"] == "5" and r[0]["all"] == all_; k = keep(m.at); M("/api/table/same", id=r[0]["id"], now=k); said = searched(); r = rows()
+    check("the true one was among them, and those beside it follow", wrong and "are left" in said and [x["label"] for x in r] == ["Gold", "Beside"] and r[0]["a"] == m.at and int(r[1]["a"], 16) == int(m.at, 16) + 4 and 0 < r[0]["all"] < 200 and not F(), (wrong, said, r, F())); end(m)
+    m = maze("4", "crowd2", title="CUSA00780"); r = rows(); check("and next time both are found at once", r[0]["a"] == m.at and int(r[1]["a"], 16) == int(m.at, 16) + 4, r); end(m)
+    check("depth and distance", M("/api/settings", depth=3)[0] == 200 and M("/api/settings", reach=1024)[0] == 200 and M("/api/settings", depth=99)[0] == 400)
+    m = maze("4", title="CUSA00781"); i = keep(m.at); M("/api/table/save", id=i); check("too few pointers: not found, and says what may help", "Settings" in searched()); M("/api/settings", depth=7); M("/api/table/save", id=i); check("seven are enough", searched().startswith("Saved")); end(m); m = maze("4", title="CUSA00781"); check("and right", rows()[0]["a"] == m.at); end(m)
+    M("/api/settings", depth=5); M("/api/settings", reach=2048)
     M("/api/attach", pid=g[0]["pid"]); hp = T()["health"]; scan("exact", str(hp), type="i32", first=1); T("hit"); scan("exact", str(hp - 7)); r = found(); i = keep(r[0]["a"], "Health"); M("/api/table/save", id=i); s = searched(); T("new"); time.sleep(.1)
     for _ in range(80):
         if rows()[0]["now"] == "100": break

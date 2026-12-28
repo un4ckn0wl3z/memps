@@ -22,7 +22,7 @@ try:
         m = b.new_page(viewport={"width": 390, "height": 800}, device_scale_factor=2); m.goto("http://127.0.0.1:9778"); m.wait_for_selector("#t tbody tr"); m.screenshot(path=out + "/phone.png")
         assert m.evaluate("document.documentElement.scrollWidth") <= 390, "too wide for a phone"
         w.select_option("#op", "between"); assert w.is_visible("#v2"); w.click("#undo"); w.wait_for_timeout(500); w.click("#reset"); w.wait_for_timeout(500); w.select_option("#op", "unknown"); assert not w.is_visible("#v")
-        w.click("#go"); w.wait_for_function("document.querySelector('#go').textContent=='Next scan' && !document.querySelector('#go').disabled"); w.wait_for_timeout(600); w.click("text=More >> nth=-1"); w.wait_for_timeout(500); assert "51 to 100" in w.inner_text("#res")
+        w.click("#go"); w.wait_for_function("document.querySelector('#go').textContent=='Next scan' && !document.querySelector('#go').disabled"); w.wait_for_timeout(600); w.click("button:text-is('More')"); w.wait_for_timeout(500); assert "51 to 100" in w.inner_text("#res")
         w.fill("#ma", "2]"); w.press("#ma", "Enter"); w.wait_for_timeout(500); assert "not an address" in w.inner_text("#hex")
         t.kill(); t.wait(); t = game(); time.sleep(.5); w.click("#leave"); w.wait_for_selector(".proc"); w.click(".proc"); w.wait_for_selector("#t tbody tr"); w.wait_for_timeout(1300)
         assert w.input_value("#t .ed") == "100" and w.input_value("#t .lb") == "Health", w.inner_text("#tab"); w.click("#hs"); w.wait_for_timeout(1300); assert w.input_value("#t .ed") == "9999" and w.is_checked("#t input[type=checkbox]")

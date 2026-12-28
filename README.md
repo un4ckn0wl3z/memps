@@ -51,13 +51,13 @@ Results are kept in files in `/data/memps`, not in memory. An unknown value scan
 
 ## Save for next time
 
-An address is good until the game ends. **Save** looks for the way the game itself takes to the value: from a place that never moves, over up to five pointers. That stays good.
+An address is good until the game ends. **Save** looks for the way the game itself takes to the value: from a place that never moves, over a few pointers (five at most, or up to seven in **Settings**). That stays good.
 
 1. Find the value, **Keep** it, name it, set what you want, press **Save**.
 2. Next time, open the game in memps. The saved values are there. Press **Hold all saved** to set them as they were.
 3. A value that isn't loaded yet, in the menu for example, shows up as soon as it is.
 
-The first time, memps can find several ways and can't know which of them the game really uses. All are saved, and next time they vote. If the wrong place wins, find the value once more, **Keep** it, and choose **Save… → This is "…" from last time**. The wrong ways are thrown out. After one or two rounds only good ones are left.
+The first time, memps can find several ways and can't know which of them the game really uses. All are saved (up to 400,000), and next time the best 256 vote. If the wrong place wins, find the value once more, **Keep** it, and choose **Save… → This is "…" from last time**. The wrong ways are thrown out. It is the rescan of Cheat Engine: after two or three rounds only good ones are left.
 
 Nothing is written by itself: held values begin when you press the button. After an update of the game the ways may no longer fit; memps shows which version a value was saved with. The files are in `/data/memps/saved`, one for each title.
 
@@ -83,7 +83,7 @@ A game keeps what belongs together in one object. If the health is at offset `1A
 
 - **Green** is a static address, module + offset, in `eboot.bin` or in a library the game loaded. **Save** keeps it as it is.
 - Any other address is on the heap. **Save** runs a pointer scan, and the path is shown below the address.
-- **Add by hand** takes both, and the quotes that Cheat Engine puts around names: `"eboot.bin"+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`. Offsets are in hex, up to five pointers. What you add this way is saved at once.
+- **Add by hand** takes both, and the quotes that Cheat Engine puts around names: `"eboot.bin"+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`. Offsets are in hex, up to seven pointers. What you add this way is saved at once.
 - The memory view takes them, too.
 - *Dissect data/structures* is **Nearby**.
 

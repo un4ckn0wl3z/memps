@@ -23,6 +23,7 @@ typedef struct {
     char     label[64];
     path_t  *paths;     /* NULL: not saved */
     int      npaths, agree;
+    int      pool, shift, all; /* rows with one pool share their ways, each `shift` bytes further; all: how many are in its file */
     path_t   best;
     char     version[17]; /* of the game, when it was saved */
 } row_t;
@@ -31,7 +32,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static row_t    rows[ROWS];
 static int      count, last_id;
 static char     key[40], version[17]; /* the game that is open */
-static char     said[200]; /* how the last search went */
+static char     said[300]; /* how the last search went */
 
 static row_t *find(int id) {
     for (int i = 0; i < count; i++) if (rows[i].id == id) return &rows[i];
@@ -47,8 +48,21 @@ static void remove_row(row_t *r) {
 
 static void file_of(char *out, size_t cap) { snprintf(out, cap, "%s/saved/%s.txt", SYS_DATA_DIR, key); }
 
+/* The file of all ways of a pool, when there are more than vote. */
+static void pool_file(char *out, size_t cap, int pool) { snprintf(out, cap, "%s/saved/%s.%d.ways", SYS_DATA_DIR, key, pool); }
+static int pool_new(void) { int n = 0; for (int i = 0; i < count; i++) if (rows[i].pool > n) n = rows[i].pool; return n + 1; }
+static void pool_drop(int pool) { /* unless a row still uses it */
+    char p[256];
+    if (!pool || !*key) return;
+    for (int i = 0; i < count; i++) if (rows[i].pool == pool) return;
+    pool_file(p, sizeof p, pool);
+    unlink(p);
+}
+static void further(path_t *p, int n, int d) { for (int i = 0; i < n; i++) if (p[i].n) p[i].off[p[i].n - 1] += d; else p[i].base += (uint64_t)(int64_t)d; }
+
 /* row <type> <len> <version> <value in hex, or -> <name>
- * path <module>+<place in it> <distance>…   (0.2.0 left out the module when it was eboot.bin) */
+ * path <module>+<place in it> <distance>…   (0.2.0 left out the module when it was eboot.bin)
+ * pool <number> <shift> <ways in its file> */
 static int store(void) {
     char p[256], tmp[260];
     if (!*key) return -1;
@@ -70,6 +84,7 @@ static int store(void) {
             for (int d = 0; d < r->paths[k].n; d++) fprintf(f, " %x", (unsigned)r->paths[k].off[d]);
             fputc('\n', f);
         }
+        if (r->pool) fprintf(f, "pool %d %d %d\n", r->pool, r->shift, r->all);
     }
     int bad = fflush(f) != 0 || fsync(fileno(f)) != 0;
     bad |= fclose(f) != 0;
@@ -107,6 +122,8 @@ static void load(int pid) {
             memset(r->v.mask, 0xff, sizeof r->v.mask);
             r->has_v = strlen(hex) == (size_t)len * 2;
             for (int k = 0; k < len && r->has_v; k++) { unsigned b; if (sscanf(hex + k * 2, "%2x", &b) == 1) r->v.b[k] = (uint8_t)b; else r->has_v = 0; }
+        } else if (r && !strncmp(l, "pool ", 5)) {
+            if (sscanf(l, "pool %d %d %d", &r->pool, &r->shift, &r->all) != 3 || r->pool < 1 || r->all < 0) r->pool = r->shift = r->all = 0;
         } else if (r && !strncmp(l, "path ", 5) && r->npaths < PATHS) {
             path_t *q = &r->paths[r->npaths];
             char *s = l + 5, *e, *plus = strchr(s, '+');
@@ -265,8 +282,8 @@ int table_near(int id, int d, int type, int len, const char *label) {
         path_t *paths = out < 0 && count < ROWS ? malloc(PATHS * sizeof *paths) : NULL;
         if (paths) {
             memcpy(paths, r->paths, PATHS * sizeof *paths);
-            for (int i = 0; i < r->npaths; i++) { if (paths[i].n) paths[i].off[paths[i].n - 1] += d; else paths[i].base += (uint64_t)(int64_t)d; }
-            int n = r->npaths;
+            further(paths, r->npaths, d);
+            int n = r->npaths, pool = r->pool, shift = r->shift + d, all = r->all;
             r = &rows[count++];
             memset(r, 0, sizeof *r);
             out = r->id = ++last_id;
@@ -275,6 +292,9 @@ int table_near(int id, int d, int type, int len, const char *label) {
             r->len = len;
             r->paths = paths;
             r->npaths = n;
+            r->pool = pool;
+            r->shift = shift;
+            r->all = all;
             snprintf(r->version, sizeof r->version, "%s", version);
             snprintf(r->label, sizeof r->label, "%s", label);
             for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
@@ -363,9 +383,10 @@ int table_label(int id, const char *label) {
 int table_del(int id) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);
-    int saved = r && r->paths;
+    int saved = r && r->paths, pool = r ? r->pool : 0;
     if (r) remove_row(r);
     if (saved) store();
+    pool_drop(pool);
     pthread_mutex_unlock(&lock);
     return r ? 0 : -1;
 }
@@ -379,41 +400,72 @@ void table_clear(void) { /* what is saved stays in its file */
 
 /* ---------- saving ---------- */
 
-static void searched(int id, path_t *p, int n, const char *err) {
+/* The row's ways are now these; so are those of all rows beside it, each its distance further. */
+static void spread(row_t *r, const path_t *p, int n, int all, int pool) {
+    int was = r->pool, shift = r->shift;
+    for (int i = 0; i < count; i++) {
+        row_t *o = &rows[i];
+        if (o != r && (!was || o->pool != was)) continue;
+        path_t *q = calloc(PATHS, sizeof *q);
+        if (!q) continue;
+        memcpy(q, p, (size_t)n * sizeof *q);
+        further(q, n, o->shift - shift);
+        free(o->paths);
+        o->paths = q;
+        o->npaths = n;
+        o->all = all;
+        o->pool = pool;
+        o->shift -= shift;
+        snprintf(o->version, sizeof o->version, "%s", version);
+        vote(o);
+        if (o != r) o->hold = 0;
+    }
+    if (was != pool) pool_drop(was);
+}
+
+static void searched(int id, const ptr_done_t *d) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);
-    path_t *mine = !err && r ? malloc(PATHS * sizeof *mine) : NULL;
-    if (err) snprintf(said, sizeof said, "Not saved: %s", err);
-    else if (mine) {
-        memset(mine, 0, PATHS * sizeof *mine);
-        memcpy(mine, p, (size_t)n * sizeof *p);
-        free(r->paths);
-        r->paths = mine;
-        r->npaths = n;
-        snprintf(r->version, sizeof r->version, "%s", version);
+    if (d->err) snprintf(said, sizeof said, "Not saved: %s", d->err);
+    else if (r) {
+        spread(r, d->p, d->n, d->all, pool_new());
         if (!r->has_v && sys_read(r->pid, r->addr, r->v.b, (size_t)r->len) == (size_t)r->len) { r->v.type = r->type; r->v.len = r->len; memset(r->v.mask, 0xff, sizeof r->v.mask); r->has_v = 1; }
-        vote(r);
         if (store() != 0) snprintf(said, sizeof said, "Not saved: the console's disk can't be written to");
-        else snprintf(said, sizeof said, n == 1 ? "Saved, with one way to it. Whether it is right shows the next time." : "Saved, with %d ways to it. Which of them are right shows the next time.", n);
+        else if (d->before) snprintf(said, sizeof said, "Saved: %d of %d ways to it are left, the wrong ones are gone. Do the same after the next start or two of the game, until nearly all agree.", d->all, d->before);
+        else snprintf(said, sizeof said, d->all == 1 ? "Saved, with one way to it. Whether it is right shows the next time." : "Saved, with %d ways to it. Which of them are right shows the next time.", d->all);
     }
     pthread_mutex_unlock(&lock);
+}
+
+/* With the lock held; gives it back. `narrow`: begin with the ways that are known. */
+static int begin(row_t *r, int narrow, int pause, char *err, size_t cap) {
+    char in[256] = "", out[256];
+    int pid = r->pid, id = r->id;
+    uint64_t a = r->addr;
+    if (narrow && r->pool && r->all > PATHS) pool_file(in, sizeof in, r->pool);
+    pool_file(out, sizeof out, pool_new());
+    pthread_mutex_unlock(&lock);
+    if (ptr_start(pid, a, pause, in, out, id, searched) == 0) return 0;
+    snprintf(err, cap, "another one is being saved");
+    return -1;
 }
 
 int table_save(int id, int pause, char *err, size_t cap) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);
-    int pid = r ? r->pid : 0;
-    uint64_t a = r ? r->addr : 0;
     *said = 0;
+    if (r && r->addr) return begin(r, 0, pause, err, cap);
     pthread_mutex_unlock(&lock);
-    if (!a) { snprintf(err, cap, "there is no value at this place now"); return -1; }
-    if (ptr_start(pid, a, pause, id, searched)) { snprintf(err, cap, "another one is being saved"); return -1; }
-    return 0;
+    snprintf(err, cap, "there is no value at this place now");
+    return -1;
 }
 
-/* The kept row `now` is what the saved row `id` should have led to. Returns 0 when some of its
- * paths do; 1 when none does and a new search has begun. */
+/* The kept row `now` is what the saved row `id` should have led to. Its ways that lead elsewhere are
+ * thrown out, at once or, if there are many, in the background; when none is left, a new search begins. */
 int table_same(int id, int now, int pause, char *err, size_t cap) {
+    char ps[200];
+    ptr_state(ps, sizeof ps);
+    if (strstr(ps, "\"busy\":true")) { snprintf(err, cap, "another one is being saved"); return -1; }
     pthread_mutex_lock(&lock);
     row_t *s = find(id), *k = find(now);
     if (!s || !k || s == k || !s->paths || k->paths || s->type != k->type || !k->addr) {
@@ -422,29 +474,28 @@ int table_same(int id, int now, int pause, char *err, size_t cap) {
         return -1;
     }
     uint64_t a = k->addr;
-    int n = 0;
-    for (int i = 0; i < s->npaths; i++) if (ptr_walk(s->pid, &s->paths[i]) == a) s->paths[n++] = s->paths[i];
-    app_log("saved: %d of %d paths of “%s” were right", n, s->npaths, s->label);
+    remove_row(k);
+    s = find(id); /* it may have moved */
     s->hold = 0;
     s->addr = a;
-    if (n) {
-        s->npaths = n;
-        snprintf(s->version, sizeof s->version, "%s", version);
-        vote(s);
-        store();
-        snprintf(said, sizeof said, "Saved: %d of its ways to it stay, the wrong ones are gone", n);
-    }
-    remove_row(find(now)); /* s may move, so it isn't used below */
-    int pid = find(id)->pid;
+    *said = 0;
+    if (s->pool && s->all > PATHS) return begin(s, 1, pause, err, cap);
+    int n = 0, before = s->npaths;
+    path_t *p = calloc(PATHS, sizeof *p);
+    for (int i = 0; p && i < before; i++) if (ptr_walk(s->pid, &s->paths[i]) == a) p[n++] = s->paths[i];
+    app_log("saved: %d of %d paths of “%s” were right", n, before, s->label);
+    if (!n) { free(p); return begin(s, 0, pause, err, cap); }
+    spread(s, p, n, n, s->pool ? s->pool : pool_new());
+    free(p);
+    store();
+    snprintf(said, sizeof said, "Saved: %d of %d ways to it are left, the wrong ones are gone", n, before);
     pthread_mutex_unlock(&lock);
-    if (n) return 0;
-    if (ptr_start(pid, a, pause, id, searched)) { snprintf(err, cap, "another one is being saved"); return -1; }
-    return 1;
+    return 0;
 }
 
 char *table_json(size_t *len) {
     size_t cap = ROWS * 1700 + 1000, at = 0;
-    char *out = malloc(cap), ps[200], js[420];
+    char *out = malloc(cap), ps[200], js[620];
     if (!out) return NULL;
     ptr_state(ps, sizeof ps);
     pthread_mutex_lock(&lock);
@@ -462,9 +513,9 @@ char *table_json(size_t *len) {
         json_str(jl, sizeof jl, r->label);
         char way[160] = "";
         if (r->paths) path_text(&r->best, way, sizeof way); else mod_text(r->pid, r->addr, way, sizeof way);
-        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"now\":%s%s%s,\"saved\":%d,\"agree\":%d,\"steps\":%d,\"way\":\"%s\",\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
+        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"a\":\"%llx\",\"type\":\"%s\",\"label\":\"%s\",\"hold\":%s,\"bad\":%s,\"now\":%s%s%s,\"saved\":%d,\"all\":%d,\"agree\":%d,\"steps\":%d,\"way\":\"%s\",\"last\":\"%s\",\"version\":\"%s\"}", i ? "," : "",
                                r->id, (unsigned long long)r->addr, TYPE_NAMES[r->type], jl, r->hold ? "true" : "false", r->bad ? "true" : "false",
-                               there ? "\"" : "", there ? jv : "null", there ? "\"" : "", r->paths ? r->npaths : 0, r->agree, r->best.n, way, jw, r->version);
+                               there ? "\"" : "", there ? jv : "null", there ? "\"" : "", r->paths ? r->npaths : 0, r->all > r->npaths ? r->all : r->npaths, r->agree, r->best.n, way, jw, r->version);
     }
     at += (size_t)snprintf(out + at, cap - at, "]}");
     pthread_mutex_unlock(&lock);
