@@ -387,7 +387,7 @@ static void code_find(req_t *q) {
     uint64_t a = 0;
     if (form(q->body, "kind", kind, sizeof kind) < 0 || form(q->body, "v", v, sizeof v) < 0 || form(q->body, "with", with, sizeof with) < 0) err = "that is too long";
     else if (pid && !strcmp(kind, "refs")) { err = "that isn't an address"; if (place(q, q->body, "v", &a) == 0) rc = find_refs(pid, a, form_int(q->body, "span", 1), &err); }
-    else if (pid) rc = !strcmp(kind, "bytes") ? find_bytes(pid, v, &err) : find_field(pid, v, form_int(q->body, "access", 0), form_int(q->body, "size", 0), with, form_int(q->body, "within", 0x100), form_int(q->body, "same", 0), &err);
+    else if (pid) rc = !strcmp(kind, "bytes") ? find_bytes(pid, v, &err) : find_field(pid, v, form_int(q->body, "access", 0), form_int(q->body, "size", 0), with, form_int(q->body, "within", 0x100), form_int(q->body, "same", 0), form_int(q->body, "both", 0), &err);
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 

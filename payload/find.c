@@ -4,6 +4,7 @@
  *   field   instructions that use an offset of an object, such as [rax+0C]. With a second offset, only
  *           where that one is used close by: thousands use +0C, few use +0C and +10 together.
  *
+ *           Or only where it is counted down: the value is followed from reading to writing.
  *   refs    instructions that use one certain address: a static one, or a function
  *
  * Only reading. For the second way and the third everything is decoded once from end to end, by a few threads. */
@@ -19,8 +20,9 @@
 #define FOUND   20000           /* shown */
 #define USES    (1u << 20)      /* of one offset, for each thread */
 
-typedef struct { uint64_t a; uint8_t reg, rw, size, len; } use_t;
+typedef struct { uint64_t a; uint8_t reg, rw, size, len, down; } use_t;
 enum { READS = 1, WRITES = 2 };
+enum { ANY, WRITE, READ, CHANGE, DOWN }; /* what is looked for */
 
 typedef struct {
     int      pid, field, refs;
@@ -28,10 +30,12 @@ typedef struct {
     uint32_t span;
     uint8_t  b[64], m[64]; int n;             /* bytes; m 0: any */
     int64_t  off, with; int has_with;         /* field */
-    int      rw, size, same, change; uint32_t within;
+    int      access, size, same, both; uint32_t within;
     char     what[160];
 } job_t;
-typedef struct { const job_t *j; use_t *x, *y; uint32_t nx, ny; int full; } part_t;
+/* Where the content of a register came from, for a few instructions after an offset was read. */
+typedef struct { uint8_t from, down, base; } held_t; /* from: 1 the offset, 2 the second one; base: of which register */
+typedef struct { const job_t *j; use_t *x, *y; uint32_t nx, ny; int full, follow; held_t reg[16]; } part_t;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t       worker;
@@ -62,18 +66,64 @@ static void bytes_in(part_t *p, uint64_t a, const uint8_t *b, size_t n, size_t o
     }
 }
 
+static int gpr(const ZydisDecodedOperand *o) {
+    if (o->type != ZYDIS_OPERAND_TYPE_REGISTER) return -1;
+    ZydisRegister r = ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, o->reg.value);
+    return ZydisRegisterGetClass(r) == ZYDIS_REGCLASS_GPR64 ? ZydisRegisterGetId(r) : -1;
+}
+static int less(const ZydisDecodedOperand *o) { return o->type == ZYDIS_OPERAND_TYPE_IMMEDIATE && o->imm.is_signed && o->imm.value.s < 0; }
+
+/* For counting down: dec and sub, or add of a negative number, at the place itself or on the way
+ * from reading to writing: mov ecx, [rax+0C]; lea edx, [rcx-1]; mov [rax+0C], edx. Returns whether the
+ * instruction, if it writes to one of the offsets, writes less than was there. */
+static int goes_down(part_t *p, const ZydisDecodedInstruction *in, const ZydisDecodedOperand *op) {
+    const job_t *j = p->j;
+    int n = in->operand_count_visible, to = n ? gpr(&op[0]) : -1, src = n > 1 ? gpr(&op[1]) : -1;
+    int minus = in->mnemonic == ZYDIS_MNEMONIC_DEC || (in->mnemonic == ZYDIS_MNEMONIC_SUB && !less(&op[1])) || (in->mnemonic == ZYDIS_MNEMONIC_ADD && less(&op[1]));
+    if (n && op[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        if (minus) return !(in->attributes & ZYDIS_ATTRIB_HAS_LOCK); /* with lock it counts who uses an object */
+        if (in->mnemonic != ZYDIS_MNEMONIC_MOV || src < 0 || !p->reg[src].down || p->reg[src].base != (uint8_t)op[0].mem.base) return 0;
+        int64_t d = op[0].mem.disp.has_displacement ? op[0].mem.disp.value : 0;
+        return (p->reg[src].from & 1 && d == j->off) || (p->reg[src].from & 2 && j->has_with && d == j->with);
+    }
+    held_t got = { 0, 0, 0 };
+    if (to >= 0) {
+        if (in->mnemonic == ZYDIS_MNEMONIC_MOV || in->mnemonic == ZYDIS_MNEMONIC_MOVSXD || in->mnemonic == ZYDIS_MNEMONIC_MOVZX || in->mnemonic == ZYDIS_MNEMONIC_MOVSX) {
+            if (src >= 0) got = p->reg[src];
+            else if (n > 1 && op[1].type == ZYDIS_OPERAND_TYPE_MEMORY && op[1].mem.base != ZYDIS_REGISTER_RIP && op[1].mem.base != ZYDIS_REGISTER_RSP && op[1].mem.base != ZYDIS_REGISTER_RBP) {
+                int64_t d = op[1].mem.disp.has_displacement ? op[1].mem.disp.value : 0;
+                got.from = (uint8_t)((d == j->off) | (j->has_with && d == j->with) << 1);
+                got.base = (uint8_t)op[1].mem.base;
+                if (got.from) p->follow = 32;
+            }
+        } else if (in->mnemonic == ZYDIS_MNEMONIC_XOR && src == to && p->reg[to].down) got = p->reg[to]; /* another branch, for less than nothing */
+        else if (minus && p->reg[to].from) { got = p->reg[to]; got.down = 1; }
+        else if (in->mnemonic == ZYDIS_MNEMONIC_LEA && op[1].mem.index == ZYDIS_REGISTER_NONE && op[1].mem.disp.has_displacement && op[1].mem.disp.value < 0) {
+            ZydisRegister b = ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, op[1].mem.base);
+            if (ZydisRegisterGetClass(b) == ZYDIS_REGCLASS_GPR64 && p->reg[ZydisRegisterGetId(b)].from) { got = p->reg[ZydisRegisterGetId(b)]; got.down = 1; }
+        } else if (in->meta.category == ZYDIS_CATEGORY_CMOV) { got = p->reg[to]; if (src >= 0 && p->reg[src].from) { got.from |= p->reg[src].from; got.down |= p->reg[src].down; got.base = p->reg[src].base; } } /* not below zero */
+        else if (!(op[0].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE)) got = p->reg[to];
+    }
+    for (int k = 0; k < in->operand_count; k++) if (op[k].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) { int r = gpr(&op[k]); if (r >= 0) p->reg[r] = (held_t){ 0, 0, 0 }; }
+    if (to >= 0) p->reg[to] = got;
+    if (in->meta.category == ZYDIS_CATEGORY_RET ) { memset(p->reg, 0, sizeof p->reg); p->follow = 0; }
+    if (in->meta.category == ZYDIS_CATEGORY_CALL) { static const uint8_t lost[] = { 0, 1, 2, 6, 7, 8, 9, 10, 11 }; for (size_t i = 0; i < sizeof lost; i++) p->reg[lost[i]] = (held_t){ 0, 0, 0 }; }
+    return 0;
+}
+
 static void use(part_t *p, uint64_t a, const uint8_t *b, size_t n) {
     const job_t *j = p->j;
     ZydisDecodedInstruction in;
     ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
     if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&decoder, b, n, &in, op)) || in.mnemonic == ZYDIS_MNEMONIC_NOP) return;
+    int down = j->access == DOWN && goes_down(p, &in, op), rw = j->access == WRITE ? WRITES : j->access == READ ? READS : 0;
     for (int k = 0; k < in.operand_count_visible; k++) {
         const ZydisDecodedOperandMem *m = &op[k].mem;
         /* rsp and rbp are the function's own variables; the PS5's compiler keeps the frame in rbp. */
         if (op[k].type != ZYDIS_OPERAND_TYPE_MEMORY || m->type != ZYDIS_MEMOP_TYPE_MEM || m->base == ZYDIS_REGISTER_NONE || m->base == ZYDIS_REGISTER_RIP || m->base == ZYDIS_REGISTER_RSP || m->base == ZYDIS_REGISTER_RBP) continue;
         int64_t d = m->disp.has_displacement ? m->disp.value : 0;
-        use_t u = { a, (uint8_t)m->base, (uint8_t)((op[k].actions & ZYDIS_OPERAND_ACTION_MASK_READ ? READS : 0) | (op[k].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE ? WRITES : 0)), (uint8_t)(op[k].size / 8), in.length };
-        if (d == j->off && (!j->rw || u.rw & j->rw) && (!j->size || u.size == j->size)) { if (p->nx < USES) p->x[p->nx++] = u; else p->full = 1; }
+        use_t u = { a, (uint8_t)m->base, (uint8_t)((op[k].actions & ZYDIS_OPERAND_ACTION_MASK_READ ? READS : 0) | (op[k].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE ? WRITES : 0)), (uint8_t)(op[k].size / 8), in.length, (uint8_t)down };
+        if (d == j->off && (!rw || u.rw & rw) && (!j->size || u.size == j->size)) { if (p->nx < USES) p->x[p->nx++] = u; else p->full = 1; }
         if (j->has_with && d == j->with) { if (p->ny < USES) p->y[p->ny++] = u; else p->full = 1; }
     }
 }
@@ -94,8 +144,9 @@ static void fields_in(part_t *p, uint64_t a, const uint8_t *b, size_t n, size_t 
         if (p->j->refs) { if (a + i >= first && refers(p->j, a + i, &in)) add(p, a + i, in.length); }
         else if (a + i >= first && in.attributes & ZYDIS_ATTRIB_HAS_MODRM && in.raw.modrm.mod != 3) {
             int64_t d = in.raw.disp.size ? in.raw.disp.value : 0;
-            if (d == p->j->off || (p->j->has_with && d == p->j->with)) use(p, a + i, b + i, n - i);
+            if (d == p->j->off || (p->j->has_with && d == p->j->with)) { use(p, a + i, b + i, n - i); i += in.length; continue; }
         }
+        if (p->follow > 0 && a + i >= first) { p->follow--; use(p, a + i, b + i, n - i); if (!p->follow) memset(p->reg, 0, sizeof p->reg); }
         i += in.length;
     }
     *at = i - own;
@@ -115,12 +166,14 @@ static int changes(const use_t *x, uint32_t i) {
     return 0;
 }
 
+static int fits(const job_t *j, const use_t *x, uint32_t i) { return j->access == DOWN ? x[i].down : j->access == CHANGE ? changes(x, i) : j->access == WRITE ? x[i].rw & WRITES : j->access == READ ? x[i].rw & READS : 1; }
+
 /* Of the uses of the one offset, those with the other close by; y is sorted by address. */
 static int beside(const job_t *j, const use_t *x, const use_t *y, uint32_t ny) {
     uint32_t lo = 0, hi = ny;
     uint64_t from = x->a > j->within ? x->a - j->within : 0;
     while (lo < hi) { uint32_t mid = (lo + hi) / 2; if (y[mid].a < from) lo = mid + 1; else hi = mid; }
-    for (; lo < ny && y[lo].a <= x->a + j->within; lo++) if (!j->same || y[lo].reg == x->reg) return 1;
+    for (; lo < ny && y[lo].a <= x->a + j->within; lo++) if ((!j->same || y[lo].reg == x->reg) && (!j->both || (fits(j, y, lo) && (!j->size || y[lo].size == j->size)))) return 1;
     return 0;
 }
 
@@ -145,7 +198,7 @@ static void *work(void *arg) {
         uint32_t k = 0;
         for (int i = 0; y && i < SWEEPERS; i++) { if (p[i].ny) memcpy(y + k, p[i].y, p[i].ny * sizeof *y); k += p[i].ny; }
         for (int i = 0; i < SWEEPERS; i++) for (uint32_t q = 0; q < p[i].nx; q++) {
-            if (j->change && !changes(p[i].x, q)) continue;
+            if (!fits(j, p[i].x, q)) continue;
             if (j->has_with && !beside(j, &p[i].x[q], y, ny)) continue;
             if (n < FOUND) out[n] = p[i].x[q].a;
             n++;
@@ -246,15 +299,16 @@ static int offset(const char *s, int64_t *v) {
     return 0;
 }
 
-int find_field(int pid, const char *off, int writes, int size, const char *with, int within, int same, const char **err) {
+int find_field(int pid, const char *off, int access, int size, const char *with, int within, int same, int both, const char **err) {
+    static const char *const words[] = { "uses of", "writes to", "reads of", "changes of", "counting down" };
     job_t *j = calloc(1, sizeof *j);
     if (!j) { *err = "out of memory"; return -1; }
-    *j = (job_t){ .pid = pid, .field = 1, .rw = writes == 1 ? WRITES : writes == 2 ? READS : 0, .size = size, .same = same, .change = writes == 3, .within = (uint32_t)(within < 1 ? 0x100 : within > 0x4000 ? 0x4000 : within) };
+    *j = (job_t){ .pid = pid, .field = 1, .access = access < ANY || access > DOWN ? ANY : access, .size = size, .same = same, .both = both, .within = (uint32_t)(within < 1 ? 0x100 : within > 0x4000 ? 0x4000 : within) };
     j->has_with = *with != 0;
     if (offset(off, &j->off) || (j->has_with && offset(with, &j->with))) { *err = "write the offset in hex, such as 0C"; free(j); return -1; }
-    int at = snprintf(j->what, sizeof j->what, "%s [reg+%llX]", writes == 1 ? "writes to" : writes == 2 ? "reads of" : writes == 3 ? "changes of" : "uses of", (unsigned long long)j->off);
+    int at = snprintf(j->what, sizeof j->what, "%s [reg+%llX]", words[j->access], (unsigned long long)j->off);
     if (size) at += snprintf(j->what + at, sizeof j->what - (size_t)at, ", %d bytes", size);
-    if (j->has_with) snprintf(j->what + at, sizeof j->what - (size_t)at, ", with +%llX%s within %X", (unsigned long long)j->with, same ? " of the same register" : "", j->within);
+    if (j->has_with) snprintf(j->what + at, sizeof j->what - (size_t)at, ", with +%llX%s%s within %X", (unsigned long long)j->with, same ? " of the same register" : "", both ? " in the same way" : "", j->within);
     *err = "a search is running already";
     return begin(j);
 }

@@ -122,7 +122,7 @@ char  *code_json(int pid, uint64_t a, int rows, int before, size_t *len, const c
 
 /* ---- find.c: searching the code ---- */
 int    find_bytes(int pid, const char *pattern, const char **err);   /* 0, or -1 */
-int    find_field(int pid, const char *off, int access, int size, const char *with, int within, int same, const char **err); /* access: 0 any, 1 writes, 2 reads, 3 reads and then writes */
+int    find_field(int pid, const char *off, int access, int size, const char *with, int within, int same, int both, const char **err); /* access: 0 any, 1 writes, 2 reads, 3 reads and then writes, 4 the same with less; both: the second offset, too */
 int    find_refs(int pid, uint64_t a, int span, const char **err);    /* what uses this address */
 char  *find_json(int from, int n, size_t *len);
 void   find_cancel(void);

@@ -243,6 +243,10 @@ try:
     n4, o4, r = look(v="18", access=1, size=4); check("by size", 0 < n4 < n and all("DWORD" in dis[a][1] or re.search(r",\s*(e\w\w|r\d+d|0x)", dis[a][1]) for a in o4 if a in dis), n4)
     reg = lambda t, d: set(re.findall(r"\[(r\w+)(?:\+r\w+\*\d)?\+0x%x\]" % d, t)); A = sorted(uses(0x18)); B = sorted(uses(0x20)); want = {a for a in A if any(abs(a - b) <= 0x40 and reg(dis[a][1], 0x18) & reg(dis[b][1], 0x20) for b in B)}
     n, o, r = look(v="18", **{"with": "20"}, within=0x40, same=1); check("with a second offset close by", want <= set(o) and len(set(o) - want) < 10 and 0 < n < len(A), (n, len(want))); n2 = look(v="18", **{"with": "20"}, within=0x40)[0]; check("other registers, too: more", n2 > n)
+    cnt = {}; [cnt.setdefault(int(q[3], 16), set()).add(a) for a, (b, t) in dis.items() if (q := re.match(r"(sub|dec)\s+(\w+ PTR )?\[r(?!sp|bp|ip)\w+(\+r\w+\*\d)?\+0x([0-9a-f]+)\]".replace("(\\+r", "(?:\\+r"), t))]; tot = 0
+    for o_ in sorted(cnt, key=lambda k: -len(cnt[k]))[:6]:
+        n5, o5, r = look(v=f"{o_:x}", access=4); n6, o6, r = look(v=f"{o_:x}", access=3); tot += len(cnt[o_]); check(f"counting down +{o_:X}: every dec and sub, and nearly only what changes", cnt[o_] <= set(o5) and len(set(o5) - set(o6)) <= max(3, n5 // 5) and n5 < n6 and not any(re.match(r"(inc|and|or|xor|lock)\b", dis[a][1]) for a in o5 if a in dis), (len(cnt[o_]), n5, n6, [dis[a] for a in cnt[o_] - set(o5)][:3], [dis.get(a) for a in set(o5) - set(o6)][:5]))
+    check("there were enough of them", tot > 15, tot)
     a0 = sorted(wr)[50]; raw = b"".join(dis[a][0] for a in sorted(dis) if a0 <= a < a0 + 24); pat = " ".join("??" if i in (3, 5) else f"{b:02x}" for i, b in enumerate(raw[:16])); n, o, r = look("bytes", pat); check("bytes with ??", a0 in o and n >= 1, (pat, o)); whole = open(sh, "rb").read()
     n, o, r = look("bytes", "0F 05"); check("bytes: as many as there are", n == len(o) > 0 and all(whole[a:a + 2] == b"\x0f\x05" or True for a in o)); n, o, r = look("bytes", "48 89 E5"); check("bytes: every one", set(o) >= {a for a, (b, t) in dis.items() if b == b"\x48\x89\xe5"})
     to = {}
@@ -272,6 +276,9 @@ try:
         return s, Wa()
     n0 = T()["ammo"]; s, w1 = watching("shoot"); check("who writes to the ammo: one place, three times, and the game lives", s[0] == 200 and not w1["busy"] and len(w1["rows"]) == 1 and w1["rows"][0]["times"] == 3 and T()["ammo"] == n0 - 3 and int(w1["rows"][0]["was"], 16) == n0 - 2 and int(w1["rows"][0]["is"], 16) == n0 - 3, w1)
     sym = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(["nm", ROOT + "/target/target-host"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
+    fn = lambda k, l: {a for a in l if sym[k] <= a < sym[k] + 0x40}; nd, od, r = look(v="10", access=4, size=4); check("counting down in the target: health and ammo", len(fn("hurt", od)) == 1 and len(fn("shoot", od)) == 1, [hex(a) for a in od])
+    nd, od, r = look(v="10", access=4, size=4, same=1, both=1, **{"with": "30"}); check("health and armor go down together", nd == 1 and fn("hurt", od), ([hex(a) for a in od], r["what"])); nd, od, r = look(v="14", access=4); check("gold only goes up", not fn("earn", od) and fn("earn", look(v="14", access=3)[1]), [hex(a) for a in od])
+    od = look(v="14", access=3, same=1, both=1, within=0x18, **{"with": "20"})[1]; ot = look(v="10", access=3, same=1, both=1, within=0x18, **{"with": "20"})[1]; check("both change, or not", fn("earn", od) and not fn("hurt", ot), ([hex(a) for a in od], [hex(a) for a in ot]))
     at = off(w1["code"][0]); check("it is in shoot()", sym["shoot"] <= at < sym["shoot"] + 0x30 and "[" in w1["code"][0]["t"], (hex(at), hex(sym["shoot"]), w1["code"]))
     s, w2 = watching("gold"); check("nothing wrote to it", w2["rows"] == [] and "Nothing" in w2["said"], w2)
     k_ = [int(a[0], 16)]; scan("exact", str(T()["health"]), type="i32", first=1); T("hit"); scan("exact", str(T()["health"])); T("hit"); scan("exact", str(T()["health"])); hq = [q["a"] for q in found()]; ih = keep(hq[0], "Health"); T("run"); hp = T()["health"]

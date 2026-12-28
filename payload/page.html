@@ -112,10 +112,10 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <form id="gf" class="row"><label>Address of an object or a table <input id="ga" class="m" style="width:min(320px,100%)" placeholder="[eboot.bin+1A2B30]+0" spellcheck="false" autocapitalize="off" autocomplete="off"></label><button class="s">Show</button><span id="gm" class="d"></span></form>
  <div style="overflow-x:auto"><table id="gl" class="m"><tbody></tbody></table></div>
  <h3>Search the code</h3>
- <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="3">instructions that change an offset (count up or down)</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="refs">instructions that use an address</option><option value="bytes">bytes</option></select></label>
+ <form id="ff"><div class="row"><label>Look for <select id="fk"><option value="4">instructions that count an offset down</option><option value="3">instructions that change an offset, up or down</option><option value="1">instructions that write to an offset</option><option value="2">instructions that read an offset</option><option value="0">any use of an offset</option><option value="refs">instructions that use an address</option><option value="bytes">bytes</option></select></label>
   <label id="fa1" hidden>Address, static or of code <input id="fa" class="m" style="width:min(320px,100%)" placeholder="eboot.bin+1A2B30" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
   <label id="fo1">Offset <input id="fo" class="m" size="6" placeholder="0C" spellcheck="false" autocomplete="off"></label><label id="fs1">Size <select id="fs"><option value="0">any</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option></select></label>
-  <label id="fw1">and also uses <input id="fw" class="m" size="6" placeholder="10" spellcheck="false" autocomplete="off"></label><label id="fd1">within <input id="fd" class="m" size="5" value="100" spellcheck="false" autocomplete="off"></label><label id="fr1"><input type="checkbox" id="fr" checked> same register</label>
+  <label id="fw1">and also uses <input id="fw" class="m" size="6" placeholder="10" spellcheck="false" autocomplete="off"></label><label id="fd1">within <input id="fd" class="m" size="5" value="100" spellcheck="false" autocomplete="off"></label><label id="fr1"><input type="checkbox" id="fr" checked> same register</label><label id="fe1" title="The second offset is counted down, changed, written or read as well, not only used"><input type="checkbox" id="fe"> does the same to it</label>
   <label id="fb1" hidden style="flex:1">Bytes <input id="fb" class="m" placeholder="48 8B 40 ?? 89" spellcheck="false" autocomplete="off" autocapitalize="off"></label></div>
   <div class="row" style="margin-top:8px"><button class="p" id="fg">Search</button><button type="button" id="fx" hidden>Stop</button><span id="fm" class="d grow"></span></div></form>
  <div class="bar" id="fp" hidden style="margin-top:6px"><i></i></div>
@@ -517,7 +517,7 @@ async function around(a) {
 }
 let fFrom = 0, fTimer;
 const HEX = v => { const n = parseInt(v || '0', 16); return isNaN(n) ? 0 : n; };
-$('fk').onchange = () => { const k = $('fk').value; $('fb1').hidden = k !== 'bytes'; $('fa1').hidden = k !== 'refs'; for (const i of ['fo1', 'fs1', 'fw1', 'fd1', 'fr1']) $(i).hidden = k === 'bytes' || k === 'refs'; };
+$('fk').onchange = () => { const k = $('fk').value; $('fb1').hidden = k !== 'bytes'; $('fa1').hidden = k !== 'refs'; for (const i of ['fo1', 'fs1', 'fw1', 'fd1', 'fr1', 'fe1']) $(i).hidden = k === 'bytes' || k === 'refs'; };
 /* All instructions that use one address: for “Used in code” and “Who comes here”. */
 async function usedBy(a) {
   $('code').hidden = false; $('fk').value = 'refs'; $('fk').onchange(); $('fa').value = a; $('ff').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -534,7 +534,7 @@ async function foundList() {
 }
 $('ff').onsubmit = act(async () => {
   const k = $('fk').value; fFrom = 0;
-  await api('/api/code/find', k === 'bytes' ? { kind: k, v: $('fb').value } : k === 'refs' ? { kind: k, v: $('fa').value.trim() } : { kind: 'field', access: k, v: $('fo').value.trim(), size: $('fs').value, with: $('fw').value.trim(), within: HEX($('fd').value), same: +$('fr').checked });
+  await api('/api/code/find', k === 'bytes' ? { kind: k, v: $('fb').value } : k === 'refs' ? { kind: k, v: $('fa').value.trim() } : { kind: 'field', access: k, v: $('fo').value.trim(), size: $('fs').value, with: $('fw').value.trim(), within: HEX($('fd').value), same: +$('fr').checked, both: +$('fe').checked });
   await foundList();
 });
 $('fx').onclick = act(() => api('/api/code/stop', {})); $('fnb').onclick = act(() => { fFrom = Math.max(0, fFrom - 50); return foundList(); }); $('fnm').onclick = act(() => { fFrom += 50; return foundList(); });
