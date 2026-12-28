@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The page in a real browser, by hand (needs playwright): the practice target from the first scan
 to a held value. Leaves pictures in the folder given."""
-import os, shutil, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = sys.argv[1]
 game = lambda: subprocess.Popen([R + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"})
@@ -46,6 +46,13 @@ try:
         w.click("#nx"); w.click("#reset"); w.wait_for_timeout(600); w.select_option("#type", "all"); w.select_option("#op", "exact"); w.fill("#v", "1250"); w.click("#go"); w.wait_for_selector("text=/found in/"); w.wait_for_timeout(900)
         assert not w.is_visible("#sl"); w.select_option("#op", "same"); w.click("#go"); w.wait_for_timeout(1500); row = w.locator("#res tbody tr", has_text="also"); assert row.count() >= 1, w.inner_text("#res"); row.first.locator("select").select_option("i16"); w.wait_for_timeout(1500); assert row.first.locator("select").input_value() == "i16"
         w.select_option("#op", "up"); assert w.is_visible("#sl"); w.check("#si"); w.select_option("#op", "exact"); assert not w.is_visible("#sl"); w.select_option("#op", "same"); w.evaluate("window.scrollTo(0, 0)"); w.mouse.move(5, 5); w.wait_for_timeout(300); w.screenshot(path=out + "/all.png"); row.first.locator("text=Keep").click(); w.wait_for_timeout(1300); assert "i16" in w.inner_text("#t tbody tr >> nth=-1"), w.inner_text("#t")
+        w.click("#shb"); w.wait_for_selector("#shl input"); w.fill("#shg", "Practice, EU"); w.fill("#shn", "by me"); w.locator("#tab").screenshot(path=out + "/share.png")
+        with w.expect_download() as d: w.click("#shd")
+        f = d.value; assert f.suggested_filename == "CUSA99999_Practice_EU.memps.json", f.suggested_filename; f.save_as(out + "/x.memps.json"); j = json.load(open(out + "/x.memps.json")); assert j["format"] == "memps" and "Health" in [v["name"] for v in j["values"]], j
+        w.on("dialog", lambda q: q.accept())
+        while w.locator("#t tbody tr").count(): w.locator("#t tbody tr >> nth=0 >> button >> nth=-1").click(); w.wait_for_timeout(900)
+        w.set_input_files("#shf", out + "/x.memps.json"); w.wait_for_selector("text=/imported/"); assert "Note: by me" in w.inner_text("#shm") and " 0 values" not in " " + w.inner_text("#shm") and "there already" not in w.inner_text("#shm"), w.inner_text("#shm"); w.wait_for_timeout(1200); assert "Health" in [x.input_value() for x in w.query_selector_all("#t .lb")]; w.locator("#tab").screenshot(path=out + "/share2.png")
+        open(out + "/bad.json", "w").write("{}"); w.set_input_files("#shf", out + "/bad.json"); w.wait_for_selector("text=/isn.t a file from memps/"); w.click("#shx"); w.click("#sayx")
         w.click("#setb"); w.wait_for_selector(".way"); assert w.is_checked(".way >> nth=0 >> input") and "now dmap" in w.inner_text("#ways"); w.click("text=Debugger (ptrace)"); w.wait_for_timeout(400); assert w.is_checked(".way >> nth=2 >> input"); w.reload(); w.wait_for_timeout(500); w.click("#setb"); w.wait_for_selector(".way"); assert w.is_checked(".way >> nth=2 >> input"); w.locator("#set").screenshot(path=out + "/set.png")
         m.reload(); m.click("#setb"); m.wait_for_selector(".way"); m.wait_for_timeout(300); m.locator("#set").screenshot(path=out + "/set-phone.png"); assert m.evaluate("document.documentElement.scrollWidth") <= 390; w.click("#setx"); w.wait_for_timeout(300)
         w.click("#leave"); w.wait_for_selector(".proc"); errs = [e for e in errs if "status of 40" not in e]; assert not errs, errs; print("ok"); b.close()

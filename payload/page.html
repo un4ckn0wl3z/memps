@@ -31,6 +31,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
 #say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
+.btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
@@ -62,10 +63,15 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </section>
 
 <section id="tab" hidden>
- <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="byhand">Add by hand</button></div>
+ <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="byhand">Add by hand</button><button class="s" id="shb">Share</button></div>
  <form id="hand" hidden><label>Address, static or pointer <input id="ha" class="m" placeholder="[[eboot.bin+1A2B30]+18]+4C" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <div class="two"><label>Type <select id="ht"></select></label><label id="hl">Bytes <input id="hn" inputmode="numeric" value="16"></label></div>
   <div class="row"><button class="p">Add</button><button type="button" id="hx">Cancel</button></div></form>
+<div id="share" hidden><div class="row"><h3 class="grow">Share saved values</h3><button class="s" id="shx">Close</button></div>
+  <div id="shl"></div>
+  <div id="she" class="two" style="margin-top:10px"><label>Game <input id="shg" maxlength="80" placeholder="for example its name and region"></label><label>Note <input id="shn" maxlength="300" placeholder="what works, who made it"></label></div>
+  <div class="row"><button id="shd" class="p">Export to a file</button><label class="btn">Import a file<input type="file" id="shf" accept=".json,application/json"></label></div>
+  <p class="d" id="shm"></p></div>
  <p class="d" id="none">Press Keep on a result, then change or hold it here. Save makes memps find it by itself next time.</p>
  <div id="look" hidden style="margin-top:8px"><div class="row"><span class="d grow"></span><button class="s" id="lstop">Stop</button></div><div class="bar" style="margin-top:6px"><i></i></div></div>
  <p class="d" id="said" hidden></p>
@@ -340,6 +346,41 @@ $('ht').onchange = () => $('hl').hidden = !RAW.includes($('ht').value); $('ht').
 $('byhand').onclick = () => { $('hand').hidden = !$('hand').hidden; if (!$('hand').hidden) $('ha').focus(); }; $('hx').onclick = () => $('hand').hidden = true;
 $('hand').onsubmit = act(async () => { await api('/api/table/add', { a: $('ha').value, type: $('ht').value, len: $('hn').value, label: '' }); $('ha').value = ''; $('hand').hidden = true; });
 $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick = act(() => api('/api/table/stop', {}));
+/* A file for others who play the same game: names, types, values and pointer ways, readable for people, too. */
+let ex = null;
+async function shareList() {
+  ex = await api('/api/table/export');
+  $('shl').replaceChildren(...ex.values.map(v => el('label', {}, el('input', { type: 'checkbox', checked: true, value: v.id }), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
+  $('she').hidden = $('shd').hidden = !ex.values.length;
+  $('shm').textContent = ex.values.length ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
+}
+$('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
+$('shd').onclick = act(async () => {
+  const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => +i.value)); await 0;
+  ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has(v.id));
+  if (!l.length) throw new Error('Tick at least one value.');
+  const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
+    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })) };
+  const a = el('a', { download: ((ex.title_id || 'game') + '_' + (f.game || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + '.memps.json' }); a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2) + '\n'], { type: 'application/json' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
+  $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + ' exported.';
+});
+$('shf').onchange = act(async () => {
+  const file = $('shf').files[0]; if (!file) return;
+  let f; try { if (file.size > 4e6) throw 0; f = JSON.parse(await file.text()); } catch { throw new Error('This file can\'t be read.'); } finally { $('shf').value = ''; }
+  if (f?.format !== 'memps' || !Array.isArray(f.values)) throw new Error('This isn\'t a file from memps.');
+  if (f.format_version > 1) throw new Error('This file is from a newer memps. Update memps first.');
+  const now = await api('/api/table/export'), s = x => typeof x === 'string' ? x : '', gv = s(f.game_version);
+  if (s(f.title_id) !== now.title_id && !confirm('This file is for ' + (s(f.title_id) || 'an unknown game') + (s(f.game) ? ' (' + s(f.game).slice(0, 80) + ')' : '') + ', but the open game is ' + (now.title_id || 'unknown') + '. The same game from another region can still work, any other can\'t. Import it anyway?')) return;
+  const first = new Map(), bad = []; let n = 0, had = 0;
+  for (const v of f.values.slice(0, 256)) {
+    try {
+      const id = +await api('/api/table/import', { name: s(v.name).slice(0, 60), type: s(v.type), len: +v.len || SIZE[v.type] || 1, value: s(v.value), version: gv.slice(0, 16), ways: (Array.isArray(v.ways) ? v.ways : []).filter(w => typeof w === 'string').slice(0, 256).join('\n'), like: first.get(v.group)?.id || 0, shift: first.has(v.group) ? v.shift - first.get(v.group).shift | 0 : 0 });
+      if (!id) had++; else { n++; if (v.group && !first.has(v.group)) first.set(v.group, { id, shift: +v.shift || 0 }); }
+    } catch (e) { bad.push((s(v?.name) || 'a value') + ': ' + e.message); }
+  }
+  await shareList();
+  $('shm').textContent = [n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. It may lead to wrong places.' : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
+});
 async function settings() {
   const s = await api('/api/settings');
   $('ways').replaceChildren(...s.ways.map(w => el('label', { className: 'way' }, el('input', { type: 'radio', name: 'way', value: w.id, checked: w.id === s.write, onchange: act(async () => { try { await api('/api/settings', { write: w.id }); } finally { await settings(); } }) }), el('span', {}, el('b', {}, w.name + (w.id === 'auto' ? ' (now ' + s.auto + ')' : '')), el('span', { className: 'd' }, w.about)))));

@@ -126,6 +126,11 @@ size_t ptr_state(char *out, size_t cap);
 void   table_run(void);
 void   table_open(int pid, const char *title_id, const char *name, const char *version); /* with what was saved for it */
 int    table_add_path(int pid, const path_t *p, int type, int len, const char *label); /* saved at once */
+/* For others who play the same game: the saved rows with their ways, as JSON; free it. */
+char  *table_export(const char *title_id, size_t *len);
+/* One value of such a file. `like`: a row it lies beside, or 0; `shift` bytes further than the first of
+ * them. Nothing is written to the game. Its id, 0 when it is there already, or -1 when the list is full. */
+int    table_import(int pid, const path_t *p, int n, int type, int len, const char *label, const char *value, const char *version, int like, int shift);
 int    table_near(int id, int d, int type, int len, const char *label);   /* the same ways, d bytes further */
 int    table_where(int id, uint64_t *addr, path_t *way, int *saved);       /* 0, or -1 */
 int    table_save(int id, int pause, char *err, size_t cap);

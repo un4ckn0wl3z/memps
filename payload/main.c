@@ -36,7 +36,7 @@ typedef struct {
     char path[1024];
     char query[512];
     char head[REQ_CAP];
-    char body[8 * 1024];
+    char body[64 * 1024]; /* a value to import, with all its ways */
 } req_t;
 
 static int send_all(int fd, const void *p, size_t n) {
@@ -235,6 +235,30 @@ static void results(req_t *q) {
     free(b);
 }
 
+/* One value from another user's file. Answers with its id, or 0 when it was there already. */
+static void import(req_t *q) {
+    char type[8], label[64], v[300], ver[17], *ways = malloc(sizeof q->body);
+    path_t *p = calloc(PATHS, sizeof *p);
+    int t = -1, n = 0, bad = 0, id = -1;
+    if (ways && p && form(q->body, "type", type, sizeof type) == 1 && (t = type_of(type)) >= 0 && form(q->body, "name", label, sizeof label) >= 0
+        && form(q->body, "value", v, sizeof v) >= 0 && form(q->body, "version", ver, sizeof ver) >= 0 && form(q->body, "ways", ways, sizeof q->body) == 1) {
+        char *rest = ways, *one;
+        while ((one = strsep(&rest, "\n"))) {
+            uint64_t a;
+            if (!*one) continue;
+            if (n == PATHS || strlen(one) > 200 || addr_parse(one, &a, &p[n]) != 2) { bad = 1; break; }
+            n++;
+        }
+    } else bad = 1;
+    char out[16];
+    if (bad || !n) reply_text(q, 400, "this value can't be read");
+    else if (!current()) reply_text(q, 409, "choose a game first");
+    else if ((id = table_import(current(), p, n, t, form_int(q->body, "len", 1), label, v, ver, form_int(q->body, "like", 0), form_int(q->body, "shift", 0))) < 0) reply_text(q, 400, "the list is full, or the length is wrong");
+    else { snprintf(out, sizeof out, "%d", id); reply_text(q, 200, out); }
+    free(ways);
+    free(p);
+}
+
 static void table(req_t *q, const char *what) {
     char s[512], type[8], err[200] = "it isn't in the list any more";
     int id = form_int(q->body, "id", 0), rc = -1, t;
@@ -412,6 +436,17 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/table/export")) {
+        char title[12];
+        pthread_mutex_lock(&lock);
+        snprintf(title, sizeof title, "%s", game.title_id);
+        pthread_mutex_unlock(&lock);
+        size_t n;
+        char *b = table_export(title, &n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/settings")) {
         char b[2048];
         int n = settings_json(b, sizeof b);
@@ -434,6 +469,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/cancel")) { scan_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/scan/undo")) { if (scan_undo() == 0) reply_text(q, 200, "ok"); else reply_text(q, 409, "there is nothing to go back to"); return; }
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/table/import")) { import(q); return; }
         if (!strncmp(p, "/api/table/", 11)) { table(q, p + 11); return; }
         if (!strcmp(p, "/api/settings")) {
             static const char *const keys[] = { "write", "depth", "reach" };

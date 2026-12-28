@@ -493,6 +493,78 @@ int table_same(int id, int now, int pause, char *err, size_t cap) {
     return 0;
 }
 
+/* ---------- to and from others ---------- */
+
+char *table_export(const char *title_id, size_t *len) {
+    pthread_mutex_lock(&lock);
+    size_t cap = 400, at = 0;
+    for (int i = 0; i < count; i++) if (rows[i].paths) cap += 1200 + (size_t)rows[i].npaths * 160;
+    char *out = malloc(cap);
+    if (!out) { pthread_mutex_unlock(&lock); return NULL; }
+    at += (size_t)snprintf(out, cap, "{\"title_id\":\"%s\",\"version\":\"%s\",\"values\":[", title_id, version);
+    int any = 0;
+    for (int i = 0; i < count; i++) {
+        row_t *r = &rows[i];
+        if (!r->paths) continue;
+        char v[VAL_MAX * 3 + 8] = "", jv[VAL_MAX * 6 + 8], jl[400], way[160];
+        if (r->has_v) val_print(r->type, r->v.b, r->len, v, sizeof v);
+        json_str(jv, sizeof jv, v);
+        json_str(jl, sizeof jl, r->label);
+        at += (size_t)snprintf(out + at, cap - at, "%s{\"id\":%d,\"name\":\"%s\",\"type\":\"%s\",\"len\":%d,\"value\":%s%s%s,\"group\":%d,\"shift\":%d,\"kept\":%d,\"ways\":[", any++ ? "," : "",
+                               r->id, jl, TYPE_NAMES[r->type], r->len, r->has_v ? "\"" : "", r->has_v ? jv : "null", r->has_v ? "\"" : "", r->pool, r->shift, r->all > r->npaths ? r->all : r->npaths);
+        /* When most agree, the others are wrong and stay here. */
+        int sure = r->addr && r->agree > r->npaths / 2, k = 0;
+        for (int d = 0; d < r->npaths; d++) {
+            if (sure && ptr_walk(r->pid, &r->paths[d]) != r->addr) continue;
+            path_text(&r->paths[d], way, sizeof way);
+            at += (size_t)snprintf(out + at, cap - at, "%s\"%s\"", k++ ? "," : "", way);
+        }
+        if (!k) { path_text(&r->best, way, sizeof way); at += (size_t)snprintf(out + at, cap - at, "\"%s\"", way); }
+        at += (size_t)snprintf(out + at, cap - at, "]}");
+    }
+    at += (size_t)snprintf(out + at, cap - at, "]}");
+    pthread_mutex_unlock(&lock);
+    *len = at;
+    return out;
+}
+
+int table_import(int pid, const path_t *p, int n, int type, int len, const char *label, const char *value, const char *ver, int like, int shift) {
+    if (type_size(type)) len = type_size(type);
+    path_t *paths = len < 1 || len > VAL_MAX || n < 1 || n > PATHS ? NULL : calloc(PATHS, sizeof *paths);
+    if (!paths) return -1;
+    pthread_mutex_lock(&lock);
+    if (count == ROWS || !*key) { pthread_mutex_unlock(&lock); free(paths); return -1; }
+    int pool = pool_new();
+    const row_t *beside = find(like);
+    if (beside && beside->pool) pool = beside->pool; else shift = 0;
+    row_t *r = &rows[count++];
+    memset(r, 0, sizeof *r);
+    int id = r->id = ++last_id;
+    r->pid = pid;
+    r->type = type;
+    r->len = len;
+    r->paths = paths;
+    memcpy(paths, p, (size_t)n * sizeof *paths);
+    r->npaths = r->all = n;
+    r->pool = pool;
+    r->shift = shift;
+    val_t v;
+    if (*value && val_parse(type, value, &v) == 0 && v.len == len) { r->v = v; r->has_v = 1; }
+    size_t k = 0;
+    for (; *ver && k < sizeof r->version - 1; ver++) if ((*ver >= '0' && *ver <= '9') || *ver == '.') r->version[k++] = *ver;
+    snprintf(r->label, sizeof r->label, "%s", label);
+    for (char *c = r->label; *c; c++) if ((unsigned char)*c < ' ') *c = ' ';
+    vote(r);
+    for (int i = 0; i < count - 1; i++) {
+        const row_t *o = &rows[i];
+        if (!o->paths || o->type != type || o->len != len) continue;
+        if ((r->addr && o->addr == r->addr) || (!strcmp(o->label, r->label) && !memcmp(o->paths, paths, sizeof *paths))) { id = 0; break; }
+    }
+    if (!id) remove_row(r); else store();
+    pthread_mutex_unlock(&lock);
+    return id;
+}
+
 char *table_json(size_t *len) {
     size_t cap = ROWS * 1700 + 1000, at = 0;
     char *out = malloc(cap), ps[200], js[620];

@@ -38,6 +38,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Save | for the next time you play, by title; see below |
 | Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
 | Nearby | the object around a value as a table of offsets, live; see below |
+| Share | saved values as a JSON file, for others to import; see below |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
 
@@ -64,6 +65,106 @@ Nothing is written by itself: held values begin when you press the button. After
 <img src="docs/images/saved.png" alt="A game opened again: the saved health was found and is held" width="100%">
 
 <img src="docs/images/phone.png" alt="memps on a phone" width="300">
+
+## How a pointer is found, step by step
+
+**Why at all?** Each time a game starts, it asks the system for memory and gets it somewhere else. Your ammo was at `1034caa28c`, and next time it is at `103556eacc`. But the game finds it, too. It begins at a place that never moves, a variable inside `eboot.bin`, reads a pointer there, adds a fixed distance, reads the next pointer, and so on:
+
+```
+[[[eboot.bin+D6BAAA8]+620]+328]+C
+
+eboot.bin + D6BAAA8   static: the same place in the game's file each time
+   └─ holds a pointer to an object ──> + 620
+                                         └─ pointer ──> + 328
+                                                          └─ pointer ──> + C   the ammo
+```
+
+The addresses change, the distances don't. They come from the game's code, from something like `player->weapon->ammo.in_magazine`.
+
+### 1. Find the real value
+
+Scan until a few addresses are left. Usually one is the real value and the others are copies, for the display for example. A pointer to a copy is of no use, so find out first:
+
+1. **Keep** one and change it by a small amount, 24 to 25.
+2. Use the thing once in the game.
+3. The game goes on from 25, or the other addresses follow: it is the real one. It jumps back, or the game goes on from 24: a copy. Put the old value back and try the next.
+
+### 2. Save
+
+Name it, pause the game, press **Save**. memps now works backwards from the value:
+
+1. It reads all the game's data and looks for 8-byte numbers that point to the value or up to `800` bytes (hex) before it. An object begins before the things in it, so the difference is the offset.
+2. Is the pointer inside `eboot.bin` or one of the game's own `.prx` files? Then a way is complete. If not, its own address is the next target, and step 1 begins anew.
+3. That goes on for up to 5 pointers. For the last one only the modules are read.
+4. If nothing at all was found, it tries once more with `4000` bytes.
+
+Step by step the progress is shown, and the **Log** has the numbers. Up to 400,000 ways are kept, the closest distances first if there are more.
+
+### 3. Close the game, open it, throw out the wrong ones
+
+Among so many numbers a lot point to the right place by chance. You can't see today which ones, all of them fit. A new start shows it:
+
+1. **Close** the game for real, not just the home screen or rest mode. Open it, go to where the value exists, and choose the game in memps again.
+2. The best 256 ways vote on where the value is now. Wait until the row has settled; while a level loads it can be yellow.
+3. **The number is right:** nothing to do. **It is wrong:** find the value once more, **Keep** the real one (step 1), and at its **Save…** choose **This is "…" from last time**. Not *As a new one*, that would begin all over.
+4. memps follows every way it kept and throws out those that lead elsewhere. Values added with **Nearby** come along.
+
+Do this until the number is right by itself after two starts in a row.
+
+### What it looked like in a real PS5 game
+
+| | Ways |
+|---|---|
+| **Save**, 5 pointers, distance 800 | 126,201 |
+| First start after it: 5 of 256 agreed, the number was nonsense. Found again, *from last time* | 26 left |
+| Second start | 18 of 26 agree, the number is right without a scan |
+
+The ways that were left all ended in `+328]+C`. When many end alike, that part is most likely the game's real structure, and what differs is how it gets there. **Nearby** then showed the reserve ammo 4 bytes further, at `+328]+10`.
+
+### What the colours say
+
+| | |
+|---|---|
+| green, `18 of 26 ways agree` | more than half lead to the same place. Look whether the number is right all the same: wrong ways can agree, too |
+| yellow, `5 of 256 ways agree` | they lead all over the place. Still loading, or not narrowed down yet |
+| not there yet | no way leads to usable data; go on in the game |
+
+### When it doesn't work
+
+- **No way found, or none is left each time:** in **Settings**, take 7 pointers, or a distance of `1000`. It takes longer and finds more by chance, so narrow it down once more.
+- **It is right on some days only:** the value may be in a list whose order changes, such as inventory slots. Save it while the item is in its usual place.
+- **It follows the weapon you hold, or it doesn't:** both happen. Take the same weapon in your hands each time while you narrow it down. Stop holding the value before you change weapons.
+- **After an update of the game** the static part moves nearly always. Save it anew.
+- Some games scramble their pointers or keep numbers in their place. No pointer scan finds those.
+
+## Share with others
+
+**Share** next to the kept addresses writes saved values to a file, and reads the file of someone else. It is made for people who have the same game and use memps; no pointer search is needed on their side.
+
+- **Export:** tick the values, add the game's name and a note if you like. The file has names, types, values, and the ways to them, only those that agree. Nothing about you or your console is in it. Narrow a value down first, or you pass on wrong ways.
+- **Import:** open the game, press **Share → Import a file**. The values appear in the list. **Nothing is written to the game** until you change or hold one, so check the numbers first. memps says when the file is for another title or another version of the game.
+
+It is plain JSON, so you can read it, change it, and keep it on GitHub:
+
+```json
+{
+  "format": "memps",
+  "format_version": 1,
+  "game": "My game",
+  "title_id": "PPSA01234",
+  "game_version": "01.05",
+  "note": "SMG only",
+  "made_with": "memps 0.8.0",
+  "values": [
+    { "name": "SMG", "type": "i32", "value": "27", "group": 1, "shift": 0,
+      "ways": ["[[[eboot.bin+D6BAAA8]+620]+328]+C"] },
+    { "name": "SMG reserve", "type": "i32", "value": "174", "group": 1, "shift": 4,
+      "ways": ["[[[eboot.bin+D6BAAA8]+620]+328]+10"] }
+  ]
+}
+```
+
+`type` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `text` or `bytes` (these two need `len`). `value` is what **Hold all saved** sets, and may be `null`. Up to 256 `ways` per value. `group` and `shift` tell which values lie beside each other and how many bytes apart; they can be left out.
 
 ## Nearby: find the rest without searching
 
