@@ -36,6 +36,7 @@ try:
     l = M("/api/procs")[1]; g = [p for p in l if p["title_id"] == "CUSA99999"]
     check("the list shows games, not the system's processes", len(g) == 1 and not any(p["name"] in ("systemd", "bash", "python3") for p in l), l)
     check("a system process can't be opened", M("/api/attach", pid=os.getpid())[0] == 404)
+    a = M("/api/procs?all=1")[1]; check("all processes on request", len(a) > len(l) and any(p["system"] for p in a) and not g[0]["system"])
     check("no scan without a game", "choose a game" in scan("exact", "1", type="i32", first=1)["error"])
     check("open it", M("/api/attach", pid=g[0]["pid"])[0] == 200)
     s = scan("exact", "100", type="i32", first=1); T("hit"); s2 = scan("exact", "93"); T("hit"); s3 = scan("exact", "86")

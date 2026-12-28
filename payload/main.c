@@ -165,17 +165,17 @@ static void state(req_t *q) {
 }
 
 static void procs(req_t *q) {
-    int n = 0;
+    int n = 0, all = form_int(q->query, "all", 0);
     proc_t *p = sys_procs(&n);
     char *out = p ? malloc((size_t)n * 500 + 16) : NULL;
     if (!out) { free(p); reply_text(q, 500, "the console gave no list of what is running"); return; }
     size_t at = 1;
     out[0] = '[';
     for (int i = 0; i < n; i++) {
-        if (p[i].system) continue;
+        if (p[i].system && !all) continue;
         char name[400];
         json_str(name, sizeof name, p[i].name);
-        at += (size_t)sprintf(out + at, "%s{\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"size\":%llu}", at > 1 ? "," : "", p[i].pid, name, p[i].title_id, (unsigned long long)p[i].resident);
+        at += (size_t)sprintf(out + at, "%s{\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"system\":%s,\"size\":%llu}", at > 1 ? "," : "", p[i].pid, name, p[i].title_id, p[i].system ? "true" : "false", (unsigned long long)p[i].resident);
     }
     out[at++] = ']';
     reply(q, 200, "application/json", out, at);
@@ -184,11 +184,11 @@ static void procs(req_t *q) {
 }
 
 static void attach(req_t *q) {
-    int pid = form_int(q->body, "pid", 0), n = 0, found = 0;
+    int pid = form_int(q->body, "pid", 0), all = form_int(q->body, "all", 0), n = 0, found = 0;
     proc_t *p = pid > 0 ? sys_procs(&n) : NULL;
     pthread_mutex_lock(&lock);
     if (pid == 0) { let_go(); found = 1; }
-    for (int i = 0; i < n; i++) if (p[i].pid == pid && !p[i].system) {
+    for (int i = 0; i < n; i++) if (p[i].pid == pid && (all || !p[i].system)) {
         let_go();
         char v[17];
         game = p[i];

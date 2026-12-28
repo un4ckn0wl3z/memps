@@ -31,20 +31,13 @@ typedef struct {
     char message[3075];
 } notify_t;
 
-typedef struct {
-    uint32_t app_id;
-    uint64_t unknown1;
-    uint32_t app_type;
-    char     title_id[10];
-    char     unknown2[0x3c];
-} app_info_t;
 
 typedef struct { unsigned long type, op; } mdbg_cmd_t;
 typedef struct { int pid; unsigned long addr, buf, len; } mdbg_args_t;
 typedef struct { int status; unsigned long len; } mdbg_res_t;
 
 int sceKernelSendNotificationRequest(int, notify_t *, size_t, int);
-int sceKernelGetAppInfo(pid_t, app_info_t *);
+int sceKernelGetAppInfo(pid_t, void *);
 int sceNetCtlInit(void);
 int sceNetCtlGetInfo(int, void *);
 int mdbg_call(mdbg_cmd_t *, mdbg_args_t *, mdbg_res_t *);
@@ -115,6 +108,31 @@ static uint8_t *query(int what, int arg, size_t *len) {
     return b;
 }
 
+/* Four capitals and five digits, as in PPSA01234. NPXS are the console's own programs. */
+static int find_title(const uint8_t *b, size_t len, char out[12]) {
+    for (size_t i = 0; i + 9 <= len; i++) {
+        int k = 0;
+        while (k < 4 && b[i + k] >= 'A' && b[i + k] <= 'Z') k++;
+        while (k >= 4 && k < 9 && b[i + k] >= '0' && b[i + k] <= '9') k++;
+        if (k < 9 || !memcmp(b + i, "NPXS", 4)) continue;
+        memcpy(out, b + i, 9);
+        out[9] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+/* Where the title stands in the answer is not the same on every firmware, so it is looked for. */
+static void title_of(int pid, const char *name, char out[12]) {
+    uint8_t b[0x200];
+    *out = 0;
+    memset(b, 0, sizeof b);
+    if (sceKernelGetAppInfo(pid, b) == 0 && find_title(b, sizeof b, out)) return;
+    if (strcmp(name, "eboot.bin")) return;
+    intptr_t proc = kernel_get_proc(pid); /* the kernel's own note about it */
+    if (proc && kernel_copyout(proc + 0x440, b, sizeof b) == 0) find_title(b, sizeof b, out);
+}
+
 proc_t *sys_procs(int *count) {
     size_t len = 0;
     uint8_t *b = query(KERN_PROC_PROC, 0, &len);
@@ -134,22 +152,13 @@ proc_t *sys_procs(int *count) {
         p->pid = k->ki_pid;
         snprintf(p->name, sizeof p->name, "%s", k->ki_comm);
         p->resident = (uint64_t)k->ki_rssize * PAGE_SIZE;
-        app_info_t a;
-        memset(&a, 0, sizeof a);
-        if (sceKernelGetAppInfo(k->ki_pid, &a) == 0 && (!strncmp(a.title_id, "CUSA", 4) || !strncmp(a.title_id, "PPSA", 4)))
-            snprintf(p->title_id, sizeof p->title_id, "%.9s", a.title_id);
+        title_of(p->pid, p->name, p->title_id);
         /* The rest, but for payloads, is the console's own. */
-        p->system = !*p->title_id && !strstr(p->name, ".elf") && !strstr(p->name, "payload") && !strstr(p->name, "homebrew") && !strstr(p->name, "memps");
+        p->system = !*p->title_id && strcmp(p->name, "eboot.bin") && !strstr(p->name, ".elf") && !strstr(p->name, "payload") && !strstr(p->name, "homebrew") && !strstr(p->name, "memps");
     }
     free(b);
     *count = n;
     return out ? out : calloc(1, sizeof *out);
-}
-
-static int is_payload(int pid) {
-    app_info_t a;
-    memset(&a, 0, sizeof a);
-    return sceKernelGetAppInfo(pid, &a) != 0 || (strncmp(a.title_id, "CUSA", 4) && strncmp(a.title_id, "PPSA", 4));
 }
 
 int sys_alive(int pid) { return kill(pid, 0) == 0 || errno == EPERM; }
@@ -180,6 +189,15 @@ map_t *sys_maps(int pid, int *count) {
 /* What the system loaded for a process, from its own list; the first fields of the SDK's
  * dynlib_obj_t. Handle 0 is the game itself. */
 typedef struct { uint64_t next, path, x[2], refs, handle, mapbase, mapsize; } dynlib_t;
+
+/* Everything but a payload brings its own modules. */
+static int is_payload(int pid) {
+    int n = 0, yes = 0;
+    proc_t *p = sys_procs(&n);
+    for (int i = 0; i < n; i++) if (p[i].pid == pid) yes = !p[i].system && !*p[i].title_id && strcmp(p[i].name, "eboot.bin");
+    free(p);
+    return yes;
+}
 
 mod_t *sys_mods(int pid, int *count) {
     int cap = 512, n = 0;

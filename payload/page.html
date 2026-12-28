@@ -42,7 +42,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="logb">Log</button></header>
 <main>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
-<section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><button id="again">Look again</button></div><div id="procs"></div>
+<section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><label><input type="checkbox" id="every"> Show all processes</label><button id="again">Look again</button></div><div id="procs"></div>
 <p class="d">Start the game on the console first. Use this with games you play alone: changing online games hurts other players and gets consoles banned.</p></section>
 
 <section id="scan" hidden>
@@ -321,11 +321,11 @@ $('ns').onchange = () => { const s = +$('ns').value; for (const o of $('nt').opt
 for (const i of ['n1', 'n2', 'nt', 'nf']) $(i).onchange = () => nearTick();
 
 async function look() {
-  const l = (await api('/api/procs')).sort((a, b) => (b.title_id > '') - (a.title_id > '') || b.size - a.size);
-  $('procs').replaceChildren(...l.map(p => el('button', { className: 'proc', onclick: act(() => api('/api/attach', { pid: p.pid })) }, el('b', { className: 'grow' }, (p.title_id ? p.title_id + ' · ' : '') + p.name), el('span', { className: 'd' }, N.format(Math.round(p.size / 1048576)) + ' MB'))),
-    ...(l.length ? [] : [el('p', { className: 'd' }, 'No game is running.')]));
+  const l = (await api('/api/procs' + ($('every').checked ? '?all=1' : ''))).sort((a, b) => (b.title_id > '') - (a.title_id > '') || a.system - b.system || b.size - a.size);
+  $('procs').replaceChildren(...l.map(p => el('button', { className: 'proc', onclick: act(async () => { if (!p.system || confirm(p.name + ' belongs to the console, not to a game. Changing its memory can crash the PS5. Open it anyway?')) await api('/api/attach', { pid: p.pid, all: +p.system }); }) }, el('b', { className: 'grow' }, (p.title_id ? p.title_id + ' · ' : '') + p.name), el('span', { className: 'd' }, N.format(Math.round(p.size / 1048576)) + ' MB'))),
+    ...(l.length ? [] : [el('p', { className: 'd' }, 'No game was found. Start one, press Look again, or show all processes.')]));
 }
-$('again').onclick = act(look); $('sayx').onclick = () => say('');
+$('again').onclick = $('every').onchange = act(look); $('sayx').onclick = () => say('');
 $('leave').onclick = act(async () => { await api('/api/attach', { pid: 0 }); await look(); });
 $('pause').onclick = act(() => api('/api/pause', { on: +!S.paused }));
 $('f').onsubmit = act(() => api('/api/scan', { first: +!S.scan.there, type: $('type').value, op: $('op').value, v: $('v').value, v2: $('v2').value, aligned: +$('al').checked, since: +(!$('sl').hidden && $('si').checked), pause: +$('ps').checked }));
