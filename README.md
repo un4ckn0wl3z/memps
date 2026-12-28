@@ -205,6 +205,7 @@ Since firmware 8.40 the system's debug call reads but no longer writes. **Settin
 ## Limits
 
 - **Data only.** memps touches areas that can be read and written and hold no code. Firmware 14 keeps the code of PS5 games where nothing can read it.
+- Next to the game's name stands **code: readable** or **code: locked** (beta). memps finds out by reading a few bytes of it with the system's debug call, and does nothing else with code. The kernel decides it each time a game starts: kstuff-ng can keep fake-signed games off the execute-only path.
 - Not every value can be saved. Some games move their data in ways that no chain of pointers follows.
 - Reading goes through the system's own debug call, which answers with an error for protected pages. Writing has three ways, see below.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.

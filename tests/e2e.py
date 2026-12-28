@@ -37,6 +37,7 @@ try:
     check("the list shows games, not the system's processes", len(g) == 1 and not any(p["name"] in ("systemd", "bash", "python3") for p in l), l)
     check("a system process can't be opened", M("/api/attach", pid=os.getpid())[0] == 404)
     a = M("/api/procs?all=1")[1]; check("all processes on request", len(a) > len(l) and any(p["system"] for p in a) and not g[0]["system"])
+    check("no word about code without a game", M("/api/state")[1]["code"] == "unknown")
     check("no scan without a game", "choose a game" in scan("exact", "1", type="i32", first=1)["error"])
     check("open it", M("/api/attach", pid=g[0]["pid"])[0] == 200)
     s = scan("exact", "100", type="i32", first=1); T("hit"); s2 = scan("exact", "93"); T("hit"); s3 = scan("exact", "86")
@@ -207,6 +208,8 @@ try:
     m = maze("4", "crowd2", title="CUSA00780"); r = rows(); wrong = r[0]["a"] != m.at and r[0]["now"] == "5" and r[0]["all"] == all_; k = keep(m.at); M("/api/table/same", id=r[0]["id"], now=k); said = searched(); r = rows()
     check("the true one was among them, and those beside it follow", wrong and "are left" in said and [x["label"] for x in r] == ["Gold", "Beside"] and r[0]["a"] == m.at and int(r[1]["a"], 16) == int(m.at, 16) + 4 and 0 < r[0]["all"] < 200 and not F(), (wrong, said, r, F())); end(m)
     m = maze("4", "crowd2", title="CUSA00780"); r = rows(); check("and next time both are found at once", r[0]["a"] == m.at and int(r[1]["a"], 16) == int(m.at, 16) + 4, r); end(m)
+    # ---- the game's code ----
+    m = maze("2", title="CUSA00789"); check("code can be read here", M("/api/state")[1]["code"] == "readable"); end(m); check("a gone game doesn't hurt", M("/api/state")[0] == 200)
     # ---- to and from others ----
     m = maze("3", title="CUSA00790"); i = keep(m.at, "Gold “x”"); M("/api/table/set", id=i, v="1234"); M("/api/table/save", id=i); searched(); M("/api/table/near", id=i, d=4, type="i32", label="Beside"); x = http(9778, "/api/table/export")[1]; end(m)
     check("export", x["title_id"] == "CUSA00790" and [(v["name"], v["type"], v["value"]) for v in x["values"]] == [("Gold “x”", "i32", "1234"), ("Beside", "i32", None)] and x["values"][0]["group"] == x["values"][1]["group"] > 0 and x["values"][1]["shift"] == 4 and all(w.startswith("[") for w in x["values"][0]["ways"]), x)

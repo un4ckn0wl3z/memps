@@ -69,6 +69,9 @@ map_t *mem_data(int pid, int *n);
 int    mem_ok(int pid, uint64_t addr, size_t len, int write);
 /* Fills buf; ok[i] says whether page i of it (counted from addr) was there. Missing pages are zero. Returns pages read. */
 size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok);
+/* Whether the game's own code can be read, or is execute-only. Reads a few bytes, writes nothing. */
+enum { CODE_UNKNOWN, CODE_READABLE, CODE_LOCKED };
+int    mem_code(int pid);
 /* For payloads, which the system knows no image of: the practice target carries a mark. */
 int    mem_marked(int pid, uint64_t *base, uint64_t *size);
 

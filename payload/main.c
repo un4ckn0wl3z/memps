@@ -153,13 +153,22 @@ static void let_go(void) {
     memset(&game, 0, sizeof game);
 }
 
+/* With the lock held. Asked again until there is an answer: right after its start a game has no modules yet. */
+static const char *code_state(void) {
+    static int of, is, wait;
+    static const char *const words[] = { "unknown", "readable", "locked" };
+    if (of != game.pid) { of = game.pid; is = CODE_UNKNOWN; wait = 0; }
+    if (game.pid && !is && wait-- <= 0) { is = mem_code(game.pid); wait = 5; }
+    return words[is];
+}
+
 static void state(req_t *q) {
     char out[2048], s[900], name[400];
     scan_state(s, sizeof s);
     pthread_mutex_lock(&lock);
     json_str(name, sizeof name, game.name);
-    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"scan\":%s}",
-                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", s);
+    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"code\":\"%s\",\"scan\":%s}",
+                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", code_state(), s);
     pthread_mutex_unlock(&lock);
     reply(q, 200, "application/json", out, (size_t)n);
 }

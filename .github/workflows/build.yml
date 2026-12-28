@@ -19,7 +19,7 @@ jobs:
       - id: v
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          V=$(cat VERSION); [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          V=$(cat VERSION); [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
           R=false
           if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             OUT=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" 2>&1) || { grep -q "HTTP 404" <<<"$OUT" && R=true || { echo "$OUT"; exit 1; }; }
@@ -54,4 +54,5 @@ jobs:
           Send \`memps.elf\` to your PS5's ELF loader (port 9021), then open \`http://<PS5 IP>:9778\`.
           \`memps-target.elf\` is something to practise on: port 9779.
           N
-          gh release create "v$V" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "memps $V" --notes-file notes.md
+          PRE=(); [[ "$V" == *-beta.* ]] && PRE=(--prerelease --latest=false)
+          gh release create "v$V" dist/* "${PRE[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "memps $V" --notes-file notes.md

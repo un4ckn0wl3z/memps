@@ -99,3 +99,31 @@ size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok) {
     }
     return good;
 }
+
+/* Can the game's own code be read? The kernel decides that when the game starts. Only the system's
+ * debug call is used to try it: for locked code that answers with an error, while going there by
+ * physical memory would turn the console off. A few places are tried, one byte each. */
+int mem_code(int pid) {
+    int nmods = 0, all = 0, tried = 0, got = 0, areas = 0, prot = 0;
+    mod_t *mods = mod_list(pid, &nmods);
+    map_t *m = sys_maps(pid, &all);
+    const mod_t *game = NULL;
+    for (int i = 0; mods && i < nmods; i++) if (!strcmp(mods[i].name, "eboot.bin")) game = &mods[i];
+    for (int i = 0; m && game && i < all && tried < 16; i++) {
+        uint64_t a = m[i].start > game->base ? m[i].start : game->base, z = m[i].end < game->base + game->size ? m[i].end : game->base + game->size;
+        if (!(m[i].prot & MAP_X) || a >= z || (a < SYSTEM_PAGE_END && z > SYSTEM_PAGE)) continue;
+        areas++;
+        prot |= m[i].prot;
+        for (int k = 0; k < 4 && tried < 16; k++) {
+            uint8_t b;
+            tried++;
+            got += sys_read(pid, a + (z - a) / 4 * (uint64_t)k, &b, 1) == 1;
+        }
+    }
+    free(m);
+    int r = !tried || !sys_alive(pid) ? CODE_UNKNOWN : got ? CODE_READABLE : CODE_LOCKED;
+    if (r) app_log("code: %s, %d of %d places in %d areas could be read (%s%s%s), eboot.bin at %llx", r == CODE_READABLE ? "readable" : "locked", got, tried, areas,
+                   prot & MAP_R ? "r" : "-", prot & MAP_W ? "w" : "-", prot & MAP_X ? "x" : "-", (unsigned long long)game->base);
+    free(mods);
+    return r;
+}
