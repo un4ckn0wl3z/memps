@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **New (0.6).** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42, scanning and reading work, and so do changing and holding values (three ways, see below), Nearby, and saved pointers that last over a restart of the game. That was tried with one PS5 game so far. Save your game first.
+> **0.9.0.** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42 these work, tried with one PS5 game so far: scanning, changing and holding values, saved pointers that last over a restart, changes to code, hooks, and an AI as a helper. Trainers were tried there with the practice target only, and hidden numbers not at all. Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -32,7 +32,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | | |
 |---|---|
 | Types | whole numbers of 1, 2, 4, 8 bytes, float, double, all of them at once, text, bytes with `??` |
-| Hidden numbers (beta) | whole numbers that a game keeps scrambled; see below |
+| Hidden numbers (experimental) | whole numbers that a game keeps scrambled; see below |
 | First scan | a value, between, more, less, unknown |
 | Next scan | the same, and changed, not changed, up, down, up by, down by, against the last scan or the first; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
@@ -54,7 +54,7 @@ Results are kept in files in `/data/memps`, not in memory. An unknown value scan
 
 ### When a value can be found, but changing it does nothing
 
-Most games keep their numbers as they are. Some keep an important one, such as money, scrambled, and what you find are copies for the screen. Then choose the type **Hidden whole number**, type the number as the game shows it, and press **First scan**. When it has changed, scan for the new one: mostly only the real one is left.
+Most games keep their numbers as they are. Some keep an important one, such as money, scrambled, and what you find are copies for the screen. For those there is an experimental type, not yet tried on a console. Choose **Hidden whole number**, type the number as the game shows it, and press **First scan**. When it has changed, scan for the new one: mostly only the real one is left.
 
 It tries whole numbers of 4 bytes with their key right beside them: `data ^ key`, which many games use, and one engine's way, `rol(rol(data ^ k, 16), (k & 15) + s)` with `k = ror(key, r)`, for all `r` and for `s` up to 8. A game can do it in any other way, and then this finds nothing. **Keep** takes the 8 raw bytes, data and key; they can't be changed as a number yet, but they lead to the code that uses them.
 
@@ -106,7 +106,7 @@ Name it, pause the game, press **Save**. memps now works backwards from the valu
 3. That goes on for up to 5 pointers. For the last one only the modules are read.
 4. If nothing at all was found, it tries once more with `4000` bytes.
 
-5. If the game's code can be read (**code: readable**, a beta feature), it is read once from end to end, and the ways that the code itself takes come first. Below, under *Code*.
+5. If the game's code can be read (**code: readable**), it is read once from end to end, and the ways that the code itself takes come first. Below, under *Code*.
 
 Step by step the progress is shown, and the **Log** has the numbers. Up to 400,000 ways are kept, the closest distances first if there are more.
 
@@ -216,7 +216,7 @@ Since firmware 8.40 the system's debug call reads but no longer writes. **Settin
 | **ptrace** ([write_ptrace.c](payload/write_ptrace.c)) | attaches as a debugger, writes, detaches, as etaHEN does | the kernel checks every address | the game stops for a moment each time; one PS5 game behaved oddly afterwards |
 | **mdbg** (in [sys_ps5.c](payload/sys_ps5.c)), automatic before 8.40 | the system's debug call | the simplest | refused from firmware 8.40 on |
 
-## Code (beta)
+## Code
 
 Next to the game's name stands **code: readable** or **code: locked**. The kernel decides it each time a game starts: on firmware 14 the hypervisor guards the code of PS5 games, but kstuff-ng can keep fake-signed ones off that path. memps finds out with the system's debug call, which says no where the hypervisor does, and never goes on after a no.
 
@@ -228,7 +228,7 @@ Next to the game's name stands **code: readable** or **code: locked**. The kerne
 | Changing instructions | yes | no |
 | Leading a function of an object elsewhere | yes | to another function of the game |
 
-**Who writes.** Next to a kept value. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first. While one write is let through, all other threads of the game are held (since beta.10; before that a real game ended at once). On a real PS5 game there is one more thing: a stop by a debugger pauses its reading from the disk, and letting go doesn't start it again, as others have found on 13.20. The game may run on but load nothing more until you start it anew; on 14.42 a real game became odd after **Who writes**, and was fine after a new start with the change found switched on. So try **Code → Search the code** with the value's offset first, which only reads, and don't use **Who writes** while something loads.
+**Who writes.** The red button next to a kept value. **After it, close the game and start it anew**; memps shows a red note until you do. Do in the game what changes it, within 30 seconds. memps becomes the game's debugger for that time and makes the page around the value read-only, so every write to it stops the game for a moment. It can stutter badly, and it can crash: save first. While one write is let through, all other threads of the game are held (since beta.10; before that a real game ended at once). On a real PS5 game there is one more thing: a stop by a debugger pauses its reading from the disk, and letting go doesn't start it again, as others have found on 13.20. The game may run on but load nothing more until you start it anew; on 14.42 a real game became odd after **Who writes**, and was fine after a new start with the change found switched on. So try **Code → Search the code** with the value's offset first, which only reads, and don't use **Who writes** while something loads.
 
 **Finding what counts a value down, without Who writes.** The last number of a value's way is its offset, such as `+C`. Shoot a few times with **Nearby** open: does another number go down with it, say `+10`? Then search for *instructions that count an offset down*, offset `C`, *and also uses* `10`, with *does the same to it* ticked. Few places in a game do both. It finds `dec` and `sub`, and also reading, taking away and writing back in separate instructions; counting with `lock` is left out, since that is how programs count who uses an object. Changing such a place counts for everyone in the game who uses it, enemies as well.
 
@@ -276,7 +276,7 @@ All changes are listed with what was there before. They are saved, but never swi
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
 
-## Trainers (beta)
+## Trainers
 
 <img src="docs/images/trainer.png" alt="The trainer page on a phone: a switch for each thing, and a number beside each value" width="300">
 
@@ -294,7 +294,7 @@ When everything is found, playing needs only switches.
 
 A trainer is a program with all rights on the console, like any payload. Take one only from someone you trust. The JSON file from **Export** does the same in memps and can be read before it is used.
 
-## An AI as a helper (MCP, beta)
+## An AI as a helper (MCP)
 
 memps speaks the Model Context Protocol at `http://<console>:9778/mcp`, so an AI program on your PC can read the running game's code and data, search them, see what you have found, and work out which instruction is behind a value.
 
@@ -327,7 +327,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
-- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers have only been opened there so far, and hidden numbers (0.9.0-beta.16) have only been tested on Linux.
+- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game. Hidden numbers are experimental and have only been tested on Linux.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits

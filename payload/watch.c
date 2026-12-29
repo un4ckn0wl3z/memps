@@ -31,6 +31,7 @@ typedef struct { int pid, len; uint64_t addr; } job_t;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER, one = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t   worker;
 static int         started;
+static atomic_int spent; /* the game that was stopped last: a real one has to be started anew then */
 static atomic_int  busy, stop, faults, left;
 static seen_t      seen[SEEN];
 static int         nseen, of, vlen;
@@ -144,6 +145,7 @@ static const char *session(const job_t *j) {
     int open = tr_prot(pid, page), shut = open & ~W;
     if (!open) return "the page can't be written to anyway";
     if (tr_attach(pid, &lwp) != 0) return "the console didn't let memps be the debugger; the Log says why";
+    atomic_store(&spent, pid);
     if (tr_hold(pid, lwp) != 0) { tr_detach(pid); return "the game's threads could not be held; nothing was changed"; }
     if (protect_alone(pid, lwp, gadget, page, shut) == 0) closed = 1; else bad = "the page could not be made read-only";
     struct timespec t0, t;
@@ -268,6 +270,7 @@ int watch_start(int pid, uint64_t addr, int len, const char **err) {
 }
 
 void watch_cancel(void) { atomic_store(&stop, 1); }
+int  watch_spent(int pid) { return pid && atomic_load(&spent) == pid; }
 int  watch_busy(void) { return atomic_load(&busy); }
 
 void watch_stop(void) {

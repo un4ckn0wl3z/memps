@@ -135,6 +135,7 @@ void   find_stop(void);                              /* waits for it, and forget
 
 /* ---- watch.c: who writes to a value ---- */
 int    watch_start(int pid, uint64_t addr, int len, const char **err);
+int    watch_spent(int pid); /* has this very run of the game been stopped by it? */
 int    watch_busy(void);
 char  *watch_json(size_t *len);
 void   watch_cancel(void);

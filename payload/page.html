@@ -16,7 +16,7 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 .wide{grid-column:1/-1}
 button,select,input{font:inherit;border-radius:7px;border:1px solid #313947;padding:7px 11px;background:#1f2530;color:var(--text);min-width:0;max-width:100%}
 input:not([type=checkbox]),select{background:#0b0d11;color:#fff}button{cursor:pointer}button:hover{background:#28303d}
-button.p{background:#a8741c;border-color:#a8741c;color:#fff}button.p:hover{background:#bb8425}button:disabled{opacity:.45;cursor:default}
+button.p{background:#a8741c;border-color:#a8741c;color:#fff}button.p:hover{background:#bb8425}button.r{background:#7d2329;border-color:#b8444c;color:#fff}button.r:hover{background:#982c33}button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .s{padding:4px 9px;font-size:13px}.d{color:var(--dim);font-size:13px}.g{color:var(--ok)}.w{color:var(--accent)}.b{color:var(--bad)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
@@ -30,7 +30,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .bar{height:6px;background:#262c37;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
 .sb select{max-width:92px}.nc{margin-top:10px;align-items:flex-end}.nc label{color:var(--dim);font-size:13px}.nc label>*{display:block;margin-top:3px;font-size:14px}.nc input{width:74px}#nw{overflow-wrap:anywhere;color:var(--dim)}#nl td{white-space:nowrap}#nl td.v{white-space:normal}#nl tr.me td{background:#2a2418}#nl tr.ch td.v{color:var(--accent)}#nl tr.hot td.v{color:#0e1015;background:var(--accent)}#nl select{padding:3px 5px;font-size:13px}#nl .k{color:var(--ok)}#nl select.own{border-color:var(--accent);color:var(--accent)}
 .pt{color:var(--dim);overflow-wrap:anywhere}td a.m{overflow-wrap:anywhere}a.g{color:var(--ok)}.ed{width:100%;min-width:80px}td .lb{border-color:transparent;background:none;width:100%;padding:3px 5px}td .lb:hover,td .lb:focus{border-color:#313947}
-#say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
+#anew,.alert{background:#3a2023;border:1px solid #b8444c;border-radius:9px;padding:9px 13px;color:#ffd9d9}#anew{grid-column:1/-1}.alert{margin:8px 0}#say{grid-column:1/-1;background:#3a2023;border:1px solid #6a3338;border-radius:9px;padding:9px 13px;color:#ffd9d9;display:flex;gap:10px;align-items:center}
 #wl,#gl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#wl td,#gl td{border:0;padding:4px 14px 4px 0;white-space:pre;vertical-align:top}#cl tr:not(.do):hover td{background:#ffffff0a}#cl td:nth-child(3){cursor:pointer}#cl .do td{padding:6px 0 12px;white-space:normal}#cl .do .row{gap:8px;flex-wrap:wrap}#cl .do input{width:150px}.ide{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);width:min(640px,calc(100vw - 54px));position:sticky;left:0;font-family:system-ui,sans-serif}#cl .ide input[type=checkbox]{width:auto}.ide textarea{font:14px/1.5 ui-monospace,Consolas,Menlo,monospace;width:100%;background:#0b0d11;color:#fff;border:1px solid #313947;border-radius:7px;padding:8px 10px;resize:vertical;tab-size:2}.ide pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.ide ul{margin:6px 0 0;padding-left:18px}.ide li{margin:3px 0;white-space:normal}#gf{align-items:end}#pl td{vertical-align:top}#pl .m{font-size:13px}#gl select{width:auto;padding:4px 6px}
 #fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto;max-width:100%;min-width:0}#ff{grid-template-columns:minmax(0,1fr)}#ff label{max-width:100%;flex-wrap:wrap}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}a.btn{color:inherit;text-decoration:none;background:#1f2530;border-color:#313947;padding:7px 11px}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
@@ -45,6 +45,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
 <button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="codeb" hidden>Code</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
+<div id="anew" role="alert" hidden><b>Close the game and start it anew.</b> Who writes has stopped it as a debugger. It may freeze, load nothing more, or behave oddly from now on. What was found stays right.</div>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
 <section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><label><input type="checkbox" id="every"> Show all processes</label><button id="again">Look again</button></div><div id="procs"></div>
 <p class="d">Start the game on the console first. Use this with games you play alone: changing online games hurts other players and gets consoles banned.</p></section>
@@ -53,7 +54,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><h2 class="grow">Find a value</h2><button class="s" id="undo" hidden>Undo</button><button class="s" id="reset" hidden>New search</button></div>
  <form id="f">
   <div class="two">
-   <label>Type <select id="type"><option value="all">All number types</option><option value="i32" selected>Whole number, 4 bytes</option><option value="f32">Decimal, float</option><option value="i16">Whole number, 2 bytes</option><option value="i8">Whole number, 1 byte</option><option value="i64">Whole number, 8 bytes</option><option value="f64">Decimal, double</option><option value="text">Text</option><option value="bytes">Bytes (48 8b ?? 05)</option><option value="hidden">Hidden whole number (scrambled)</option></select></label>
+   <label>Type <select id="type"><option value="all">All number types</option><option value="i32" selected>Whole number, 4 bytes</option><option value="f32">Decimal, float</option><option value="i16">Whole number, 2 bytes</option><option value="i8">Whole number, 1 byte</option><option value="i64">Whole number, 8 bytes</option><option value="f64">Decimal, double</option><option value="text">Text</option><option value="bytes">Bytes (48 8b ?? 05)</option><option value="hidden">Hidden whole number (experimental)</option></select></label>
    <label>Look for <select id="op"></select></label>
   </div>
   <div class="two" id="vals"><label id="l1"><span>Value</span> <input id="v" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label id="l2" hidden>and <input id="v2" inputmode="decimal" autocomplete="off"></label></div>
@@ -100,6 +101,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><button class="s" id="wyc" title="Reads all of the game's code once">Check with the code</button><button class="s" id="wyk" title="Drops all ways that the code doesn't have from end to end">Keep only those the code uses</button><button class="s" id="wya" title="For after an update of the game">Find anew by the code</button></div>
  <div style="overflow-x:auto"><table id="wyl"><thead><tr><th>Way</th><th>In the code</th><th>Leads here now</th><th>Signatures</th></tr></thead><tbody></tbody></table></div></section>
 <section id="wat" class="wide" hidden><div class="row"><h2>Who writes to it</h2><span id="wn" class="m grow"></span><button class="s" id="ws">Stop</button><button class="s" id="wx">Close</button></div>
+ <div class="alert"><b>After this the game has to be closed and started anew.</b> It may freeze, load nothing more, or behave oddly. Save first, and don't save after it.</div>
  <p class="d" id="wm"></p><div style="overflow-x:auto"><table id="wl" class="m"><tbody></tbody></table></div></section>
 <section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
  <div style="overflow-x:auto"><table id="pl"><thead><tr><th>On</th><th>Name</th><th>Place</th><th>Before</th><th>With the change</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -164,7 +166,7 @@ function ops() {
 $('type').onchange = $('op').onchange = ops;
 
 async function show(st) {
-  S = st;
+  S = st; $('anew').hidden = !st.start_anew || !st.alive;
   const on = st.pid > 0, sc = st.scan;
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
@@ -224,7 +226,7 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's', title: 'Find the instructions that write to it', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('button', { className: 's wb', title: 'All ways to it, and which of them the game\'s code uses', onclick: act(async () => { wyId = i.id; $('wy').hidden = false; await waysNow(); $('wy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Ways'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's r', title: 'Finds the instructions that write to it. After it the game may freeze and has to be started anew', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('button', { className: 's wb', title: 'All ways to it, and which of them the game\'s code uses', onclick: act(async () => { wyId = i.id; $('wy').hidden = false; await waysNow(); $('wy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Ways'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
     /* A pointer path is shown under the address it leads to now; a static one instead of it. */
@@ -565,18 +567,18 @@ async function changes() {
     }) }, 'Edit')])), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
 }
 /* Who writes to a value */
-let watching = false, warned = false, wType = 'i32';
+let watching = false, wType = 'i32';
 async function who(id) {
   const r = rowsNow.find(r => r.id === id); if (!r) return;
-  if (!warned && !confirm('memps becomes the debugger of the game for up to 30 seconds and stops it at every write to this part of its memory. The game can stutter badly, and it can crash. After it, a real PS5 game may no longer load anything from the disk until you start it anew.\n\nOffsets can often be found without it: Code, Search the code. Save your game first, and don\'t do it while something loads. Go on?')) return;
-  warned = true; wType = r.type;
+  if (!confirm('WARNING: after this the game may freeze or behave oddly, and you have to close it and start it anew.\n\nmemps stops the game at every write to this part of its memory, for up to 30 seconds. It can stutter badly, and it can crash. Save your game first, and don\'t do it while something loads.\n\nOffsets can often be found without it: Code, Search the code. Go on?')) return;
+  wType = r.type;
   await api('/api/watch', { id, len: SIZE[r.type] || 4 });
   watching = true; $('wat').hidden = false; $('wn').textContent = r.label || r.way || r.a; $('wl').tBodies[0].replaceChildren(); await writers(); $('wat').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 const shown = h => { const n = BigInt('0x' + h), s = SIZE[wType] || 4, d = new DataView(new ArrayBuffer(8)); d.setBigUint64(0, n, true); return wType === 'f32' ? +d.getFloat32(0, true).toFixed(3) : wType === 'f64' ? +d.getFloat64(0, true).toFixed(3) : BigInt.asIntN(s * 8, n).toString(); };
 async function writers() {
   const w = await api('/api/watch'); watching = w.busy; $('ws').hidden = !w.busy;
-  $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said + (S.title_id && (w.faults || w.rows.length) ? ' Start the game anew before you play on: after this a real game may no longer load from the disk, and behave oddly. What was found here stays right.' : '');
+  $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said + (S.title_id && (w.faults || w.rows.length) ? ' Start the game anew before you play on. What was found here stays right.' : '');
   $('wl').tBodies[0].replaceChildren(...w.code.map((c, n) => { const r = w.rows[n];
     return el('tr', { className: c.k }, el('td', {}, S.code === 'readable' ? el('a', { className: c.s ? 'g' : '', tabIndex: 0, title: c.a, onclick: act(async () => { $('code').hidden = false; await around(c.a); }), onkeydown: enter }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, r.times + '×, last ' + shown(r.was) + ' → ' + shown(r.is)),
       el('td', {}, el('details', {}, el('summary', {}, 'Registers'), Object.entries(r.regs).map(([k, v], i) => k.padEnd(4) + v.padEnd(18) + (i % 2 ? '\n' : '')).join(''))),

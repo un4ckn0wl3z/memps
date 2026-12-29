@@ -274,7 +274,7 @@ try:
         http(9778, "/api/watch/stop", {}, {"X-Memps": "1"}); t0 = time.time()
         while Wa()["busy"] and time.time() - t0 < 10: time.sleep(.05)
         return s, Wa()
-    n0 = T()["ammo"]; s, w1 = watching("shoot"); check("who writes to the ammo: one place, three times, and the game lives", s[0] == 200 and not w1["busy"] and len(w1["rows"]) == 1 and w1["rows"][0]["times"] == 3 and T()["ammo"] == n0 - 3 and int(w1["rows"][0]["was"], 16) == n0 - 2 and int(w1["rows"][0]["is"], 16) == n0 - 3, w1)
+    n0 = T()["ammo"]; s, w1 = watching("shoot"); check("the game has to be started anew after it", M("/api/state")[1]["start_anew"]); check("who writes to the ammo: one place, three times, and the game lives", s[0] == 200 and not w1["busy"] and len(w1["rows"]) == 1 and w1["rows"][0]["times"] == 3 and T()["ammo"] == n0 - 3 and int(w1["rows"][0]["was"], 16) == n0 - 2 and int(w1["rows"][0]["is"], 16) == n0 - 3, w1)
     sym = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(["nm", ROOT + "/target/target-host"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
     fn = lambda k, l: {a for a in l if sym[k] <= a < sym[k] + 0x40}; nd, od, r = look(v="10", access=4, size=4); check("counting down in the target: health and ammo", len(fn("hurt", od)) == 1 and len(fn("shoot", od)) == 1, [hex(a) for a in od])
     nd, od, r = look(v="10", access=4, size=4, same=1, both=1, **{"with": "30"}); check("health and armor go down together", nd == 1 and fn("hurt", od), ([hex(a) for a in od], r["what"])); nd, od, r = look(v="14", access=4); check("gold only goes up", not fn("earn", od) and fn("earn", look(v="14", access=3)[1]), [hex(a) for a in od])

@@ -182,8 +182,8 @@ static void state(req_t *q) {
     scan_state(s, sizeof s);
     pthread_mutex_lock(&lock);
     json_str(name, sizeof name, game.name);
-    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"code\":\"%s\",\"scan\":%s}",
-                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", code_state(), s);
+    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"code\":\"%s\",\"start_anew\":%s,\"scan\":%s}",
+                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", code_state(), *game.title_id && watch_spent(game.pid) ? "true" : "false", s);
     pthread_mutex_unlock(&lock);
     reply(q, 200, "application/json", out, (size_t)n);
 }
