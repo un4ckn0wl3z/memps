@@ -138,7 +138,35 @@ size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
     ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);
     return n < 0 ? 0 : (size_t)n;
 }
+/* Are all threads of it stopped? */
+static int stopped(int pid) {
+    char p[300], l[600];
+    snprintf(p, sizeof p, "/proc/%d/task", pid);
+    DIR *d = opendir(p);
+    int all = d != NULL;
+    for (struct dirent *e; d && all && (e = readdir(d));) {
+        if (*e->d_name == '.') continue;
+        snprintf(p, sizeof p, "/proc/%d/task/%s/stat", pid, e->d_name);
+        FILE *f = fopen(p, "r");
+        const char *s = f && fgets(l, sizeof l, f) ? strrchr(l, ')') : NULL;
+        if (s && s[1] && !strchr("TtZX", s[2])) all = 0;
+        if (f) fclose(f);
+    }
+    if (d) closedir(d);
+    return all;
+}
+/* Linux copies even eight bytes with rep movsb, and a thread that runs through them just then can see half of them:
+ * about once in 20,000 times, measured without memps. One plain store of eight bytes never did it, but another
+ * process can't be reached with one. So the process is stopped meanwhile, wherever its threads are. Only here. */
+static size_t put_fixed(int pid, uint64_t addr, const void *buf, size_t len);
 size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
+    int was = stopped(pid);
+    if (!was && kill(pid, SIGSTOP) == 0) for (int i = 0; i < 2000 && !stopped(pid); i++) usleep(50);
+    size_t n = put_fixed(pid, addr, buf, len);
+    if (!was) kill(pid, SIGCONT);
+    return n;
+}
+static size_t put_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
     char p[64];
     snprintf(p, sizeof p, "/proc/%d/mem", pid);
     FILE *f = way == W_MDBG ? NULL : fopen(p, "r+b");
