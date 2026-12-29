@@ -32,6 +32,7 @@ jobs:
           gcc -Wall -Wextra -Werror -Ipayload tests/pages.c payload/pages.c -o /tmp/pages && /tmp/pages
           sudo /usr/bin/python3 tests/e2e.py
           python3 tests/asm.py
+          gcc -O3 -Wall -Wextra -Werror -Ipayload tests/hidden.c payload/hidden.c -o /tmp/hidden && /tmp/hidden
           sudo HOST_FLAGS="-fsanitize=address,undefined -Wno-format-overflow" /usr/bin/python3 tests/e2e.py
       - name: PS5
         run: |

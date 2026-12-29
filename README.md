@@ -32,6 +32,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | | |
 |---|---|
 | Types | whole numbers of 1, 2, 4, 8 bytes, float, double, all of them at once, text, bytes with `??` |
+| Hidden numbers (beta) | whole numbers that a game keeps scrambled; see below |
 | First scan | a value, between, more, less, unknown |
 | Next scan | the same, and changed, not changed, up, down, up by, down by, against the last scan or the first; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
@@ -50,6 +51,12 @@ A decimal counts as found when it would be shown as you typed it: `12.3` finds 1
 **Compared with the first scan** is for values that go up and down: take damage, heal fully, then scan for **Has not changed** against the first.
 
 Results are kept in files in `/data/memps`, not in memory. An unknown value scan writes about as much as the game's data takes, often some GB, about a quarter more for all types, and stops before the disk gets full. While you scan on, the last results (for Undo) and the first ones stay, so it can be three times that. **New search** deletes all of it.
+
+### When a value can be found, but changing it does nothing
+
+Most games keep their numbers as they are. Some keep an important one, such as money, scrambled, and what you find are copies for the screen. Then choose the type **Hidden whole number**, type the number as the game shows it, and press **First scan**. When it has changed, scan for the new one: mostly only the real one is left.
+
+It tries whole numbers of 4 bytes with their key right beside them: `data ^ key`, which many games use, and one engine's way, `rol(rol(data ^ k, 16), (k & 15) + s)` with `k = ror(key, r)`, for all `r` and for `s` up to 8. A game can do it in any other way, and then this finds nothing. **Keep** takes the 8 raw bytes, data and key; they can't be changed as a number yet, but they lead to the code that uses them.
 
 ## Save for next time
 
@@ -320,7 +327,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
-- Hooks, assembly, MCP and trainers (0.9.0-beta.12 to 15) have only been tested on Linux so far.
+- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers have only been opened there so far, and hidden numbers (0.9.0-beta.16) have only been tested on Linux.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits

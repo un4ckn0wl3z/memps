@@ -8,15 +8,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const TYPE_NAMES[T_COUNT] = { "i8", "i16", "i32", "i64", "f32", "f64", "text", "bytes" };
+const char *const TYPE_NAMES[T_COUNT] = { "i8", "i16", "i32", "i64", "f32", "f64", "text", "bytes", "hidden" };
 
 int type_of(const char *name) {
-    for (int i = 0; i < T_COUNT; i++) if (!strcmp(name, TYPE_NAMES[i])) return i;
+    for (int i = 0; i < T_HIDDEN; i++) if (!strcmp(name, TYPE_NAMES[i])) return i;
     return -1;
 }
 
 int type_size(int t) {
-    static const int s[T_COUNT] = { 1, 2, 4, 8, 4, 8, 0, 0 };
+    static const int s[T_COUNT] = { 1, 2, 4, 8, 4, 8, 0, 0, 8 };
     return s[t];
 }
 
@@ -47,6 +47,12 @@ int val_parse(int type, const char *s, val_t *v) {
             s += 2;
         }
         return real ? 0 : -1;
+    }
+    if (type == T_HIDDEN) { /* 4 bytes in the end, but 8 where it is */
+        int bad = val_parse(T_I32, s, v);
+        v->type = type;
+        v->len = 8;
+        return bad;
     }
     while (isspace((unsigned char)*s)) s++;
     char *end;

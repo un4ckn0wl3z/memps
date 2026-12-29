@@ -11,6 +11,7 @@
  * A next scan reads one file and writes another. The last one stays for Undo, and the
  * first one to compare with, so there are three. */
 #include "app.h"
+#include "hidden.h"
 
 #include <errno.h>
 #include <math.h>
@@ -42,6 +43,7 @@ typedef struct { uint64_t at, before; } idx_t; /* a record's place in the file, 
 
 typedef struct {
     int      there, type, aligned, scans;
+    uint32_t aim;   /* hidden numbers: what they were when they were looked for last */
     int      size;  /* of text and bytes; numbers have that of their type */
     uint64_t count;
     int      recs, cap;
@@ -160,6 +162,11 @@ static void compare(int type, uint32_t size, const uint8_t *cur, uint32_t step, 
     case T_I64: cmp_i64(cur, step, old, ostep, n, hit, w); break;
     case T_F32: cmp_f32(cur, step, old, ostep, n, hit, w); break;
     case T_F64: cmp_f64(cur, step, old, ostep, n, hit, w); break;
+    case T_HIDDEN:
+        if (w->op != OP_EXACT) cmp_raw(cur, step, old, ostep, n, hit, w, size);
+        else if (!old) hidden_find(cur, step, n, LOAD(uint32_t, w->a.b), hit);
+        else for (uint32_t i = 0; i < n; i++) if (hit[i]) hit[i] = (uint8_t)hidden_is(cur + (size_t)i * step, LOAD(uint32_t, w->a.b), old + (size_t)i * ostep, LOAD(uint32_t, w->b.b), NULL);
+        break;
     default:    cmp_raw(cur, step, old, ostep, n, hit, w, size); break;
     }
 }
@@ -485,6 +492,7 @@ static int launch(job_t *j, char *err, size_t cap) {
 static int wants(int type, int op, const char *v, const char *v2, want_t *w, char *err, size_t cap) {
     int raw = type == T_TEXT || type == T_BYTES, any = 0;
     int one = op == OP_EXACT || op == OP_BETWEEN || op == OP_GREATER || op == OP_LESS || op == OP_UP_BY || op == OP_DOWN_BY;
+    if (type == T_HIDDEN && op != OP_EXACT) { snprintf(err, cap, "a hidden number can only be searched for by what it is"); return -1; }
     if (raw && op != OP_EXACT && op != OP_CHANGED && op != OP_SAME) { snprintf(err, cap, "text and bytes can only be searched for as they are"); return -1; }
     snprintf(err, cap, "that value doesn't fit the type");
     for (int i = 0; i < (type == T_ALL ? ALL_N : 1); i++) {
@@ -514,6 +522,7 @@ int scan_start(int pid, int type, int op, const char *v, const char *v2, int ali
         j->to.type = type;
         j->to.size = type == T_ALL ? 0 : j->w[type].a.len;
         j->to.aligned = aligned;
+        if (type == T_HIDDEN) j->to.aim = LOAD(uint32_t, j->w[type].a.b);
         rc = launch(j, err, cap);
         j = NULL;
     }
@@ -540,6 +549,7 @@ int scan_next(int op, const char *v, const char *v2, int vs_first, int pause, ch
             j->first = first;
             j->vs_first = vs_first && op >= OP_CHANGED && now.file != first.file; /* else it is the same thing */
             j->to = now;
+            if (now.type == T_HIDDEN) { memcpy(j->w[T_HIDDEN].b.b, &now.aim, 4); j->to.aim = LOAD(uint32_t, j->w[T_HIDDEN].a.b); }
             j->to.idx = NULL;
             j->to.recs = j->to.cap = 0;
             j->to.count = 0;
@@ -636,14 +646,21 @@ char *scan_results(uint64_t from, int n, size_t *len) {
         for (uint32_t c = (uint32_t)skip; c < r.count && have < n; c++, have++) {
             uint8_t cur[VAL_MAX];
             char a[VAL_MAX * 3 + 8], b[VAL_MAX * 3 + 8], ja[VAL_MAX * 6 + 8], jb[VAL_MAX * 6 + 8], st[72];
-            val_print(r.type, r.kind == SPARSE ? buf + (size_t)c * size : buf + off[c], (int)size, a, sizeof a);
+            const uint8_t *was = r.kind == SPARSE ? buf + (size_t)c * size : buf + off[c];
+            how_t h = { 0, 0 };
+            int hid = r.type == T_HIDDEN;
+            if (!hid) val_print(r.type, was, (int)size, a, sizeof a);
+            else { hidden_is(was, now.aim, NULL, 0, &h); snprintf(a, sizeof a, "%d", (int32_t)now.aim); }
             int there = sys_read(target, r.addr + off[c], cur, size) == size;
-            if (there) val_print(r.type, cur, (int)size, b, sizeof b); else *b = 0;
+            if (there && !hid) val_print(r.type, cur, (int)size, b, sizeof b); else *b = 0;
+            if (there && hid) snprintf(b, sizeof b, "%d", (int32_t)hidden_read(cur, h));
+            char how[40] = "";
+            if (hid) snprintf(how, sizeof how, h.r == HIDDEN_XOR ? ",\"hidden\":\"xor\"" : ",\"hidden\":\"r=%X s=%d\"", h.r, h.s);
             json_str(ja, sizeof ja, a);
             json_str(jb, sizeof jb, b);
             mod_text(target, r.addr + off[c], st, sizeof st);
-            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"t\":\"%s\",\"s\":\"%s\",\"was\":\"%s\",\"now\":%s%s%s}", have ? "," : "",
-                                   (unsigned long long)(r.addr + off[c]), TYPE_NAMES[r.type], st, ja, there ? "\"" : "", there ? jb : "null", there ? "\"" : "");
+            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"t\":\"%s\",\"s\":\"%s\",\"was\":\"%s\",\"now\":%s%s%s%s}", have ? "," : "",
+                                   (unsigned long long)(r.addr + off[c]), hid ? "i64" : TYPE_NAMES[r.type], st, ja, there ? "\"" : "", there ? jb : "null", there ? "\"" : "", how);
         }
     }
     if (f) fclose(f);

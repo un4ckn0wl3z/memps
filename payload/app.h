@@ -84,7 +84,7 @@ int    mem_system_page(uint64_t start, uint64_t end); /* never to be touched */
 int    mem_marked(int pid, uint64_t *base, uint64_t *size);
 
 /* ---- value.c ---- */
-enum { T_I8, T_I16, T_I32, T_I64, T_F32, T_F64, T_TEXT, T_BYTES, T_COUNT, T_ALL /* for scans: every number type at once */ };
+enum { T_I8, T_I16, T_I32, T_I64, T_F32, T_F64, T_TEXT, T_BYTES, T_HIDDEN /* only for scans, see hidden.h */, T_COUNT, T_ALL /* for scans: every number type at once */ };
 #define VAL_MAX 64
 typedef struct {
     int     type;

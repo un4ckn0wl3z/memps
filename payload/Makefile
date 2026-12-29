@@ -4,8 +4,8 @@
 PS5_HOST ?= ps5
 PS5_PORT ?= 9021
 VER := $(shell cat ../VERSION)
-SRCS := main.c code.c find.c patch.c asm.c hook.c mcp.c watch.c refs.c sig.c scan.c ptr.c mod.c mem.c table.c value.c log.c settings.c trainer.c
-HDRS := app.h code.h trace.h asm.h hook.h mcp.h refs.h sig.h trainer.h page.S page.html trainer.html ../VERSION Makefile
+SRCS := main.c code.c find.c patch.c asm.c hook.c mcp.c watch.c refs.c sig.c scan.c ptr.c mod.c mem.c table.c value.c log.c settings.c trainer.c hidden.c
+HDRS := app.h code.h trace.h asm.h hook.h mcp.h refs.h sig.h trainer.h hidden.h page.S page.html trainer.html ../VERSION Makefile
 PS5 := sys_ps5.c write_dmap.c write_ptrace.c trace_ps5.c pages.c
 CFLAGS := -DAPP_VERSION='"$(VER)"' -std=gnu11 -O3 -g -Wall -Wextra -Werror -I.
 # Zydis turns code into instructions: git submodule update --init --recursive
