@@ -54,7 +54,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <div class="row"><h2 class="grow">Find a value</h2><button class="s" id="undo" hidden>Undo</button><button class="s" id="reset" hidden>New search</button></div>
  <form id="f">
   <div class="two">
-   <label>Type <select id="type"><option value="all">All number types</option><option value="i32" selected>Whole number, 4 bytes</option><option value="f32">Decimal, float</option><option value="i16">Whole number, 2 bytes</option><option value="i8">Whole number, 1 byte</option><option value="i64">Whole number, 8 bytes</option><option value="f64">Decimal, double</option><option value="text">Text</option><option value="bytes">Bytes (48 8b ?? 05)</option><option value="hidden">Hidden whole number (experimental)</option></select></label>
+   <label>Type <select id="type"><option value="all">All number types</option><option value="i32" selected>Whole number, 4 bytes</option><option value="f32">Decimal, float</option><option value="i16">Whole number, 2 bytes</option><option value="i8">Whole number, 1 byte</option><option value="i64">Whole number, 8 bytes</option><option value="f64">Decimal, double</option><option value="text">Text</option><option value="bytes">Bytes (48 8b ?? 05)</option></select></label>
    <label>Look for <select id="op"></select></label>
   </div>
   <div class="two" id="vals"><label id="l1"><span>Value</span> <input id="v" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label id="l2" hidden>and <input id="v2" inputmode="decimal" autocomplete="off"></label></div>
@@ -150,10 +150,10 @@ const VALUE = ['exact', 'between', 'greater', 'less', 'up_by', 'down_by'], RAW =
 let S = null, from = 0, seen = '', opsFor = '', mem = '', memAt = '0', near = null, nearTimer, busy = false;
 
 function ops() {
-  const next = S?.scan.there, type = next ? S.scan.type : $('type').value, raw = RAW.includes(type), key = next + '|' + raw + (type === 'hidden');
+  const next = S?.scan.there, raw = RAW.includes(next ? S.scan.type : $('type').value), key = next + '|' + raw;
   if (key !== opsFor) {
     opsFor = key;
-    const was = $('op').value, l = (next ? NEXT : FIRST).filter(o => type === 'hidden' ? o[0] === 'exact' : !raw || ['exact', 'changed', 'same'].includes(o[0]));
+    const was = $('op').value, l = (next ? NEXT : FIRST).filter(o => !raw || ['exact', 'changed', 'same'].includes(o[0]));
     $('op').replaceChildren(...l.map(o => el('option', { value: o[0] }, o[1])));
     if (l.some(o => o[0] === was)) $('op').value = was;
   }
@@ -200,8 +200,8 @@ async function results() {
   for (const l of lines) if (picked[l.a] && l.more.some(x => x.t0 === picked[l.a])) l.t = picked[l.a];
   const open = document.activeElement; if (open?.tagName === 'SELECT' && $('res').contains(open)) return;
   $('res').replaceChildren(r.count ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Address'), el('th', { className: 'was' }, 'Found as'), el('th', {}, 'Now'), el('th'))),
-    el('tbody', {}, ...lines.map(i => el('tr', {}, el('td', {}, addr(i.a, i.s)), el('td', { className: 'was d' }, i.was), el('td', { className: 'v' + (i.now !== i.was ? ' g' : '') }, i.now ?? 'gone', ...(i.hidden ? [el('span', { className: 'd' }, ' ' + i.hidden)] : []), ...(all ? [el('span', { className: 'd' }, ' ' + i.t0 + (i.more.length > 1 ? ', also ' + i.more.slice(1).map(x => x.t0 + (x.now !== i.now ? ' ' + x.now : '')).join(', ') : ''))] : [])),
-      el('td', { className: 'n' }, ...(i.more.length > 1 ? [el('select', { className: 's', 'aria-label': 'Type to keep it as', onchange: e => { i.t = picked[i.a] = e.target.value; e.target.blur(); } }, ...i.more.map(x => el('option', { value: x.t0, selected: x.t0 === i.t }, x.t0))), ' '] : []), el('button', { className: 's', 'aria-label': 'Keep ' + i.a, onclick: act(() => api('/api/table/add', { a: i.a, type: i.t, ...(i.hidden ? { label: 'Hidden, ' + i.hidden } : {}), len, label: '' })) }, 'Keep')))))) : el('p', { className: 'd' }, 'Nothing fits any more. Undo goes one step back.'),
+    el('tbody', {}, ...lines.map(i => el('tr', {}, el('td', {}, addr(i.a, i.s)), el('td', { className: 'was d' }, i.was), el('td', { className: 'v' + (i.now !== i.was ? ' g' : '') }, i.now ?? 'gone', ...(all ? [el('span', { className: 'd' }, ' ' + i.t0 + (i.more.length > 1 ? ', also ' + i.more.slice(1).map(x => x.t0 + (x.now !== i.now ? ' ' + x.now : '')).join(', ') : ''))] : [])),
+      el('td', { className: 'n' }, ...(i.more.length > 1 ? [el('select', { className: 's', 'aria-label': 'Type to keep it as', onchange: e => { i.t = picked[i.a] = e.target.value; e.target.blur(); } }, ...i.more.map(x => el('option', { value: x.t0, selected: x.t0 === i.t }, x.t0))), ' '] : []), el('button', { className: 's', 'aria-label': 'Keep ' + i.a, onclick: act(() => api('/api/table/add', { a: i.a, type: i.t, len, label: '' })) }, 'Keep')))))) : el('p', { className: 'd' }, 'Nothing fits any more. Undo goes one step back.'),
     ...(r.count > 50 ? [el('div', { className: 'row', style: 'margin-top:8px' }, el('button', { className: 's', disabled: !from, onclick: () => { from = Math.max(0, from - 50); tick(); } }, 'Back'),
       el('button', { className: 's', disabled: from + 50 >= r.count, onclick: () => { from += 50; tick(); } }, 'More'), el('span', { className: 'd' }, N.format(from + 1) + ' to ' + N.format(Math.min(from + 50, r.count)) + ' of ' + N.format(r.count)))] : []));
 }

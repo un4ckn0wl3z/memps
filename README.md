@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> **0.9.0.** Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42 these work, tried with one PS5 game so far: scanning, changing and holding values, saved pointers that last over a restart, changes to code, hooks, and an AI as a helper. Trainers were tried there with the practice target only, and hidden numbers not at all. Save your game first.
+> Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42 these work, tried with one PS5 game so far: scanning, changing and holding values, saved pointers that last over a restart, changes to code, hooks, and an AI as a helper. Trainers were tried there with the practice target only. Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -32,7 +32,6 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | | |
 |---|---|
 | Types | whole numbers of 1, 2, 4, 8 bytes, float, double, all of them at once, text, bytes with `??` |
-| Hidden numbers (experimental) | whole numbers that a game keeps scrambled; see below |
 | First scan | a value, between, more, less, unknown |
 | Next scan | the same, and changed, not changed, up, down, up by, down by, against the last scan or the first; one step of undo |
 | Kept addresses | name, change, hold (written 20 times a second) |
@@ -51,12 +50,6 @@ A decimal counts as found when it would be shown as you typed it: `12.3` finds 1
 **Compared with the first scan** is for values that go up and down: take damage, heal fully, then scan for **Has not changed** against the first.
 
 Results are kept in files in `/data/memps`, not in memory. An unknown value scan writes about as much as the game's data takes, often some GB, about a quarter more for all types, and stops before the disk gets full. While you scan on, the last results (for Undo) and the first ones stay, so it can be three times that. **New search** deletes all of it.
-
-### When a value can be found, but changing it does nothing
-
-Most games keep their numbers as they are. Some keep an important one, such as money, scrambled, and what you find are copies for the screen. For those there is an experimental type, not yet tried on a console. Choose **Hidden whole number**, type the number as the game shows it, and press **First scan**. When it has changed, scan for the new one: mostly only the real one is left.
-
-It tries whole numbers of 4 bytes with their key right beside them: `data ^ key`, which many games use, and one engine's way, `rol(rol(data ^ k, 16), (k & 15) + s)` with `k = ror(key, r)`, for all `r` and for `s` up to 8. A game can do it in any other way, and then this finds nothing. **Keep** takes the 8 raw bytes, data and key; they can't be changed as a number yet, but they lead to the code that uses them.
 
 ## Save for next time
 
@@ -328,7 +321,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
-- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game. Hidden numbers are experimental and have only been tested on Linux.
+- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits
