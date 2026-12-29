@@ -204,7 +204,8 @@ async function results() {
       el('button', { className: 's', disabled: from + 50 >= r.count, onclick: () => { from += 50; tick(); } }, 'More'), el('span', { className: 'd' }, N.format(from + 1) + ' to ' + N.format(Math.min(from + 50, r.count)) + ' of ' + N.format(r.count)))] : []));
 }
 /* Green: static, the same place each time. */
-const addr = (a, s) => el('a', { className: 'm' + (s ? ' g' : ''), tabIndex: 0, title: s ? a + ', static' : 'Show the memory here', onclick: () => { mem = a; $('ma').value = s || a; $('mem').hidden = false; tick(); }, onkeydown: e => e.key === 'Enter' && e.target.click() }, s || a);
+const enter = e => { if (e.key === 'Enter') e.target.click(); }; /* returning false would swallow every other key, Tab too */
+const addr = (a, s) => el('a', { className: 'm' + (s ? ' g' : ''), tabIndex: 0, title: s ? a + ', static' : 'Show the memory here', onclick: () => { mem = a; $('ma').value = s || a; $('mem').hidden = false; tick(); }, onkeydown: enter }, s || a);
 
 let rowsNow = [];
 async function kept() {
@@ -479,8 +480,8 @@ async function showCode(q, keep, mark) {
   $('ca').value = r.rows[0].s || r.rows[0].a;
   $('gm').textContent = '';
   $('cl').tBodies[0].replaceChildren(...r.rows.map((i, n) => {
-    const go = i.d === 'code' ? el('a', { tabIndex: 0, onclick: act(() => showCode('a=' + i.to)), onkeydown: e => e.key === 'Enter' && e.target.click() }, '→ ' + (i.ts || i.to)) : i.d === 'data' ? el('span', {}, '→ ', addr(i.to, i.ts)) : i.to ? '→ ' + (i.ts || i.to) : '';
-    return el('tr', { className: i.k + (mark ? i.a === mark ? ' here' : '' : n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', { tabIndex: 0, onclick: e => pick(i, e.target.closest('tr')), onkeydown: e => e.key === 'Enter' && pick(i, e.target.closest('tr')) }, i.t)), el('td', {}, go));
+    const go = i.d === 'code' ? el('a', { tabIndex: 0, onclick: act(() => showCode('a=' + i.to)), onkeydown: enter }, '→ ' + (i.ts || i.to)) : i.d === 'data' ? el('span', {}, '→ ', addr(i.to, i.ts)) : i.to ? '→ ' + (i.ts || i.to) : '';
+    return el('tr', { className: i.k + (mark ? i.a === mark ? ' here' : '' : n === 0 && want ? ' here' : '') }, el('td', { className: i.s ? 'g' : '', title: i.a }, i.s || i.a), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, el('b', { tabIndex: 0, onclick: e => pick(i, e.target.closest('tr')), onkeydown: e => { if (e.key === 'Enter') pick(i, e.target.closest('tr')); } }, i.t)), el('td', {}, go));
   }));
 }
 /* What can be done with an instruction, in a line below it. */
@@ -555,7 +556,7 @@ async function changes() {
   if (key === plKey) return;
   if (plKey && cv && !$('code').hidden && !$('cl').querySelector('.do')) await showCode('a=' + cv.rows[0].a, true, cv.mark); /* it may read differently now */
   plKey = key;
-  const go = a => el('a', { className: 'm g', tabIndex: 0, onclick: act(async () => { $('code').hidden = false; await around(encodeURIComponent(a)); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, a);
+  const go = a => el('a', { className: 'm g', tabIndex: 0, onclick: act(async () => { $('code').hidden = false; await around(encodeURIComponent(a)); }), onkeydown: enter }, a);
   $('pl').tBodies[0].replaceChildren(...l.map(p => el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: p.state === 'on', disabled: p.state === 'other' || p.state === 'away', 'aria-label': 'On', onchange: act(async e => { try { await api('/api/patch/on', { id: p.id, v: +e.target.checked }); } finally { plKey = ''; } }) })),
     el('td', {}, el('input', { className: 'lb', value: p.name, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name of the change', onchange: act(e => api('/api/patch/name', { id: p.id, name: e.target.value.trim() })) }), p.state === 'other' ? el('div', { className: 'w d' }, 'Something else is there. Is it another version of the game?') : p.state === 'away' ? el('div', { className: 'd' }, 'Not there now') : ''), el('td', {}, p.kind === 'pointer' ? el('span', { className: 'm' }, p.at) : go(p.at)),
     el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.was) : p.wast), el('td', { className: 'm' }, p.kind === 'pointer' ? go(p.now) : p.nowt, ...(p.kind === 'hook' ? [el('details', {}, el('summary', {}, 'Own code'), ...p.own.map(([at, t]) => el('div', {}, go(at), ' ' + t)))] : []), ...(p.kind !== 'code' ? [] : [' ', el('button', { className: 's', title: 'Other bytes in its place', onclick: act(async () => {
@@ -577,7 +578,7 @@ async function writers() {
   const w = await api('/api/watch'); watching = w.busy; $('ws').hidden = !w.busy;
   $('wm').textContent = w.busy ? 'Do in the game what changes the value. ' + w.left + ' s left, ' + N.format(w.faults) + ' writes to this part of the memory so far.' : w.said + (S.title_id && (w.faults || w.rows.length) ? ' Start the game anew before you play on: after this a real game may no longer load from the disk, and behave oddly. What was found here stays right.' : '');
   $('wl').tBodies[0].replaceChildren(...w.code.map((c, n) => { const r = w.rows[n];
-    return el('tr', { className: c.k }, el('td', {}, S.code === 'readable' ? el('a', { className: c.s ? 'g' : '', tabIndex: 0, title: c.a, onclick: act(async () => { $('code').hidden = false; await around(c.a); }), onkeydown: e => e.key === 'Enter' && e.target.click() }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, r.times + '×, last ' + shown(r.was) + ' → ' + shown(r.is)),
+    return el('tr', { className: c.k }, el('td', {}, S.code === 'readable' ? el('a', { className: c.s ? 'g' : '', tabIndex: 0, title: c.a, onclick: act(async () => { $('code').hidden = false; await around(c.a); }), onkeydown: enter }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, r.times + '×, last ' + shown(r.was) + ' → ' + shown(r.is)),
       el('td', {}, el('details', {}, el('summary', {}, 'Registers'), Object.entries(r.regs).map(([k, v], i) => k.padEnd(4) + v.padEnd(18) + (i % 2 ? '\n' : '')).join(''))),
       el('td', {}, S.code === 'readable' && !w.busy ? el('button', { className: 's', title: 'nop in its place', onclick: act(async () => { await api('/api/patch/code', { a: c.a, how: 'nop', name: ('No write to ' + $('wn').textContent).slice(0, 60) }); }) }, 'Make it do nothing') : '')); }));
 }
@@ -592,7 +593,7 @@ async function functions() {
       if (how === 'to') { to = prompt('Address of the function to call instead, such as eboot.bin+1A2B30'); if (!to) return; }
       await api('/api/patch/pointer', { a: r.at[n], ...(how === 'to' ? { to } : { how }), name: 'Function ' + n + ' of ' + (r.s || r.table) }); await functions();
     }) }, el('option', { value: '' }, p ? 'changed, see above' : 'as it is'), el('option', { value: 'nothing' }, 'does nothing'), el('option', { value: 'zero' }, 'returns 0'), el('option', { value: 'one' }, 'returns 1'), el('option', { value: 'to' }, 'another function…'));
-    return el('tr', {}, el('td', {}, String(n)), el('td', {}, S.code === 'readable' ? el('a', { className: 'g', tabIndex: 0, onclick: act(() => showCode('a=' + c.a)), onkeydown: e => e.key === 'Enter' && e.target.click() }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, sel)); }));
+    return el('tr', {}, el('td', {}, String(n)), el('td', {}, S.code === 'readable' ? el('a', { className: 'g', tabIndex: 0, onclick: act(() => showCode('a=' + c.a)), onkeydown: enter }, c.s || c.a) : c.s || c.a), el('td', {}, S.code === 'readable' ? c.t : ''), el('td', {}, sel)); }));
 }
 $('gf').onsubmit = act(functions);
 /* With some lines before it, since what comes before says what it is. */
@@ -613,7 +614,7 @@ async function foundList() {
   const r = await api('/api/code/found?from=' + fFrom + '&n=50');
   $('fx').hidden = $('fp').hidden = !r.busy; $('fg').disabled = r.busy; $('fp').firstChild.style.width = (r.total ? Math.min(100, 100 * r.done / r.total) : 0) + '%';
   $('fm').textContent = r.busy ? 'Reading the code…' : r.said ? 'Nothing: ' + r.said : r.what ? N.format(r.count) + ' found: ' + r.what + (!r.count && r.what.startsWith('uses of') ? '. The code may name the beginning of a larger structure instead, or go there over a table of functions.' : r.capped ? '. There were too many to look at all of them; add a second offset or a size.' : r.count > 20000 ? '. The first 20,000 are shown.' : '') : '';
-  $('fl').tBodies[0].replaceChildren(...(r.busy ? [] : r.rows).map(i => el('tr', { className: i.k }, el('td', {}, el('a', { className: i.s ? 'g' : '', tabIndex: 0, title: i.a, onclick: act(() => around(i.a)), onkeydown: e => e.key === 'Enter' && e.target.click() }, i.s || i.a)), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, i.t))));
+  $('fl').tBodies[0].replaceChildren(...(r.busy ? [] : r.rows).map(i => el('tr', { className: i.k }, el('td', {}, el('a', { className: i.s ? 'g' : '', tabIndex: 0, title: i.a, onclick: act(() => around(i.a)), onkeydown: enter }, i.s || i.a)), el('td', {}, i.b.replace(/../g, '$& ').trim()), el('td', {}, i.t))));
   const last = Math.min(r.count, 20000); $('fn').hidden = r.busy || last <= 50; $('fnb').disabled = !fFrom; $('fnm').disabled = fFrom + 50 >= last;
   if (r.busy) fTimer = setTimeout(act(foundList), 500);
 }

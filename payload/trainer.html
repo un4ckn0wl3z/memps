@@ -63,7 +63,7 @@ function code(p) {
 function value(r) {
   const { li, sw, sub } = item('v' + r.id, r.label || r.way), no = el('input', { className: 'no', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', 'aria-label': 'Number for ' + (r.label || r.way), inputMode: r.type[0] === 'f' ? 'decimal' : TEXT.includes(r.type) ? 'text' : 'numeric' });
   const send = (on, v) => api('/api/table/keep', { id: r.id, on: +on, v });
-  sw.onchange = act(() => send(sw.checked, no.value.trim())); no.onchange = act(() => send(sw.checked, no.value.trim())); no.onkeydown = e => e.key === 'Enter' && no.blur();
+  sw.onchange = act(() => send(sw.checked, no.value.trim())); no.onchange = act(() => send(sw.checked, no.value.trim())); no.onkeydown = e => { if (e.key === 'Enter') no.blur(); }; /* returning false would swallow the key */
   sw.before(no);
   li.now = r => {
     if (document.activeElement !== no) no.value = r.last !== '' ? r.last : r.now ?? ''; sw.checked = r.hold;

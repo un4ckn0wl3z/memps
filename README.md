@@ -320,7 +320,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
-- Hooks, assembly, MCP and trainers (0.9.0-beta.12 to 14) have only been tested on Linux so far.
+- Hooks, assembly, MCP and trainers (0.9.0-beta.12 to 15) have only been tested on Linux so far.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits
