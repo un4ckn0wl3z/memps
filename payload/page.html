@@ -36,6 +36,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}a.btn{color:inherit;text-decoration:none;background:#1f2530;border-color:#313947;padding:7px 11px}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
+#calt td{vertical-align:top}#calt td:first-child{white-space:nowrap}#calt td:last-child{width:70%}
 pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{color:var(--accent)}
 #t td:last-child{white-space:normal;width:190px;line-height:2.4}#wyl td{white-space:nowrap}#wyl{margin-top:10px}@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
 @media(max-width:480px){.ide textarea{font-size:16px}.was{display:none}#t thead{display:none}#t tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--line);padding:6px 0;align-items:center}#t td{border:0;width:auto}#t td:first-child,#t td:last-child{grid-column:1/-1}#t td:last-child{white-space:normal;text-align:left;line-height:2.4}#nl td{padding:5px 4px}}
@@ -66,7 +67,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </section>
 
 <section id="tab" hidden>
- <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="byhand">Add by hand</button><button class="s" id="shb">Share</button></div>
+ <div class="row"><h2 class="grow">Kept addresses</h2><button class="s" id="hs" hidden>Hold all saved</button><button class="s" id="ovb" title="Record values while you play, and see when each changed">Over time</button><button class="s" id="byhand">Add by hand</button><button class="s" id="shb">Share</button></div>
  <form id="hand" hidden><label>Address, static or pointer <input id="ha" class="m" placeholder="[[eboot.bin+1A2B30]+18]+4C" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <div class="two"><label>Type <select id="ht"></select></label><label id="hl">Bytes <input id="hn" inputmode="numeric" value="16"></label></div>
   <div class="row"><button class="p">Add</button><button type="button" id="hx">Cancel</button></div></form>
@@ -81,6 +82,11 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <table id="t" hidden><thead><tr><th>Name</th><th>Value</th><th>Hold</th><th></th></tr></thead><tbody></tbody></table>
 </section>
 
+<section id="ov" class="wide" hidden><div class="row"><h2 class="grow">Over time</h2><button class="s" id="ovx">Close</button></div>
+ <p class="d" id="ovh">Tick values, press Start, and play. Afterwards you see which one changed when something happened.</p>
+ <div id="ovl" class="row"></div>
+ <div class="row" style="margin-top:10px"><label class="d">For <select id="ovs"><option value="20">20 seconds</option><option value="60" selected>1 minute</option><option value="180">3 minutes</option><option value="600">10 minutes</option></select></label><button class="p" id="ovg">Start</button><button id="ovm" hidden title="Remembers this moment, such as when you were hit">Mark this moment</button><span id="ovt" class="d" role="status"></span></div>
+ <div id="ovc"></div></section>
 <section id="near" class="wide" hidden>
  <div class="row"><h2>Nearby</h2><span id="nw" class="m grow"></span><button class="s" id="nb" hidden>Back</button><button class="s" id="nx">Close</button></div>
  <div class="row nc"><label>Before <input id="n1" class="m" value="40" spellcheck="false"></label><label>After <input id="n2" class="m" value="100" spellcheck="false"></label>
@@ -103,6 +109,14 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <section id="wat" class="wide" hidden><div class="row"><h2>Who writes to it</h2><span id="wn" class="m grow"></span><button class="s" id="ws">Stop</button><button class="s" id="wx">Close</button></div>
  <div class="alert"><b>After this the game has to be closed and started anew.</b> It may freeze, load nothing more, or behave oddly. Save first, and don't save after it.</div>
  <p class="d" id="wm"></p><div style="overflow-x:auto"><table id="wl" class="m"><tbody></tbody></table></div></section>
+<section id="cal" class="wide" hidden><div class="row"><h2 class="grow">Who calls it</h2><button class="s" id="calx">Close</button></div>
+ <div class="alert" id="cala" hidden><b>An AI asks for this:</b> <span></span> <button class="s" id="caln">No</button></div>
+ <p class="d">Writes down who calls a function and with what, while you play. The game isn't stopped and needn't be started anew. A jump is put there for that time, so save first. <b>Open the game's own pause menu before you press Start</b>, then go on playing: a function that runs at that very moment can crash the game. Give the first instruction of a function: only there is the caller right.</p>
+ <form id="calf"><div class="two"><label>Function <input id="calw" class="m" placeholder="eboot.bin+1A2B30" spellcheck="false" autocapitalize="off" autocomplete="off"></label><label>For <select id="cals"><option value="10">10 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select></label></div>
+  <details id="cald"><summary class="d">Only some calls, and more to read</summary><div class="two" style="margin-top:8px"><label>Only when <input id="calo" class="m" placeholder="ecx = 7C407083" spellcheck="false" autocapitalize="off" autocomplete="off"></label><label>Read along <input id="calr" class="m" placeholder="rsi+20, [rsi+60]+8" spellcheck="false" autocapitalize="off" autocomplete="off"></label></div>
+  <p class="d">Numbers are in hex. Read along follows pointers inside the game: a register that holds something else can crash it.</p></details>
+  <div class="row"><button class="p" id="calg">Start</button><span id="calm" class="d" role="status"></span></div></form>
+ <div style="overflow-x:auto"><table id="calt"><thead><tr><th>Called from</th><th>Times</th><th>Last with</th></tr></thead><tbody></tbody></table></div></section>
 <section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
  <div style="overflow-x:auto"><table id="pl"><thead><tr><th>On</th><th>Name</th><th>Place</th><th>Before</th><th>With the change</th><th></th></tr></thead><tbody></tbody></table></div>
  <p class="d">Nothing here is switched on by itself. All of it is undone when you choose another game or stop memps.</p></section>
@@ -127,7 +141,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <h3>How values are written</h3><div id="ways"></div><p class="d">It counts at once, for held values too, and stays for next time. The Log says whether it works and how long the first write took.</p>
  <h3>How Save looks for pointers</h3><div class="row"><label>Pointers in a row, at most <select id="sd"></select></label><label>Distance, at most <select id="sr"></select></label></div>
  <p class="d">More of either finds more ways, but takes longer and brings more that are there by chance. 5 and 800 are a good start.</p>
- <h3>An AI as a helper (MCP)</h3><p class="d">Address for programs that speak MCP: <span class="m" id="mcpu"></span><br>It can read the game's code and data and search them. What it proposes appears under Changes to the code, begins with “AI:”, and is off until you switch it on.</p></section>
+ <h3>An AI as a helper (MCP)</h3><p class="d">Address for programs that speak MCP: <span class="m" id="mcpu"></span><br>It can read the game's code and data and search them. What it proposes appears under Changes to the code, begins with “AI:”, and is off until you switch it on. It can also ask to write down who calls a function; that begins when you press Start.</p></section>
 <section id="log" class="wide" hidden><div class="row"><h2 class="grow">Log</h2><button class="s" id="quit">Stop memps</button></div><pre class="m"></pre></section>
 </main>
 <script>
@@ -174,7 +188,7 @@ async function show(st) {
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
-  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
+  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('ov').hidden = $('cal').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
   if (!sc.busy) ops();
@@ -186,7 +200,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -496,7 +510,7 @@ function pick(i, tr) {
   }) }, t);
   tr.after(el('tr', { className: 'do' }, el('td', { colSpan: 4 }, el('div', { className: 'row' }, name, b('Do nothing', 'nop', 'nop in its place'), ...(i.k === 'jcc' ? [b('Always jump', 'always', ''), b('Never jump', 'never', '')] : []), b('Return here', 'ret', 'The function ends at this place'), b('Other bytes…', 'bytes', ''),
     ...(/^(mov|vmovss|movss|add) .*\], [a-z]+\d*[a-z]*$/.test(i.t) ? [el('button', { className: 's', title: 'A hook: what is written here can go up, but not down. Unlike Do nothing, reloading still works.', onclick: act(() => hook(i, { how: 'up' }, name.value.trim() || 'Can go up, not down')) }, 'Can go up, not down')] : []),
-    el('button', { className: 's', title: 'Type assembly: in place of this instruction, or as a hook, which has room for more', onclick: () => editor(i, name.value.trim()) }, 'Own code…'), el('button', { className: 's', title: 'Find the jumps, calls and pointers to this instruction', onclick: act(() => usedBy(i.s || i.a)) }, 'Who comes here'), ...(i.to ? [el('button', { className: 's', title: 'Find all instructions that use ' + (i.ts || i.to), onclick: act(() => usedBy(i.ts || i.to)) }, i.d === 'code' ? 'Who else goes there' : 'Who else uses it')] : [])))));
+    el('button', { className: 's', title: 'Type assembly: in place of this instruction, or as a hook, which has room for more', onclick: () => editor(i, name.value.trim()) }, 'Own code…'), el('button', { className: 's', title: 'Find the jumps, calls and pointers to this instruction', onclick: act(() => usedBy(i.s || i.a)) }, 'Who comes here'), el('button', { className: 's', title: 'Write down who calls this and with what, while you play. For the first instruction of a function', onclick: () => { callsOpen({ place: i.s || i.a }); } }, 'Who calls it, with what…'), ...(i.to ? [el('button', { className: 's', title: 'Find all instructions that use ' + (i.ts || i.to), onclick: act(() => usedBy(i.ts || i.to)) }, i.d === 'code' ? 'Who else goes there' : 'Who else uses it')] : [])))));
   name.focus();
 }
 /* What one often wants, written for this very instruction. */
@@ -566,6 +580,78 @@ async function changes() {
       if (bytes !== null) await api('/api/patch/edit', { id: p.id, bytes });
     }) }, 'Edit')])), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
 }
+/* Values over time */
+const SVG = (t, a = {}, ...k) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const n in a) e.setAttribute(n, a[n]); e.append(...k); return e; };
+const ovOff = new Set(); let ov = null, ovWas = false, ovAt = null;
+const ovRows = () => rowsNow.filter(r => SIZE[r.type] && r.a !== '0');
+function ovList() {
+  const l = ovRows(), key = l.map(r => r.id + r.label + r.a).join('|') + ov?.busy; if ($('ovl').dataset.k === key) return; $('ovl').dataset.k = key;
+  $('ovl').replaceChildren(...l.map(r => el('label', { className: 'chk' }, el('input', { type: 'checkbox', checked: !ovOff.has(r.id), disabled: !!ov?.busy, onchange: e => { e.target.checked ? ovOff.delete(r.id) : ovOff.add(r.id); } }), r.label || r.way || r.a)));
+  if (!l.length) $('ovl').textContent = 'Keep some numbers first.';
+}
+const secs = t => (t / 1000).toFixed(1) + ' s';
+function ovDraw() {
+  const end = Math.max(ov.busy ? ov.ms : Math.min(ov.ms + 100, ov.seconds * 1000), 1000), W = Math.max(260, $('ovc').clientWidth), H = 64, X = t => t / end * (W - 4) + 2;
+  const step = [1, 2, 5, 10, 20, 30, 60, 120].find(s => end / 1000 / s <= Math.max(3, W / 110)) || 300;
+  const at = (i, t) => { let v = null; for (const p of i.v) { if (p[0] > t) break; v = p[1]; } return v; };
+  const head = i => (ovAt === null ? (i.last ?? 'not there') + (i.min !== i.max ? '   ' + i.min + ' to ' + i.max : '   no change') : (at(i, ovAt) ?? 'not there') + ' at ' + secs(ovAt));
+  const lines = []; /* the same moment in all of them */
+  $('ovc').replaceChildren(...ov.items.map(i => {
+    const lo = i.min ?? 0, hi = i.max ?? 0, Y = v => hi === lo ? H / 2 : H - 5 - (v - lo) / (hi - lo) * (H - 14); let d = '', was = null;
+    for (const [t, v] of i.v) { const x = X(t).toFixed(1); if (v === null) { if (was !== null) d += 'H' + x; } else d += was === null ? 'M' + x + ' ' + Y(v).toFixed(1) : 'H' + x + 'V' + Y(v).toFixed(1); was = v; }
+    if (was !== null) d += 'H' + X(ov.ms).toFixed(1);
+    const cross = SVG('line', { y1: 0, y2: H, stroke: '#d6dbe4', 'stroke-width': 1, visibility: 'hidden' }); lines.push(cross);
+    const text = el('span', { className: 'm', style: 'white-space:pre-wrap' }, head(i));
+    const g = SVG('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', style: 'display:block;touch-action:pan-y;background:#0f1218;border-radius:6px' }, SVG('title', {}, i.name || i.place),
+      ...Array.from({ length: Math.floor(end / 1000 / step) }, (_, n) => SVG('line', { x1: X((n + 1) * step * 1000), x2: X((n + 1) * step * 1000), y1: 0, y2: H, stroke: '#222833' })),
+      ...ov.marks.map(m => SVG('line', { x1: X(m[0]), x2: X(m[0]), y1: 0, y2: H, stroke: '#8d96a6', 'stroke-dasharray': '3 3' })),
+      SVG('path', { d: d || 'M0 0', fill: 'none', stroke: '#e0a33e', 'stroke-width': 2, 'stroke-linejoin': 'round' }), cross);
+    const to = e => { const r = g.getBoundingClientRect(), t = Math.min(ov.ms, Math.max(0, (e.clientX - r.left - 2) / (W - 4) * end)); ovAt = t; for (const l of lines) { l.setAttribute('x1', X(t)); l.setAttribute('x2', X(t)); l.setAttribute('visibility', 'visible'); } $('ovc').querySelectorAll('.oh').forEach((h, n) => h.lastElementChild.textContent = head(ov.items[n])); };
+    g.onpointermove = g.onpointerdown = to; g.onpointerleave = () => { ovAt = null; for (const l of lines) l.setAttribute('visibility', 'hidden'); $('ovc').querySelectorAll('.oh').forEach((h, n) => h.lastElementChild.textContent = head(ov.items[n])); };
+    return el('div', { style: 'margin-top:12px' }, el('div', { className: 'row oh', style: 'margin-bottom:4px' }, el('b', {}, i.name || i.place), text), g);
+  }), ...(ov.items.length ? [SVG('svg', { width: W, height: 34, viewBox: `0 0 ${W} 34`, 'aria-hidden': 'true', style: 'display:block' },
+      ...Array.from({ length: Math.floor(end / 1000 / step) }, (_, n) => SVG('text', { x: Math.min(X((n + 1) * step * 1000), W - 16), y: 12, fill: '#8d96a6', 'font-size': 11, 'text-anchor': 'middle' }, (n + 1) * step + ' s')),
+      ...ov.marks.map(m => SVG('text', { x: Math.min(Math.max(X(m[0]), 8), W - 8), y: 28, fill: '#d6dbe4', 'font-size': 11, 'text-anchor': 'middle' }, m[1]))),
+    el('details', {}, el('summary', { className: 'd' }, 'The changes as numbers'), ...ov.items.map(i => el('div', { className: 'm', style: 'margin:6px 0;overflow-wrap:anywhere' }, (i.name || i.place) + ': ' + i.v.slice(0, 80).map(p => secs(p[0]) + ' → ' + (p[1] ?? 'not there')).join(', ') + (i.v.length > 80 ? ' …' : ''))))] : []));
+}
+async function ovNow() {
+  const open = $('ovc').querySelector('details')?.open; ov = await api('/api/record'); ovList();
+  $('ovg').textContent = ov.busy ? 'Stop' : 'Start'; $('ovg').className = ov.busy ? '' : 'p'; $('ovm').hidden = !ov.busy;
+  $('ovt').textContent = ov.busy ? secs(ov.ms) + ' of ' + ov.seconds + ' s. Go on playing.' : ov.items.length ? 'Recorded ' + secs(ov.ms) + '.' : '';
+  if (ovAt === null || ov.busy) { ovDraw(); if (open) $('ovc').querySelector('details').open = true; }
+}
+$('ovb').onclick = act(async () => { $('ov').hidden = !$('ov').hidden; if (!$('ov').hidden) { $('ovl').dataset.k = ''; await ovNow(); $('ov').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('ovx').onclick = () => $('ov').hidden = true;
+$('ovg').onclick = act(async () => {
+  if (ov?.busy) { await api('/api/record/stop', {}); await new Promise(r => setTimeout(r, 200)); return ovNow(); }
+  const l = ovRows().filter(r => !ovOff.has(r.id)); if (!l.length) throw new Error('Tick at least one value.'); if (l.length > 16) throw new Error('At most 16 values at once.');
+  await api('/api/record/start', { values: l.map(r => r.type + ' ' + (r.way || r.a).replace(/ /g, '') + ' ' + (r.label || '').replace(/[;\r\n]/g, ' ')).join('\n'), seconds: $('ovs').value }); await ovNow();
+});
+$('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' }); await ovNow(); });
+
+/* Who calls a function */
+let calWas = '', calKey = '';
+function callsOpen(w) { $('cal').hidden = false; $('calw').value = w.place; $('calo').value = w.when || ''; $('calr').value = w.also || ''; if (w.seconds) { if (![...$('cals').options].some(o => +o.value === w.seconds)) $('cals').append(el('option', { value: w.seconds }, w.seconds + ' seconds')); $('cals').value = w.seconds; } $('cald').open = !!(w.when || w.also); $('cal').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+async function callsNow() {
+  const c = await api('/api/calls?n=1'); $('calg').textContent = c.busy ? 'Stop' : 'Start'; $('calg').className = c.busy ? '' : 'p';
+  if (S.calls !== calWas) { if (S.calls === 'asked') callsOpen(c.asked); calWas = S.calls; }
+  $('cala').hidden = !c.asked; $('cala').querySelector('span').textContent = c.asked ? c.asked.name.replace(/^AI: /, '') + '. Look at it, then press Start.' : '';
+  $('calm').textContent = !c.at ? '' : (c.busy ? Math.ceil(c.seconds - c.ms / 1000) + ' s left. Do it in the game now. ' : '') + c.at + ': ' + N.format(c.calls) + (c.calls === 1 ? ' call' : ' calls') + (c.not_read_in_time ? ', of which ' + N.format(c.not_read_in_time) + ' came too fast to be read; leave some out with Only when' : '') + '. ' + c.said;
+  const key = JSON.stringify(c.callers); $('calt').hidden = !c.callers.length; if (key === calKey) return; calKey = key;
+  const open = [...$('calt').querySelectorAll('details[open]')].map(d => d.dataset.a);
+  const show = l => c.fields.slice(1).map((f, n) => [f, l[n + 1]]).filter(([f]) => f !== 'xmm0 bits');
+  $('calt').tBodies[0].replaceChildren(...[...c.callers].sort((a, b) => b.calls - a.calls).slice(0, 100).map(i => el('tr', {}, el('td', {}, i.s ? el('a', { className: 'm g', tabIndex: 0, title: 'The call is right before this place', onclick: act(async () => { $('code').hidden = false; await around(i.back_to); }), onkeydown: enter }, i.s) : 'somewhere else'), el('td', {}, N.format(i.calls)),
+    el('td', { className: 'm' }, show(i.last).slice(0, 4).map(([f, v]) => f + ' ' + v).join(' · '), el('details', { 'data-a': i.back_to, open: open.includes(i.back_to) }, el('summary', { className: 'd' }, 'All'), ...show(i.last).map(([f, v]) => el('div', { style: 'white-space:pre' }, f.padEnd(14) + v + (/^[0-9a-f]{1,10}$/.test(v) && !f.includes('float') && parseInt(v, 16) > 9 ? '   = ' + N.format(parseInt(v, 16)) : ''))))))));
+}
+$('calf').onsubmit = act(async () => {
+  if (S.calls === 'busy') await api('/api/calls/stop', {});
+  else {
+    $('calm').textContent = 'Looking for a place for it. The first time that takes some seconds…';
+    try { await api('/api/calls/start', { a: $('calw').value.trim(), when: $('calo').value.trim(), also: $('calr').value.trim(), seconds: $('cals').value }); } catch (e) { $('calm').textContent = ''; throw e; }
+  }
+  await new Promise(r => setTimeout(r, 150)); S.calls = (await api('/api/state')).calls; calWas = S.calls; await callsNow();
+});
+$('caln').onclick = act(async () => { await api('/api/calls/no', {}); $('cal').hidden = true; }); $('calx').onclick = () => $('cal').hidden = true;
+
 /* Who writes to a value */
 let watching = false, wType = 'i32';
 async function who(id) {

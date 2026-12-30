@@ -2,7 +2,7 @@
 #pragma once
 #include "app.h"
 
-#define ASM_MAX 48 /* instructions */
+#define ASM_MAX 128 /* instructions */
 
 /* One instruction. fix: where in it 4 bytes are that hold a distance, or -1. That leads to another one of
  * these (to, or the count: behind the last), or with to = -1 to the address target. */

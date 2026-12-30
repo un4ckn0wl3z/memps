@@ -238,7 +238,7 @@ void table_open(int pid, const char *title, const char *name, const char *ver) {
 
 int table_add(int pid, uint64_t addr, int type, int len, const char *label) {
     if (type_size(type)) len = type_size(type);
-    if (len < 1 || len > VAL_MAX || !mem_ok(pid, addr, (size_t)len, 0)) return -1;
+    if (len < 1 || len > VAL_MAX || !mem_ok(pid, addr, (size_t)len, 1)) return -1;
     pthread_mutex_lock(&lock);
     int id = -1;
     for (int i = 0; i < count; i++) if (rows[i].addr == addr && rows[i].type == type && rows[i].len == len) id = rows[i].id;

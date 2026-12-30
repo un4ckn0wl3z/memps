@@ -157,6 +157,8 @@ static int current(void) {
 
 /* With the lock held. */
 static void let_go(void) {
+    record_end();
+    calls_end();
     find_stop();
     watch_stop();
     patch_close();
@@ -180,10 +182,11 @@ static const char *code_state(void) {
 static void state(req_t *q) {
     char out[2048], s[900], name[400];
     scan_state(s, sizeof s);
+    const char *c = calls_busy() ? "busy" : calls_asked() ? "asked" : ""; /* not with our lock held: letting go waits for it */
     pthread_mutex_lock(&lock);
     json_str(name, sizeof name, game.name);
-    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"code\":\"%s\",\"start_anew\":%s,\"scan\":%s}",
-                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", code_state(), *game.title_id && watch_spent(game.pid) ? "true" : "false", s);
+    int n = snprintf(out, sizeof out, "{\"version\":\"" APP_VERSION "\",\"pid\":%d,\"name\":\"%s\",\"title_id\":\"%s\",\"alive\":%s,\"paused\":%s,\"code\":\"%s\",\"start_anew\":%s,\"calls\":\"%s\",\"recording\":%s,\"scan\":%s}",
+                     game.pid, name, game.title_id, game.pid && sys_alive(game.pid) ? "true" : "false", paused ? "true" : "false", code_state(), *game.title_id && watch_spent(game.pid) ? "true" : "false", c, record_busy() ? "true" : "false", s);
     pthread_mutex_unlock(&lock);
     reply(q, 200, "application/json", out, (size_t)n);
 }
@@ -250,12 +253,16 @@ static void do_scan(req_t *q) {
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
+static int place(const req_t *q, const char *from, const char *name, uint64_t *a);
 static void results(req_t *q) {
     char f[24] = "";
     int n = form_int(q->query, "n", 50);
     form(q->query, "from", f, sizeof f);
     size_t len;
-    char *b = scan_results(strtoull(f, NULL, 10), n < 1 ? 1 : n > 200 ? 200 : n, &len);
+    uint64_t lo = 0, hi = 0;
+    char t[4];
+    if (form(q->query, "hi", t, sizeof t) && (place(q, q->query, "hi", &hi) || (form(q->query, "lo", t, sizeof t) && place(q, q->query, "lo", &lo)))) { reply_text(q, 400, "that isn't an address"); return; }
+    char *b = scan_results(strtoull(f, NULL, 10), n < 1 ? 1 : n > 200 ? 200 : n, lo, hi, &len);
     if (b) reply(q, 200, "application/json", b, len); else reply_text(q, 500, "out of memory");
     free(b);
 }
@@ -340,7 +347,7 @@ static void table(req_t *q, const char *what) {
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
 
-/* 256 bytes around an address, from 64 before it on; -- where nothing is. */
+/* 256 bytes around an address, from 64 before it on; or n from the address on. -- where nothing is. */
 static void memory(req_t *q) {
     uint64_t a;
     int pid = current();
@@ -352,14 +359,18 @@ static void memory(req_t *q) {
     if (k == 2 && !(a = ptr_walk(pid, &way))) { reply_text(q, 404, "it leads nowhere now"); return; }
     uint64_t t = a;
     mod_text(pid, t, st, sizeof st);
-    a = (a > 64 ? a - 64 : 0) & ~15ull;
-    char out[256 * 2 + 240];
+    int n = form_int(q->query, "n", 0);
+    if (n < 0 || n > 4096) { reply_text(q, 400, "at most 4096 bytes at once"); return; }
+    if (!n) { a = (a > 64 ? a - 64 : 0) & ~15ull; n = 256; }
+    char out[4096 * 2 + 240];
     int at = snprintf(out, sizeof out, "{\"a\":\"%llx\",\"t\":\"%llx\",\"s\":\"%s\",\"b\":\"", (unsigned long long)a, (unsigned long long)t, st), any = 0;
-    for (int i = 0; i < 256; i += 16) {
+    for (int i = 0, m; i < n; i += m) { /* up to the next multiple of 16 */
         uint8_t b[16];
-        int ok = mem_ok(pid, a + (uint64_t)i, 16, 0) && sys_read(pid, a + (uint64_t)i, b, 16) == 16;
+        m = 16 - (int)((a + (uint64_t)i) & 15);
+        if (m > n - i) m = n - i;
+        int ok = mem_ok(pid, a + (uint64_t)i, (size_t)m, 0) && sys_read(pid, a + (uint64_t)i, b, (size_t)m) == (size_t)m;
         any |= ok;
-        for (int k = 0; k < 16; k++) at += ok ? sprintf(out + at, "%02x", b[k]) : sprintf(out + at, "--");
+        for (int k = 0; k < m; k++) at += ok ? sprintf(out + at, "%02x", b[k]) : sprintf(out + at, "--");
     }
     at += sprintf(out + at, "\"}");
     if (any) reply(q, 200, "application/json", out, (size_t)at); else reply_text(q, 404, "there is no data at this address");
@@ -430,6 +441,35 @@ static void patch(req_t *q, const char *what) {
     if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
 }
 
+static void calls(req_t *q, const char *what) {
+    char at[300] = "", when[120] = "", also[300] = "", name[200] = "", err[200] = "that isn't an address";
+    uint64_t a = 0;
+    int rc = 0;
+    if (!strcmp(what, "stop")) calls_stop();
+    else if (!strcmp(what, "no")) calls_no();
+    else if (form(q->body, "a", at, sizeof at) < 0 || form(q->body, "when", when, sizeof when) < 0 || form(q->body, "also", also, sizeof also) < 0 || form(q->body, "name", name, sizeof name) < 0) { snprintf(err, sizeof err, "that is too long"); rc = -1; }
+    else if (watch_busy()) { snprintf(err, sizeof err, "wait until memps has found out who writes to the value"); rc = -1; }
+    else if ((rc = place(q, q->body, "a", &a)) == 0) rc = calls_start(current(), a, at, when, also, form_int(q->body, "seconds", 30), name, !strcmp(what, "start"), err, sizeof err);
+    if (rc == 0) reply_text(q, 200, !strcmp(what, "ask") ? "It is on memps' page now, under Calls. Tell the user to save, to open the game's pause menu, to press Start on that page, and then to do it in the game. Read it with logged_calls." : "ok"); else reply_text(q, 400, err);
+}
+
+static void record(req_t *q, const char *what) {
+    char *v = malloc(4096), err[200] = "that is too long";
+    size_t n;
+    int rc = -1;
+    if (!strcmp(what, "stop")) { record_stop(); rc = 0; }
+    else if (!strcmp(what, "mark")) { snprintf(err, sizeof err, "nothing is being recorded now, or there are too many marks"); if (v && form(q->body, "text", v, 40) >= 0) rc = record_mark(v); }
+    else if (!current()) snprintf(err, sizeof err, "choose a game first");
+    else if (v && form(q->body, "values", v, 4096) >= 0) {
+        if (!strcmp(what, "once")) {
+            char *b = record_once(current(), v, &n, err, sizeof err);
+            if (b) { reply(q, 200, "application/json", b, n); free(b); free(v); return; }
+        } else rc = record_start(current(), v, form_int(q->body, "rate", 10), form_int(q->body, "seconds", 60), err, sizeof err);
+    }
+    free(v);
+    if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
+}
+
 static void watch(req_t *q) {
     uint64_t a = 0;
     path_t way;
@@ -439,6 +479,7 @@ static void watch(req_t *q) {
     int stopped = paused;
     pthread_mutex_unlock(&lock);
     if (stopped) err = "let the game run first";
+    else if (calls_busy()) err = "memps is writing down calls just now. Stop that first";
     else if (pid && table_where(form_int(q->body, "id", 0), &a, &way, &saved) == 0 && a) rc = watch_start(pid, a, len < 1 ? 1 : len, &err);
     if (rc == 0) reply_text(q, 200, "ok"); else reply_text(q, 400, err);
 }
@@ -599,6 +640,23 @@ static void route(req_t *q) {
     if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
     if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
+    if (get && !strcmp(p, "/api/calls")) {
+        size_t n;
+        char only[24];
+        form(q->query, "only", only, sizeof only);
+        char *b = calls_json(form_int(q->query, "n", 100), strtoull(only, NULL, 16), &n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
+    if (get && !strcmp(p, "/api/record")) {
+        size_t n;
+        int most = form_int(q->query, "n", 600);
+        char *b = record_json(most < 4 ? 4 : most > 2000 ? 2000 : most, &n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/code")) { code(q); return; }
     if (get && !strcmp(p, "/api/code/found")) {
         size_t n;
@@ -667,6 +725,8 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
+        if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
+        if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }
         if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/patch/", 11)) { patch(q, p + 11); return; }
         if (!strcmp(p, "/api/code/stop")) { find_cancel(); reply_text(q, 200, "ok"); return; }

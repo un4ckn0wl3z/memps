@@ -56,7 +56,7 @@ try:
         w.set_input_files("#shf", out + "/y.json"); w.wait_for_selector("button:text-is('Drop others')"); w.wait_for_timeout(1200); assert "2 of 3 ways" in w.inner_text("#t"); w.locator("#tab").screenshot(path=out + "/drop.png"); w.click("button:text-is('Drop others')"); w.wait_for_timeout(1500); assert not w.is_visible("button:text-is('Drop others')") and "2 of 2 ways" in w.inner_text("#t"), w.inner_text("#t")
         open(out + "/bad.json", "w").write("{}"); w.set_input_files("#shf", out + "/bad.json"); w.wait_for_selector("text=/isn.t a file from memps/"); w.click("#shx"); w.click("#sayx")
         w.click("#codeb"); w.wait_for_selector("#cl tr"); f = w.input_value("#ca"); w.click("#cd"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f); w.click("#cu"); w.wait_for_function("f => document.querySelector('#ca').value === f", arg=f)
-        for _ in range(40):
+        for _ in range(200):
             if w.locator("#cl .call a").count() > 2: break
             f = w.input_value("#ca"); w.click("#cd"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f)
         w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/code.png"); f = w.input_value("#ca"); w.click("#cl .call a >> nth=0"); w.wait_for_function("f => document.querySelector('#ca').value !== f", arg=f); w.click("#cb"); w.wait_for_function("f => document.querySelector('#ca').value === f", arg=f); w.fill("#fo", "18"); w.select_option("#fk", "0"); w.click("#fg"); w.wait_for_selector("#fl tr"); assert "found: uses of [reg+18]" in w.inner_text("#fm"), w.inner_text("#fm"); w.click("#fl a >> nth=0"); w.wait_for_selector("#cl .here"); w.wait_for_timeout(500); w.mouse.move(5, 5); w.locator("#code").screenshot(path=out + "/find.png")

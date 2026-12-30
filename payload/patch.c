@@ -87,18 +87,6 @@ static int state(const patch_t *x) {
     return s == OTHER || g == OTHER ? OTHER : g == AWAY ? AWAY : s == ON && g != ON ? OTHER : s;
 }
 
-/* The game may be running through this very place. Eight bytes at a multiple of eight get there in one go,
- * so if the change fits into such eight, it is written together with what stands around it. */
-static int put(uint64_t a, const uint8_t *b, int len) {
-    uint8_t w[8];
-    uint64_t at = a & ~7ull;
-    if (a + (uint64_t)len <= at + 8 && code_in(pid, at) && sys_read(pid, at, w, 8) == 8) {
-        memcpy(w + (a - at), b, (size_t)len);
-        return sys_write_fixed(pid, at, w, 8) == 8 ? 0 : -1;
-    }
-    return sys_write_fixed(pid, a, b, (size_t)len) == (size_t)len ? 0 : -1;
-}
-
 /* Our code into its gaps. */
 static int fill(const patch_t *x) {
     for (int k = 0; k < x->parts; k++) {
@@ -119,7 +107,7 @@ static int turn(patch_t *x, int on, char *err, size_t cap) {
     /* First the code, then the jump to it. When it is switched off only the jump goes: a thread of the game may
      * be in our code just then, and may be made to wait there for long. What stays in the gaps hurts nobody. */
     int bad = x->parts && on && (fill(x) || gaps(x) != ON);
-    if (!bad) bad = put(where(&x->at), on ? b : a, x->len);
+    if (!bad) bad = code_put(pid, where(&x->at), on ? b : a, x->len);
     if (bad || state(x) != (on ? ON : OFF)) { snprintf(err, cap, "the console didn't let it be changed; the Log says why"); return -1; }
     app_log("patch: %s, %s+%llX, %s", on ? "on" : "off", x->at.mod, (unsigned long long)x->at.off, x->name);
     return 0;
@@ -207,6 +195,8 @@ static const patch_t *owner(const char *mod, uint64_t from, uint64_t to) {
 /* With the lock held. NULL and *err when it can't be. */
 static patch_t *fresh(const patch_t *x, char *err, size_t cap) {
     if (count == MANY) { snprintf(err, cap, "the list is full"); return NULL; }
+    uint64_t w = where(&x->at);
+    if (w && calls_at(w, w + (uint64_t)x->len)) { snprintf(err, cap, "memps is writing down who calls this place just now. Stop that first"); return NULL; }
     for (int k = -1; k < x->parts; k++) {
         const patch_t *o = k < 0 ? owner(x->at.mod, x->at.off, x->at.off + (uint64_t)x->len) : owner(x->at.mod, x->part[k].off, x->part[k].off + (uint64_t)x->part[k].len);
         if (!o) continue;
@@ -349,6 +339,13 @@ static int taken(uint64_t from, uint64_t to) {
     return place_of(from, &o) || owner(o.mod, o.off, o.off + (to - from));
 }
 
+int patch_taken(uint64_t from, uint64_t to) {
+    pthread_mutex_lock(&lock);
+    int yes = taken(from, to);
+    pthread_mutex_unlock(&lock);
+    return yes;
+}
+
 /* Code of one's own, see hook.c. With `plan` nothing is changed, and it says what would be. */
 int patch_hook(uint64_t a, const char *how, const char *bytes, const char *code, int keep, int raw, const char *name, int on, char *plan, size_t room, char *err, size_t cap) {
     piece_t q[PIECES];
@@ -361,7 +358,7 @@ int patch_hook(uint64_t a, const char *how, const char *bytes, const char *code,
     else if (n < 0) snprintf(err, cap, "write bytes in hex, at most %d", LONG);
     else if (!pid || place_of(a, &x->at)) snprintf(err, cap, "there is no code of the game at this address");
     else if (typing && (nc = asm_text(pid, code, c, err, cap)) < 0) ;
-    else if ((n = hook_plan(pid, a, how, own, n, keep, c, nc, raw, taken, q, err, cap)) > 0) {
+    else if ((n = hook_plan(pid, a, how, own, n, keep, c, nc, raw, taken, q, PIECES, LONG, err, cap)) > 0) {
         for (int k = 0; k < nc; k++) olds += c[k].old;
         named(x, name);
         x->len = q[0].len;

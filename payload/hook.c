@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ITEMS 96
+#define ITEMS 192
 #define JUMP  5
 #define NEAR  (4u << 20) /* so far around the place gaps are looked for */
 enum { FAR = -1 };       /* an item that leads to an address, not to another item */
@@ -338,8 +338,21 @@ static int behind(int pid, const mod_t *in, int need, int (*taken)(uint64_t, uin
     return found;
 }
 
+/* Does an instruction begin at i? What looks like a jump may be the inside of something else. Decoding falls
+ * into step after a few instructions wherever one begins, so begin at 16 places before it; if only one of them
+ * gets to i, say yes. */
+static int begins(const uint8_t *b, int i, int n) {
+    if (i < 200) return 1;
+    for (int k = 0; k < 16; k++) {
+        int p = i - 180 - k;
+        while (p < i) { int l = code_length(b + p, (size_t)(n - p)); p += l ? l : 1; }
+        if (p == i) return 1;
+    }
+    return 0;
+}
+
 /* Does a jump nearby lead to between from and to? It would land in the middle of ours. Looks at every
- * byte, so it says yes too often rather than too seldom. */
+ * byte, and says yes too often rather than too seldom. */
 static int entered(int pid, uint64_t from, uint64_t to) {
     enum { SIDE = 1 << 15 };
     uint8_t *b = calloc(1, SIDE * 2);
@@ -354,16 +367,16 @@ static int entered(int pid, uint64_t from, uint64_t to) {
         uint64_t a = at + (uint64_t)i, t = 0;
         int32_t d;
         if ((b[i] & 0xf0) == 0x70 || b[i] == 0xeb) t = a + 2 + (uint64_t)(int64_t)(int8_t)b[i + 1];
-        if (t >= from && t < to) yes = 1;
+        if (t >= from && t < to && begins(b, i, SIDE * 2)) yes = 1;
         if (b[i] == 0xe9 || b[i] == 0xe8) { memcpy(&d, b + i + 1, 4); t = a + 5 + (uint64_t)(int64_t)d; }
         else if (b[i] == 0x0f && (b[i + 1] & 0xf0) == 0x80) { memcpy(&d, b + i + 2, 4); t = a + 6 + (uint64_t)(int64_t)d; }
-        if (t >= from && t < to) yes = 1;
+        if (t >= from && t < to && begins(b, i, SIDE * 2)) yes = 1;
     }
     free(b);
     return yes;
 }
 
-int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, const asm_t *code, int ncode, int raw, int (*taken)(uint64_t from, uint64_t to), piece_t out[PIECES], char *err, size_t cap) {
+int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, const asm_t *code, int ncode, int raw, int (*taken)(uint64_t from, uint64_t to), piece_t *out, int most, int longest, char *err, size_t cap) {
     uint8_t b[256] = { 0 };
     ZydisDecodedInstruction in;
     ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT];
@@ -398,18 +411,20 @@ int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown
 
     mod_t *mods = mod_list(pid, &nm);
     const mod_t *m = mods ? mod_in(mods, nm, a) : NULL;
-    gap_t g[PIECES - 1];
+    gap_t g[96];
+    if (most > 97) most = 97;
     int need = 0, long_one = 0, n = 0;
     for (int i = 0; i < l.n; i++) { need += l.i[i].n; if (l.i[i].n > long_one) long_one = l.i[i].n; }
     if (m && !m->system) {
+        if (longest > 64 && need <= longest && behind(pid, m, need, taken, g)) n = lay(&l, g, 1); /* for something that long, all in one place */
         /* Bigger gaps first: fewer jumps. */
-        for (int least = 15; least >= 10 && !n; least--) if (long_one + JUMP <= least || need <= least) { int c = between(pid, a, m, least, taken, g, PIECES - 1); if (c) n = lay(&l, g, c); }
-        if (!n && need <= PIECE_LONG && behind(pid, m, need, taken, g)) n = lay(&l, g, 1);
+        for (int least = 15; least >= 10 && !n; least--) if (long_one + JUMP <= least || need <= least) { int c = between(pid, a, m, least, taken, g, most - 1); if (c) n = lay(&l, g, c); }
+        if (!n && need <= longest && behind(pid, m, need, taken, g)) n = lay(&l, g, 1);
     }
     free(mods);
     if (!n) return fail(&l, "no gaps in the game's code were found that this fits into");
 
-    memset(out, 0, sizeof *out * PIECES);
+    memset(out, 0, sizeof *out * (size_t)most);
     out[0].a = a;
     out[0].len = len;
     memcpy(out[0].was, b, (size_t)len);

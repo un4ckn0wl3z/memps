@@ -72,7 +72,8 @@ int    settings_set(const char *key, const char *value); /* 0, or -1 when there 
 /* ---- mem.c: what may be touched ---- */
 /* Data only: readable, writable, not code. Neighbours are joined. */
 map_t *mem_data(int pid, int *n);
-/* May [addr, addr+len) be read, or written to? The list of areas is at most 2 s old. */
+/* May [addr, addr+len) be written to? Or only be read: then what the game can only read itself counts, too.
+ * The list of areas is at most 2 s old. */
 int    mem_ok(int pid, uint64_t addr, size_t len, int write);
 /* Fills buf; ok[i] says whether page i of it (counted from addr) was there. Missing pages are zero. Returns pages read. */
 size_t mem_read(int pid, uint64_t addr, uint8_t *buf, size_t len, uint8_t *ok);
@@ -109,7 +110,7 @@ void   scan_cancel(void);
 int    scan_undo(void);
 void   scan_reset(void);                             /* waits for a running one to stop */
 size_t scan_state(char *out, size_t cap);            /* JSON object */
-char  *scan_results(uint64_t from, int n, size_t *len); /* JSON; free it */
+char  *scan_results(uint64_t from, int n, uint64_t lo, uint64_t hi, size_t *len); /* JSON; free it. Only those from lo to before hi, if hi isn't 0 */
 
 /* ---- mod.c ---- */
 #define PATH_MAX_STEPS 7
@@ -154,6 +155,27 @@ int    patch_edit(int id, const char *bytes, char *err, size_t cap); /* other by
 int    patch_del(int id, char *err, size_t cap);
 char  *patch_json(size_t *len);
 char  *functions_json(uint64_t a, size_t *len, const char **err); /* the functions of an object, or of a table */
+
+int    patch_taken(uint64_t from, uint64_t to);      /* has the list something there, on or off? */
+
+/* ---- calls.c: who calls a place in the code, without stopping the game ---- */
+int    calls_start(int pid, uint64_t a, const char *place, const char *when, const char *also, int secs, const char *name, int start, char *err, size_t cap);
+int    calls_busy(void);
+int    calls_asked(void);                            /* does an AI ask for one? */
+int    calls_at(uint64_t a, uint64_t end);           /* is its jump between these? */
+void   calls_no(void);                               /* what was asked for isn't wanted */
+void   calls_stop(void);
+void   calls_end(void);                              /* waits for it, takes the jump back, and forgets everything */
+char  *calls_json(int n, uint64_t only, size_t *len);
+
+/* ---- record.c: values over time ---- */
+int    record_start(int pid, const char *what, int rate, int secs, char *err, size_t cap);
+int    record_mark(const char *text);
+int    record_busy(void);
+void   record_stop(void);
+void   record_end(void);
+char  *record_json(int most, size_t *len);
+char  *record_once(int pid, const char *what, size_t *len, char *err, size_t cap);
 
 /* ---- ptr.c ---- */
 uint64_t ptr_walk(int pid, const path_t *p);           /* where it leads, or 0 */

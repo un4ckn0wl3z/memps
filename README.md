@@ -38,6 +38,8 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Save | for the next time you play, by title; see below |
 | Static and pointers | green `eboot.bin+1A2B30`, `[[eboot.bin+1A2B30]+18]+4C`, in the game's own `.prx` files too |
 | Nearby | the object around a value as a table of offsets, live; see below |
+| Over time | records values while you play and shows when each changed; see below |
+| Who calls it | who calls a function, with what, without stopping the game; see below |
 | Share | saved values as a JSON file, for others to import; see below |
 | Trainer | a page with only switches, or a payload of its own; see below |
 | Memory view | 256 bytes around an address, live |
@@ -191,6 +193,18 @@ A game keeps what belongs together in one object. If the health is at offset `1A
 
 `→` marks a pointer. **Go in** shows the object behind it, such as the weapon that the ammo belongs to; **Back** returns. The table follows the object when a new level moves it.
 
+## Over time: which one was it?
+
+Several values look right, and the game has only a bar? **Over time**, above your kept addresses, records up to 16 of them at once while you play.
+
+<img src="docs/images/time.png" alt="Over time: health, stamina and gold as lines over the same six seconds, with a mark" width="100%">
+
+1. Keep the candidates, press **Over time**, tick them, press **Start**.
+2. Play. Press **Mark this moment** when something happens, such as being hit.
+3. Look which line moved then. Point at a line to see all values at that moment.
+
+It only reads, ten times a second, for up to 10 minutes.
+
 ## If you know Cheat Engine
 
 - **Green** is a static address, module + offset, in `eboot.bin` or in a library the game loaded. **Save** keeps it as it is.
@@ -269,6 +283,17 @@ All changes are listed with what was there before. They are saved, but never swi
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
 
+### Who calls it, with what
+
+Click the first instruction of a function in **Code** and choose **Who calls it, with what…**. While you play, memps writes down each call: from where, and with which registers. Unlike **Who writes** this doesn't stop the game, so it needn't be started anew. But you have to know the function already.
+
+1. Save your game, and **open the game's own pause menu**. Then press **Start**, and go on playing. A function that runs at the very moment when the jump is put there can crash the game.
+2. Each caller gets a line, with how often it came and what it brought last.
+3. If too much comes through, use **Only when**: `ecx = 7C407083`, `edx != 0`, or a place in memory, `[rsi+60]+8 = 5`.
+4. **Read along** adds up to four places that the registers lead to, such as `rsi+20, [rsi+60]+8`. What can't be an address is skipped. A wrong one can still crash the game.
+
+The jump is taken back when the time is over or you press **Stop**. The notes go to the end of the last page of the game's own variables, which belongs to nobody; memps works out from the code where that begins. Not every game has room there, and memps says so then.
+
 ## Trainers
 
 <img src="docs/images/trainer.png" alt="The trainer page on a phone: a switch for each thing, and a number beside each value" width="300">
@@ -290,6 +315,8 @@ A trainer is a program with all rights on the console, like any payload. Take on
 ## An AI as a helper (MCP)
 
 memps speaks the Model Context Protocol at `http://<console>:9778/mcp`, so an AI program on your PC can read the running game's code and data, search them, see what you have found, and work out which instruction is behind a value.
+
+With **record** it can watch up to 16 values while you play, so that it needn't ask after each step; press **Mark this moment** on the page to help it. It can also ask to write down who calls a function; that begins only when you press **Start** on the page.
 
 It can't change the game. A value it can't set at all, and a change to code that it proposes is put under **Changes to the code**, named "AI: …" and switched off. Read what it says, save your game, and switch it on yourself. AIs guess wrong, too.
 
@@ -321,6 +348,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
+- **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 

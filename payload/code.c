@@ -273,3 +273,15 @@ int code_readable(int pid) {
     uint8_t b;
     return area_of(pid, 0, &m) && sys_read(pid, m.start, &b, 1) == 1;
 }
+
+/* The game may be running through this very place. Eight bytes at a multiple of eight get there in one go,
+ * so if the change fits into such eight, it is written together with what stands around it. */
+int code_put(int pid, uint64_t a, const uint8_t *b, int len) {
+    uint8_t w[8];
+    uint64_t at = a & ~7ull;
+    if (a + (uint64_t)len <= at + 8 && code_in(pid, at) && sys_read(pid, at, w, 8) == 8) {
+        memcpy(w + (a - at), b, (size_t)len);
+        return sys_write_fixed(pid, at, w, 8) == 8 ? 0 : -1;
+    }
+    return sys_write_fixed(pid, a, b, (size_t)len) == (size_t)len ? 0 : -1;
+}

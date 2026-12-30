@@ -15,50 +15,50 @@
 
 int mem_system_page(uint64_t start, uint64_t end) { return start < SYSTEM_PAGE_END && end > SYSTEM_PAGE; }
 
-static int data_area(const map_t *m) {
-    return (m->prot & (MAP_R | MAP_W | MAP_X)) == (MAP_R | MAP_W) && m->end > m->start &&
+static int data_area(const map_t *m, int write) {
+    return (m->prot & (MAP_R | MAP_X)) == MAP_R && (m->prot & MAP_W || !write) && m->end > m->start &&
            !mem_system_page(m->start, m->end);
 }
 
-map_t *mem_data(int pid, int *n) {
+static map_t *data_of(int pid, int write, int *n) {
     int all = 0, k = 0;
     map_t *m = sys_maps(pid, &all);
     if (!m) return NULL;
     for (int i = 0; i < all; i++) {
-        if (!data_area(&m[i])) continue;
+        if (!data_area(&m[i], write)) continue;
         if (k && m[k - 1].end == m[i].start) m[k - 1].end = m[i].end;
         else m[k++] = m[i];
     }
     *n = k;
     return m;
 }
+map_t *mem_data(int pid, int *n) { return data_of(pid, 1, n); }
 
 int mem_ok(int pid, uint64_t addr, size_t len, int write) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-    static map_t *maps;
-    static int count, of;
-    static int64_t when;
+    static struct { map_t *maps; int count, of; int64_t when; } two[2];
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    (void)write; /* the same areas for both, for now */
     if (!len || addr + len < addr) return 0;
     pthread_mutex_lock(&lock);
     int64_t ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-    int ok = 0, anew = !maps || of != pid || ms - when >= 2000;
+    int w = !!write, ok = 0, anew = !two[w].maps || two[w].of != pid || ms - two[w].when >= 2000;
 again:
     if (anew) {
-        free(maps);
-        maps = mem_data(pid, &count);
-        of = pid;
-        when = ms;
+        free(two[w].maps);
+        two[w].count = 0;
+        two[w].maps = data_of(pid, w, &two[w].count);
+        two[w].of = pid;
+        two[w].when = ms;
     }
-    for (int lo = 0, hi = maps ? count - 1 : -1; lo <= hi;) {
+    const map_t *maps = two[w].maps;
+    for (int lo = 0, hi = maps ? two[w].count - 1 : -1; lo <= hi;) {
         int mid = (lo + hi) / 2;
         if (addr < maps[mid].start) hi = mid - 1;
         else if (addr >= maps[mid].end) lo = mid + 1;
         else { ok = addr + len <= maps[mid].end; break; }
     }
-    if (!ok && !anew && ms - when >= 400) { anew = 1; goto again; } /* perhaps the game got more memory just now */
+    if (!ok && !anew && ms - two[w].when >= 400) { anew = 1; goto again; } /* perhaps the game got more memory just now */
     pthread_mutex_unlock(&lock);
     return ok;
 }

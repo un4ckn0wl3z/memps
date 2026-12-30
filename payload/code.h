@@ -12,6 +12,7 @@ int    code_text(uint64_t a, const uint8_t *b, size_t n, char *out, size_t cap);
 int    code_readable(int pid);
 int    code_in(int pid, uint64_t a);     /* does a lie in the game's code? */
 uint64_t code_first(int pid, const uint8_t *b, int n); /* where these bytes are first; 0: nowhere */
+int    code_put(int pid, uint64_t a, const uint8_t *b, int len); /* 0, or -1 */
 #define SWEEPERS 4
 /* All code of the game in windows, by a few threads; each has its own `me`. In b are `own` bytes from a on
  * and a few more to look ahead, n in all. For decoding from end to end (`steps`): *carry is where in b the

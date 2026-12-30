@@ -603,8 +603,9 @@ size_t scan_state(char *out, size_t cap) {
     return (size_t)n;
 }
 
-/* Up to n results from the from-th on, with the value then and the value now. */
-char *scan_results(uint64_t from, int n, size_t *len) {
+/* Up to n results from the from-th on, with the value then and the value now. With hi, only those from lo to
+ * before hi, and from counts among these. */
+char *scan_results(uint64_t from, int n, uint64_t lo, uint64_t hi, size_t *len) {
     size_t cap = (size_t)n * 1020 + 200, at = 0;
     char *out = malloc(cap);
     uint8_t *buf = malloc((size_t)WIN * 9);
@@ -612,15 +613,17 @@ char *scan_results(uint64_t from, int n, size_t *len) {
     if (!out || !buf || !off) { free(out); free(buf); free(off); return NULL; }
     pthread_mutex_lock(&lock);
     at += (size_t)snprintf(out, cap, "{\"count\":%llu,\"items\":[", (unsigned long long)now.count);
-    int have = 0, i = 0;
+    int have = 0, i = 0, more = 0;
+    uint64_t pass = hi ? from : 0; /* still to be passed over */
     /* While a next scan runs, its input is still there: it only writes another file. */
-    for (int lo = 0, hi = now.recs; lo < hi;) { int mid = (lo + hi) / 2; if (now.idx[mid].before <= from) { i = mid; lo = mid + 1; } else hi = mid; }
+    for (int x = 0, y = hi ? 0 : now.recs; x < y;) { int mid = (x + y) / 2; if (now.idx[mid].before <= from) { i = mid; x = mid + 1; } else y = mid; }
     char path[256];
     path_of(now.file, path, sizeof path);
     FILE *f = now.there && from < now.count ? fopen(path, "rb") : NULL;
-    for (; f && i < now.recs && have < n; i++) {
+    for (; f && i < now.recs && !more && (have < n || hi); i++) {
         rec_t r;
         if (fseeko(f, (off_t)now.idx[i].at, SEEK_SET) || fread(&r, sizeof r, 1, f) != 1 || r.count > WIN || r.dlen > ROOM || r.len > WIN || r.type >= T_COUNT) break;
+        if (hi && (r.addr >= hi || r.addr + r.len <= lo)) continue;
         uint32_t size = size_in(&now, r.type), step = step_in(&now, r.type);
         if (r.kind == SPARSE) { if (fread(off, 4, r.count, f) != r.count || fread(buf, size, r.count, f) != r.count) break; }
         else {
@@ -632,8 +635,13 @@ char *scan_results(uint64_t from, int n, size_t *len) {
             else if (fseeko(f, (off_t)r.content, SEEK_SET) || fread(buf, 1, r.dlen, f) != r.dlen) break;
             for (uint32_t p = 0; p < places; p++) if (bits[p >> 3] >> (p & 7) & 1) off[k++] = p * step;
         }
-        uint64_t skip = from > now.idx[i].before ? from - now.idx[i].before : 0;
-        for (uint32_t c = (uint32_t)skip; c < r.count && have < n; c++, have++) {
+        uint64_t skip = !hi && from > now.idx[i].before ? from - now.idx[i].before : 0;
+        for (uint32_t c = (uint32_t)skip; c < r.count && (have < n || hi); c++) {
+            if (hi) {
+                if (r.addr + off[c] < lo || r.addr + off[c] >= hi) continue;
+                if (pass) { pass--; continue; }
+                if (have == n) { more = 1; break; }
+            }
             uint8_t cur[VAL_MAX];
             char a[VAL_MAX * 3 + 8], b[VAL_MAX * 3 + 8], ja[VAL_MAX * 6 + 8], jb[VAL_MAX * 6 + 8], st[72];
             val_print(r.type, r.kind == SPARSE ? buf + (size_t)c * size : buf + off[c], (int)size, a, sizeof a);
@@ -642,12 +650,12 @@ char *scan_results(uint64_t from, int n, size_t *len) {
             json_str(ja, sizeof ja, a);
             json_str(jb, sizeof jb, b);
             mod_text(target, r.addr + off[c], st, sizeof st);
-            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"t\":\"%s\",\"s\":\"%s\",\"was\":\"%s\",\"now\":%s%s%s}", have ? "," : "",
+            at += (size_t)snprintf(out + at, cap - at, "%s{\"a\":\"%llx\",\"t\":\"%s\",\"s\":\"%s\",\"was\":\"%s\",\"now\":%s%s%s}", have++ ? "," : "",
                                    (unsigned long long)(r.addr + off[c]), TYPE_NAMES[r.type], st, ja, there ? "\"" : "", there ? jb : "null", there ? "\"" : "");
         }
     }
     if (f) fclose(f);
-    at += (size_t)snprintf(out + at, cap - at, "],\"size\":%d}", now.size);
+    at += (size_t)snprintf(out + at, cap - at, "],\"size\":%d%s}", now.size, !hi ? "" : more ? ",\"more\":true" : ",\"more\":false");
     pthread_mutex_unlock(&lock);
     free(buf);
     free(off);

@@ -48,10 +48,8 @@ static __attribute__((noinline)) void earn(volatile player_t *p) { p->gold = p->
 static __attribute__((noinline)) int  alive(volatile player_t *p) { return p->health > 0; }
 static const able_t HERO = { hurt, shoot, earn, alive };
 
-#ifndef PS5
-/* The PS5's compiler fills up with int3 between functions, gcc with nop. So a few gaps for the tests. */
-__asm__(".text\n.balign 16\n.rept 24\nret\n.fill 15, 1, 0xcc\n.endr\n");
-#endif
+/* Gaps for hooks: the PS5's compiler fills up with int3 between functions, but there are few here; gcc uses nop. */
+__asm__(".text\n.balign 16\n.rept 200\nret\n.fill 15, 1, 0xcc\n.endr\n");
 
 static const char PAGE[] =
 "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>memps target</title>"
