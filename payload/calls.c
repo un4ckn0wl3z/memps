@@ -430,6 +430,18 @@ static size_t row_text(char *out, const row_t *r) {
 }
 
 /* n: the last rows; of: only from this caller, or 0. */
+int calls_told(uint64_t f, int arg, uint64_t *out, int max) {
+    char s[72];
+    int n = 0;
+    pthread_mutex_lock(&lock);
+    mod_text(of, f, s, sizeof s);
+    if (*here && !strcmp(s, here)) for (int have = nrows < ROWS ? nrows : ROWS, i = 0; i < have && n < max; i++) {
+        const row_t *r = &rows[(nrows - 1 - i + ROWS) % ROWS];
+        out[n++] = arg < 4 ? r->f[F_X0] >> (arg == 1 ? 32 : 0) & 0xffffffff : r->f[F_RDI + arg - 4];
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
 char *calls_json(int n, uint64_t only, size_t *len) {
     pthread_mutex_lock(&lock);
     if (n > ROWS) n = ROWS;

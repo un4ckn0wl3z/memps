@@ -284,6 +284,25 @@ All changes are listed with what was there before. They are saved, but never swi
 
 To practise, take `memps-target.elf`: find the ammo, **Who writes**, press **Shoot**, **Make it do nothing**. The hero's health is 16 (10 in hex) bytes into an object whose table of functions is behind a pointer at `+40`; the first function hurts him.
 
+### What changes it: from a value to a hook
+
+<img src="docs/images/what-changes-it.png" alt="The list for a stamina value: the first function is told by how much, was told -2.75 to 3.5, and the fitting hook is chosen" width="100%">
+
+**What changes it** next to a saved value finds the game's own functions that change it. No reading of code, no AI, and the game isn't stopped.
+
+1. Press it. memps reads all code once, then follows the value's ways over pointers through it: which functions get this very object, and which of them lead to the value. The most likely come first.
+2. Open the game's pause menu and press **Listen** at one of the first. Go on in the game and let the value go down. memps shows what the function was told, and chooses the hook that fits.
+3. **Put on the list**, then switch it on under **Changes to the code**. The hook only counts for this one object, so enemies still lose theirs.
+
+| Leave it out | For functions that are told |
+|---|---|
+| when it takes something off (below 0) | by how much it changes, such as -2.75 |
+| when it is told to take something off | a price or a number of shots |
+| when it is told a lower value | the new value |
+| always | nothing, or where the others don't fit |
+
+On the code of one real PS5 game, on a PC, 281,423 functions came down to 20 for stamina and 28 for a second bar, each time with the right one first, and to 6 for ammo, with the right one third. It doesn't see calls over tables of functions. How it works, step by step and with a small game to practise on: [kb](kb/README.md) (in Thai).
+
 ### Who calls it, with what
 
 Click the first instruction of a function in **Code** and choose **Who calls it, with what…**. While you play, memps writes down each call: from where, and with which registers. Unlike **Who writes** this doesn't stop the game, so it needn't be started anew. But you have to know the function already.
@@ -388,6 +407,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
+- **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
@@ -399,6 +419,10 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - Reading goes through the system's own debug call, which answers with an error for protected pages. Writing has three ways, see below.
 - Anyone on your home network can open the page while memps runs. **Log → Stop memps** ends it, lets go of held values and lets a paused game run on.
 - A wrong value can crash the game or spoil a save.
+
+## Learn how it's done
+
+[`kb`](kb/README.md) is a course in Thai on finding things in a game's code: reading a file, following data, calling single functions with a made-up player in an emulator, testing a hook before it goes into a game. It has a small practice game and all scripts, and needs only Python.
 
 ## Build
 

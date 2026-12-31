@@ -5,3 +5,5 @@ __pycache__/
 dist/
 payload/build-*/
 payload/trainer-host
+!kb/lab/minigame.elf
+kb/scripts/native

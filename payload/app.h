@@ -167,6 +167,15 @@ void   calls_no(void);                               /* what was asked for isn't
 void   calls_stop(void);
 void   calls_end(void);                              /* waits for it, takes the jump back, and forgets everything */
 char  *calls_json(int n, uint64_t only, size_t *len);
+int    calls_told(uint64_t f, int arg, uint64_t *out, int max); /* the last numbers in one argument (0, 1 xmm; 4 to 9 rdi to r9), when f is what was looked at */
+
+/* ---- buddy_game.c: which code changes a kept value ---- */
+int    buddy_start(int pid, int id, char *err, size_t cap);
+void   buddy_cancel(void);
+void   buddy_end(void);                              /* waits for it, and forgets what was found */
+char  *buddy_json(size_t *len);
+int    buddy_hook(int i, uint64_t f, int what, char *code, size_t room, uint64_t *at, char *label, size_t lroom, char *err, size_t cap);
+int    buddy_watch(int i, uint64_t f, char *when, size_t cap);
 
 /* ---- cheats.c: cheat files of other tools ---- */
 void   cheats_open(int pid, const char *title_id, const char *name, const char *version); /* those from last time, all off */
@@ -223,6 +232,7 @@ int    table_check(int id, char *err, size_t cap);     /* which of its ways does
 int    table_seen(int id, char *err, size_t cap);      /* keeps only those that it uses from end to end */
 int    table_anew(int id, char *err, size_t cap);      /* finds the static places by signatures; 0: of all rows from another version */
 char  *table_ways(int id, size_t *len);
+int    table_paths(int id, path_t *out, int max, int *type, uint64_t *addr, char label[64]); /* the best that lead to it now; how many, or -1 */
 int    table_hold_saved(void);
 int    table_add(int pid, uint64_t addr, int type, int len, const char *label);  /* its id, or -1 */
 int    table_set(int id, const char *v, char *err, size_t cap);

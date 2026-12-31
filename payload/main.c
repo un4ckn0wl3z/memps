@@ -160,6 +160,7 @@ static void let_go(void) {
     if (game.pid) app_log(sys_alive(game.pid) ? "%s is let go" : "%s has ended", *game.title_id ? game.title_id : game.name);
     record_end();
     calls_end();
+    buddy_end();
     find_stop();
     watch_stop();
     cheats_close();
@@ -444,6 +445,34 @@ static void patch(req_t *q, const char *what) {
     if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
 }
 
+/* Which code changes a kept value. */
+static void buddy(req_t *q, const char *what) {
+    char err[400] = "not found", code[900], f[24], how[16], label[80];
+    int rc = -1, i = form_int(q->body, "i", -1), w = -1;
+    uint64_t a = 0;
+    if (form(q->body, "f", f, sizeof f) < 0) *f = 0;
+    if (form(q->body, "how", how, sizeof how) < 0) *how = 0;
+    a = strtoull(f, NULL, 16);
+    if (!strcmp(what, "start")) rc = buddy_start(current(), form_int(q->body, "id", 0), err, sizeof err);
+    else if (!strcmp(what, "stop")) { buddy_cancel(); rc = 0; }
+    else if (!strcmp(what, "watch")) { /* only the user: it puts a jump into the game */
+        char when[40], s[72];
+        if (buddy_watch(i, a, when, sizeof when)) snprintf(err, sizeof err, "the object isn't there just now, or this function doesn't get it");
+        else if (watch_busy()) snprintf(err, sizeof err, "wait until memps has found out who writes to the value");
+        else { mod_text(current(), a, s, sizeof s); rc = calls_start(current(), a, s, when, "", form_int(q->body, "seconds", 30), "What it is told for this one", 1, err, sizeof err); }
+    } else if (!strcmp(what, "hook")) {
+        static const char *const hows[] = { "always", "below", "above", "lower" };
+        for (int k = 0; k < 4; k++) if (!strcmp(how, hows[k])) w = k;
+        if (buddy_hook(i, a, w, code, sizeof code, &a, label, sizeof label, err, sizeof err) == 0) {
+            if (form_int(q->body, "plan", 0)) { reply_text(q, 200, code); return; }
+            char own[80];
+            if (form(q->body, "name", own, sizeof own) > 0 && *own) snprintf(label, sizeof label, "%s", own);
+            rc = patch_hook(a, "asm", "", code, 0, 1, label, 0, NULL, 0, err, sizeof err);
+        }
+    }
+    if (rc < 0) reply_text(q, 400, err); else { snprintf(f, sizeof f, "%d", rc); reply_text(q, 200, f); }
+}
+
 static void cheats(req_t *q, const char *what) {
     static const struct { const char *k; size_t cap; } K[] = { { "file", 400 }, { "made", 40 }, { "title", 40 }, { "module", 80 }, { "name", 1200 }, { "note", 4000 }, { "needs", 1200 }, { "button", 4 } };
     char err[320] = "that is too long", id[16];
@@ -677,6 +706,13 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/buddy")) {
+        size_t n;
+        char *b = buddy_json(&n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "out of memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/calls")) {
         size_t n;
         char only[24];
@@ -763,6 +799,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
         if (!strncmp(p, "/api/cheats/", 12)) { cheats(q, p + 12); return; }
+        if (!strncmp(p, "/api/buddy/", 11)) { buddy(q, p + 11); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
         if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }
         if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }

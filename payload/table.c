@@ -643,6 +643,23 @@ int table_anew(int id, char *err, size_t cap) {
 }
 
 /* For the page: each way, what the code has of it, and whether it leads there now. */
+int table_paths(int id, path_t *out, int max, int *type, uint64_t *addr, char label[64]) {
+    pthread_mutex_lock(&lock);
+    const row_t *r = find(id);
+    int n = r ? 0 : -1;
+    if (r) {
+        *type = r->type;
+        *addr = r->addr;
+        memcpy(label, r->label, 64);
+        /* Those first of which the code has all steps, then the short ones. */
+        for (int full = 1; full >= 0; full--) for (int steps = 0; steps <= PATH_MAX_STEPS; steps++) for (int i = 0; r->paths && i < r->npaths && n < max; i++) {
+            const path_t *p = &r->paths[i];
+            if (p->n == steps && (p->seen == p->n + 2) == full && r->addr && ptr_walk(r->pid, p) == r->addr) out[n++] = *p;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
 char *table_ways(int id, size_t *len) {
     pthread_mutex_lock(&lock);
     row_t *r = find(id);

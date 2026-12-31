@@ -91,7 +91,7 @@ static const char *member(const char *s, const char *name) {
 
 /* Each argument: the name for the AI, the name in the page's call, its type, whether it is needed. */
 typedef struct { const char *name, *as, *type; int needed; const char *about; } arg_t;
-enum { ONCE, SEARCH, SCAN };
+enum { ONCE, SEARCH, SCAN, CODE };
 typedef struct { const char *name; int post, changes, how; const char *path, *fixed; const char *about; arg_t a[8]; } tool_t;
 
 #define VALUES "A line for each: type, place without spaces, name. Such as: f32 [[eboot.bin+1A2B30]+18]+4C health. Types: i8 i16 i32 i64 f32 f64. The number at the place itself is read, so [eboot.bin+1A2B30]+4C is what lies 4C behind where the pointer at eboot.bin+1A2B30 leads."
@@ -121,6 +121,10 @@ static const tool_t TOOLS[] = {
       { { "op", "op", "string", 1, "exact, between, greater, less, unknown (first scan); next scans also changed, same, up, down, up_by, down_by" }, { "value", "v", "string", 0, "In decimal" }, { "value2", "v2", "string", 0, "For between" }, { "type", "type", "string", 0, "First scan: i8 i16 i32 i64 f32 f64, or all" }, { "first", "first", "integer", 0, "1 for a new scan" }, { "compared_with_first", "since", "integer", 0, "Next scans, for changed, same, up, down: 1 compares with the first scan instead of the last one. Such as same, when a bar is full again" }, { "pause", "pause", "integer", 0, "1 to pause the game while scanning" } } },
     { "scan_results", 0, 0, ONCE, "/api/results", "", "What the scan has left, sorted by address, with the values now. With to_address only those in a range, such as an object you know; from then counts within it, and more says whether there are others.", { { "from", "from", "integer", 0, "The first one, from 0" }, { "count", "n", "integer", 0, "Up to 200" }, { "from_address", "lo", "string", 0, "Only from this address on" }, { "to_address", "hi", "string", 0, "Only before this address" } } },
     { "keep_value", 1, 1, ONCE, "/api/table/add", "", "Puts an address on the user's list of kept values. Changes nothing in the game.", { { "address", "a", "string", 1, ADDRESS }, { "type", "type", "string", 1, "i8 i16 i32 i64 f32 f64" }, { "name", "label", "string", 0, "What it is" } } },
+    { "code_of_value", 1, 0, CODE, "/api/buddy/start", "", "Which functions change a kept value? Begin with this rather than reading code yourself: memps follows the value's ways over pointers through all of the game's code by rule, in some seconds, and gives the functions that get this very object, best first. object: the argument that has it; value_at: how far behind it the value is (pointer 0), or the next pointer on the way; amount: the argument that says how much; told: what it was told, if the user has pressed Listen on the page, and suggest: which hook fits that. Needs a saved value that is there now.", { { "id", "id", "integer", 1, "Of a kept value, from list_values" } } },
+    { "code_of_value_result", 0, 0, ONCE, "/api/buddy", "", "The last answer of code_of_value once more, with what the functions were told since.", { { 0 } } },
+    { "propose_protection", 1, 1, ONCE, "/api/buddy/hook", "", "Puts a hook on the list, switched off, that keeps one of these functions from lowering the value, only for this one object: others that use the function are left alone. Tell the user to save, to open the game's pause menu and to switch it on himself.",
+      { { "row", "i", "integer", 1, "i of the row in code_of_value" }, { "function", "f", "string", 1, "f of the same row" }, { "how", "how", "string", 1, "below: leave it out when the amount is below 0; above: when it is above 0, for functions that take off what they are told; lower: when it is a new value and lower than now; always: leave it out in any case" }, { "name", "name", "string", 1, "What it does for the player, in a few words" } } },
     { "list_changes", 0, 0, ONCE, "/api/patches", "", "The changes to code on the list, with the old and the new bytes, and whether each is on.", { { 0 } } },
     { "propose_change", 1, 1, ONCE, "/api/patch/code", "off=1", "Puts a change of an instruction on the list, switched off. Read the code around it first and say what else may use it. Tell the user to save the game and to switch it on himself.",
       { { "address", "a", "string", 1, ADDRESS }, { "how", "how", "string", 1, "nop (does nothing), never or always (for a jump that depends on something), ret (the function ends here), bytes, asm" }, { "bytes", "bytes", "string", 0, "For how=bytes, in hex; for how=asm, assembly, see plan_hook, but without old and only as long as the instruction there. What is left becomes nop." }, { "name", "name", "string", 1, "What it does for the player, in a few words" } } },
@@ -140,6 +144,7 @@ static const tool_t TOOLS[] = {
 static const char GUIDE[] =
     "memps is a memory tool for games on the user's own PS5, for games played alone. You see the running game: its code, its data now, and what the user has found. "
     "You can't change the game. What you propose is put on a list switched off, and the user switches it on on memps' page.\n"
+    "To find what lowers a value: save it, then code_of_value and propose_protection; that needs no reading of code. Only if this finds nothing go on by hand:\n"
     "How to find the instruction behind a value: 1. list_values, and nearby to see the fields around it; ask the user to do something in the game and look again, to see which change together. "
     "2. The last number of its way is the offset in its object. search_code for it with access 4, and with a second field that changes along. If nothing is found try access 3: a function may add a negative number. "
     "The code may count offsets from an inner part of the object, so try smaller offsets as well. 3. read_code around each candidate, before and after. Counting with lock is how programs count who uses an object: never change that. "
@@ -252,6 +257,7 @@ static void run(out_t *o, const char *params, mcp_call_t call, void *me) {
     }
     int status = 400;
     char *b = why || form.bad ? NULL : call(me, t->post, t->path, form.n ? form.b : "", &status);
+    if (b && status == 200 && t->how == CODE) { free(b); b = wait_for(call, me, "/api/buddy", "\"busy\":true", &status); }
     if (b && status == 200 && t->how == SEARCH) { free(b); b = wait_for(call, me, "/api/code/found", "\"busy\":true", &status); }
     if (b && status == 200 && t->how == SCAN) { free(b); b = wait_for(call, me, "/api/state", "\"scan\":{\"busy\":true", &status); }
     free(form.b);

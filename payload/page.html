@@ -116,6 +116,9 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
  <p class="d" id="wyh"></p>
  <div class="row"><button class="s" id="wyc" title="Reads all of the game's code once">Check with the code</button><button class="s" id="wyk" title="Drops all ways that the code doesn't have from end to end">Keep only those the code uses</button><button class="s" id="wya" title="For after an update of the game">Find anew by the code</button></div>
  <div style="overflow-x:auto"><table id="wyl"><thead><tr><th>Way</th><th>In the code</th><th>Leads here now</th><th>Signatures</th></tr></thead><tbody></tbody></table></div></section>
+<section id="bud" class="wide" hidden><div class="row"><h2>What changes it</h2><span id="budn" class="grow"></span><button class="s" id="buds" hidden>Stop</button><button class="s" id="budx">Close</button></div>
+ <p class="d">memps follows the ways to this value through the game's code and lists the functions that get the same object. Nothing is changed by looking, and the game isn't stopped.</p>
+ <p id="budm" class="d" role="status"></p><div class="bar" id="budb" hidden><i></i></div><div id="budl"></div></section>
 <section id="wat" class="wide" hidden><div class="row"><h2>Who writes to it</h2><span id="wn" class="m grow"></span><button class="s" id="ws">Stop</button><button class="s" id="wx">Close</button></div>
  <div class="alert"><b>After this the game has to be closed and started anew.</b> It may freeze, load nothing more, or behave oddly. Save first, and don't save after it.</div>
  <p class="d" id="wm"></p><div style="overflow-x:auto"><table id="wl" class="m"><tbody></tbody></table></div></section>
@@ -199,7 +202,7 @@ async function show(st) {
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
   if (!on && !$('che').hidden) await cheatsNow();
-  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('ov').hidden = $('cal').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
+  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('bud').hidden = $('ov').hidden = $('cal').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
   if (!sc.busy) ops();
@@ -211,7 +214,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('bud').hidden) await budNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -251,14 +254,14 @@ async function kept() {
       const lab = el('input', { className: 'lb', value: i.label, placeholder: 'Name', maxLength: 60, 'aria-label': 'Name', onchange: e => act(() => api('/api/table/label', { id: i.id, v: e.target.value }))() });
       const val = el('input', { className: 'ed', 'aria-label': 'Value', spellcheck: false, autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); } else if (e.key === 'Escape') { e.target.value = e.target.dataset.now; e.target.blur(); } }, onchange: () => set() });
       const h = el('input', { type: 'checkbox', 'aria-label': 'Hold', onchange: e => act(() => api('/api/table/hold', { id: i.id, v: +e.target.checked }))() });
-      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's r', title: 'Finds the instructions that write to it. After it the game may freeze and has to be started anew', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('button', { className: 's wb', title: 'All ways to it, and which of them the game\'s code uses', onclick: act(async () => { wyId = i.id; $('wy').hidden = false; await waysNow(); $('wy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Ways'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
+      r = el('tr', {}, el('td', {}, lab, el('div', { className: 'd', style: 'padding-left:6px' }, el('span', { className: 'ad' }), ' ' + i.type, el('div', { className: 'm pt' })), el('div', { className: 'd sv', style: 'padding-left:6px' })), el('td', {}, val), el('td', { className: 'n' }, h), el('td', { className: 'n' }, el('button', { className: 's', title: 'What lies before and after it', onclick: () => openNear({ id: i.id }) }, 'Nearby'), ' ', el('button', { className: 's r', title: 'Finds the instructions that write to it. After it the game may freeze and has to be started anew', onclick: act(() => who(i.id)) }, 'Who writes'), ' ', el('button', { className: 's wb', title: 'All ways to it, and which of them the game\'s code uses', onclick: act(async () => { wyId = i.id; $('wy').hidden = false; await waysNow(); $('wy').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Ways'), ' ', el('button', { className: 's wb', title: 'The functions of the game that change it, and a hook against them', onclick: act(() => budOpen(i.id)) }, 'What changes it'), ' ', el('span', { className: 'sb' }), ' ', el('button', { className: 's', 'aria-label': 'Remove', onclick: act(async () => { if (!+r.dataset.saved || confirm('Remove it, and forget it for next time?')) await api('/api/table/del', { id: i.id }); }) }, '✕')));
       r.dataset.id = i.id; b.append(r);
     }
     /* A pointer path is shown under the address it leads to now; a static one instead of it. */
     const fix = i.way && !i.way.startsWith('['), where = i.a + i.way;
     if (r.dataset.a !== where) { r.dataset.a = where; r.querySelector('.ad').replaceChildren(i.a === '0' ? 'not there yet' : addr(i.a, fix && i.way)); r.querySelector('.pt').textContent = i.way && (!fix || i.a === '0') ? i.way : ''; }
     const sure = i.agree > i.saved / 2, sv = r.querySelector('.sv');
-    sv.hidden = r.querySelector('.wb').hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure && !i.waits ? ' g' : ' w' : '');
+    sv.hidden = !i.saved; for (const w of r.querySelectorAll('.wb')) w.hidden = !i.saved; sv.className = 'd sv' + (i.saved && i.a !== '0' ? sure && !i.waits ? ' g' : ' w' : '');
     sv.textContent = !i.saved ? '' : i.waits ? 'It has moved. Holding goes on when more than half of its ways agree (' + i.agree + ' of ' + i.saved + ' now).' : i.a === '0' ? 'Saved. Go on in the game until it is loaded.' : (sure ? 'Saved' : 'Saved, but not sure') + (i.saved > 1 ? ' (' + i.agree + ' of ' + i.saved + ' ways agree' + (i.all > i.saved ? ', ' + N.format(i.all) + ' kept' : '') + ')' : '') + (i.version && T.version && i.version !== T.version ? ', from game version ' + i.version : '') + (sure ? '' : '. If the number is right, press Drop others. If it is wrong, find it again, press Keep, and choose “This is … from last time” at its Save.');
     /* Not saved: a new one, or one from last time that led to the wrong place? */
     const mixed = i.saved && i.a !== '0' && (i.agree < i.saved || i.all > i.saved), others = l.filter(o => o.saved && o.type === i.type), k = i.saved ? 'saved' + mixed + (mixed && q.busy) : q.busy + others.map(o => o.id + o.label).join('|');
@@ -790,6 +793,26 @@ $('ovg').onclick = act(async () => {
   await api('/api/record/start', { values: l.map(r => r.type + ' ' + (r.way || r.a).replace(/ /g, '') + ' ' + (r.label || '').replace(/[;\r\n]/g, ' ')).join('\n'), seconds: $('ovs').value }); await ovNow();
 });
 $('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' }); await ovNow(); });
+
+/* Which functions change a kept value */
+let budKey = '', budAll = false; const budHow = new Map();
+const HOWS = [['below', 'when it takes something off (below 0)'], ['above', 'when it is told to take something off'], ['lower', 'when it is told a lower value'], ['always', 'always']];
+async function budOpen(id) { budAll = false; budHow.clear(); $('bud').hidden = false; $('budl').replaceChildren(); budKey = ''; $('budm').textContent = ''; $('bud').scrollIntoView({ behavior: 'smooth', block: 'start' }); await api('/api/buddy/start', { id }); await budNow(); }
+async function budNow() {
+  const b = await api('/api/buddy'), left = b.rows.length - 6; $('budn').textContent = b.name || (b.address === '0' ? '' : b.address); $('buds').hidden = $('budb').hidden = !b.busy; $('budb').firstChild.style.width = b.total ? 100 * b.done / b.total + '%' : 0;
+  $('budm').textContent = b.busy ? 'Reading the game\'s code…' : b.said ? b.said[0].toUpperCase() + b.said.slice(1) + '.' : b.functions ? N.format(b.count) + ' of ' + N.format(b.functions) + ' functions get this object and lead to the value. The most likely come first.' : '';
+  const key = JSON.stringify([b.rows, budAll, S.calls]); if (key === budKey) return; budKey = key;
+  $('budl').replaceChildren(...(budAll ? b.rows : b.rows.slice(0, 6)).map(r => {
+    const t = r.told, link = (text, a) => el('a', { className: 'm g', tabIndex: 0, title: 'Show the code', onclick: act(async () => { $('code').hidden = false; await showCode(a); $('code').scrollIntoView({ behavior: 'smooth' }); }), onkeydown: enter }, text), listening = S.calls === 'busy', can = r.object && r.amount && (b.type === 'f32' ? /^xmm[01]$/.test(r.amount) : true), hows = HOWS.filter(([k]) => k === 'always' || (r.amount && ['f32', 'i32', 'i64'].includes(b.type))),
+      sel = el('select', { 'aria-label': 'Leave it out', onchange: e => budHow.set(r.f, e.target.value) }, ...hows.map(([k, x]) => el('option', { value: k }, x + (t?.suggest === k ? ' – fits' : ''))));
+    sel.value = budHow.get(r.f) || t?.suggest || hows[0][0]; if (!sel.value) sel.value = 'always';
+    return el('div', { className: 'che' }, el('div', {}, link(r.function, r.f), ' ', r.signs.length ? r.signs.join(', ') : 'hands the object on', el('span', { className: 'd' }, [r.object ? 'object in ' + r.object : 'finds the object by itself', r.amount && 'amount in ' + r.amount, r.callers && r.callers + (r.callers === 1 ? ' caller' : ' callers')].filter(Boolean).join(' · '), ...(r.calls ? [' · leads to ', link(r.calls, r.calls)] : [])),
+      ...(t ? [el('span', { className: 'd g' }, 'Told ' + N.format(t.times) + (t.times === 1 ? ' time: ' : ' times: ') + (t.lowest === t.highest ? t.lowest : t.lowest + ' to ' + t.highest) + '. ' + { below: 'Below 0 it takes something off.', lower: 'The last one is what the value is now, so it is told the new value.', above: 'It takes off what it is told, or adds it.' }[t.suggest])] : []),
+      ...(r.object ? [el('div', { className: 'row', style: 'margin-top:6px' }, ...(can ? [el('button', { className: 's', disabled: listening, title: 'Writes down for 30 seconds what this function is told for this object. Open the game\'s pause menu first', onclick: act(async () => { await api('/api/buddy/watch', { i: r.i, f: r.f, seconds: 30 }); $('budm').textContent = 'Listening for 30 seconds. Go on in the game and let the value go down.'; }) }, listening ? 'Listening…' : 'Listen')] : []), el('span', { className: 'd' }, 'Leave it out'), sel,
+        el('button', { className: 's p', onclick: act(async () => { await api('/api/buddy/hook', { i: r.i, f: r.f, how: sel.value }); await changes(); $('chg').scrollIntoView({ behavior: 'smooth', block: 'start' }); }) }, 'Put on the list'))] : [])));
+  }), ...(!budAll && left > 0 ? [el('button', { className: 's', onclick: () => { budAll = true; budKey = ''; tick(); } }, 'Show ' + left + ' more')] : []));
+}
+$('budx').onclick = () => $('bud').hidden = true; $('buds').onclick = act(() => api('/api/buddy/stop', {}));
 
 /* Who calls a function */
 let calWas = '', calKey = '';
