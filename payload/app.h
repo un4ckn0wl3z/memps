@@ -168,6 +168,16 @@ void   calls_stop(void);
 void   calls_end(void);                              /* waits for it, takes the jump back, and forgets everything */
 char  *calls_json(int n, uint64_t only, size_t *len);
 
+/* ---- cheats.c: cheat files of other tools ---- */
+void   cheats_open(int pid, const char *title_id, const char *name, const char *version); /* those from last time, all off */
+void   cheats_close(void);                           /* switches them off and forgets them */
+int    cheats_add(const char *const v[8], const char *lines, int last, char *err, size_t cap); /* file, version, title ID, module, name, note, needs, button. The id, 0: there already, -1 */
+int    cheats_on(int id, int on, char *err, size_t cap);
+int    cheats_del(const char *file, char *err, size_t cap);
+char  *cheats_json(int all, size_t *len);
+char  *cheats_files(size_t *len);                    /* for this game, in the folders of other tools */
+char  *cheats_file(int dir, const char *name, size_t *len);
+
 /* ---- record.c: values over time ---- */
 int    record_start(int pid, const char *what, int rate, int secs, char *err, size_t cap);
 int    record_mark(const char *text);

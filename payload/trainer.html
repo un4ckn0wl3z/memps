@@ -60,6 +60,13 @@ function code(p) {
   li.now = p => { const no = p.state === 'other' ? 'Doesn\'t fit this version of the game' : p.state === 'away' ? 'Not there now' : ''; sw.checked = p.state === 'on'; sw.disabled = !!no; sub.textContent = no; sub.className = p.state === 'other' ? 'w' : 'd'; };
   return li;
 }
+function cheat(c) {
+  const { li, sw, sub } = item('c' + c.id, c.name), one = c.button ? el('button', { onclick: act(() => api('/api/cheats/on', { id: c.id, v: 1 })) }, 'Do it') : null;
+  if (one) sw.after(one);
+  sw.onchange = act(() => api('/api/cheats/on', { id: c.id, v: +sw.checked }));
+  li.now = c => { const no = !c.on && c.why; sw.hidden = !!one && !c.on; if (one) { one.hidden = c.on; one.disabled = !!no; } sw.checked = c.on; sw.disabled = !!no; sub.textContent = no ? c.why + '.' : c.note; sub.className = no ? 'w' : 'd'; };
+  return li;
+}
 function value(r) {
   const { li, sw, sub } = item('v' + r.id, r.label || r.way), no = el('input', { className: 'no', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done', 'aria-label': 'Number for ' + (r.label || r.way), inputMode: r.type[0] === 'f' ? 'decimal' : TEXT.includes(r.type) ? 'text' : 'numeric' });
   const send = (on, v) => api('/api/table/keep', { id: r.id, on: +on, v });
@@ -84,11 +91,11 @@ async function look() {
     return;
   }
   $('procs').replaceChildren();
-  const pl = await api('/api/patches'), rows = (await api('/api/table')).rows.filter(r => r.saved), key = JSON.stringify([s.pid, pl.map(p => [p.id, p.name]), rows.map(r => [r.id, r.label])]);
-  if (key !== shown && !$('l').contains(document.activeElement?.matches?.('.no') ? document.activeElement : null)) { $('l').replaceChildren(...pl.map(code), ...rows.map(value)); shown = key; }
-  $('l').hidden = !(pl.length + rows.length);
-  if (!T.trainer && $('l').hidden) $('st').lastElementChild.textContent = 'Nothing is saved for this game yet. Find something in memps and press Save.';
-  for (const x of [...pl.map(p => ['p' + p.id, p]), ...rows.map(r => ['v' + r.id, r])]) $(x[0])?.now(x[1]);
+  const pl = await api('/api/patches'), cl = await api('/api/cheats'), rows = (await api('/api/table')).rows.filter(r => r.saved), key = JSON.stringify([s.pid, pl.map(p => [p.id, p.name]), cl.map(c => c.id), rows.map(r => [r.id, r.label])]);
+  if (key !== shown && !$('l').contains(document.activeElement?.matches?.('.no') ? document.activeElement : null)) { $('l').replaceChildren(...cl.map(cheat), ...pl.map(code), ...rows.map(value)); shown = key; }
+  $('l').hidden = !(pl.length + rows.length + cl.length);
+  if (!T.trainer && $('l').hidden) $('st').lastElementChild.textContent = 'Nothing is saved for this game yet. Find something in memps and press Save, or open a cheat file there.';
+  for (const x of [...cl.map(c => ['c' + c.id, c]), ...pl.map(p => ['p' + p.id, p]), ...rows.map(r => ['v' + r.id, r])]) $(x[0])?.now(x[1]);
 }
 async function tick() {
   if (busy || gone) return;

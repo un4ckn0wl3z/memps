@@ -1,8 +1,9 @@
 /* What makes trainer.elf out of memps. The page of memps fills in the place `trainer_blob` in a finished
  * file: lines, each a kind and then a form as the API takes it.
  *
- *     info title_id=...&name=...&version=...&game=...&note=...
- *     sig / value / patch   what is sent to /api/table/sig, /api/table/import and /api/patch/import
+ *     info title_id=...&name=...&module=...&version=...&game=...&note=...
+ *     sig / value / patch / cheat   what is sent to /api/table/sig, /api/table/import, /api/patch/import and
+ *                                   /api/cheats/add
  *
  * Here they are sent when the game has started. All of it is off then, and nothing is kept on the disk. */
 #include "app.h"
@@ -19,7 +20,7 @@ extern const unsigned char trainer_blob[]; /* a mark of 20 bytes, the length in 
 #define ROOM  (256 * 1024)
 #define ITEMS 512
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static char *text, title[12], name[64], version[17], game[340], note[1300];
+static char *text, title[12], module[40] = "eboot.bin", name[64], version[17], game[340], note[1300];
 static struct { const char *line; int id; char v[200]; } item[ITEMS]; /* values: which row it is now, and the user's own number */
 static int   items;
 static trainer_ask ask;
@@ -46,7 +47,7 @@ static int send_line(const char *path, const char *form) { int s = 0; char *b = 
 static int wanted(void) {
     int n = 0, pid = 0;
     proc_t *p = sys_procs(&n);
-    for (int i = 0; p && i < n && !pid; i++) if (*title ? !strcmp(p[i].title_id, title) : !strcmp(p[i].name, name)) if (mod_base(p[i].pid, "eboot.bin")) pid = p[i].pid;
+    for (int i = 0; p && i < n && !pid; i++) if (*title ? !strcmp(p[i].title_id, title) : !strcmp(p[i].name, name)) if (mod_base(p[i].pid, module)) pid = p[i].pid;
     free(p);
     return pid;
 }
@@ -63,6 +64,7 @@ static void fill(int pid) {
         if (!form) continue;
         form++;
         if (!strncmp(l, "sig ", 4)) send_line("/api/table/sig", form);
+        if (!strncmp(l, "cheat ", 6)) got += send_line("/api/cheats/add", form) > 0;
         if (!strncmp(l, "patch ", 6)) got += send_line("/api/patch/import", form) > 0;
         if (strncmp(l, "value ", 6) || n == ITEMS) continue;
         int id = send_line("/api/table/import", form);
@@ -104,6 +106,8 @@ int trainer_run(trainer_ask how) {
         if (end) *end = 0;
         field(text + 5, "title_id", title, sizeof title);
         field(text + 5, "name", name, sizeof name);
+        field(text + 5, "module", module, sizeof module);
+        if (!*module) strcpy(module, "eboot.bin");
         field(text + 5, "version", version, sizeof version);
         field(text + 5, "game", game, sizeof game);
         field(text + 5, "note", note, sizeof note);

@@ -161,6 +161,7 @@ static void let_go(void) {
     calls_end();
     find_stop();
     watch_stop();
+    cheats_close();
     patch_close();
     ptr_stop();
     scan_reset();
@@ -223,6 +224,7 @@ static void attach(req_t *q) {
         sys_version(game.title_id, v);
         table_open(pid, game.title_id, game.name, v);
         patch_open(pid, game.title_id, game.name);
+        cheats_open(pid, game.title_id, game.name, v);
         app_log("looking at %s %s (%d)", game.title_id, game.name, pid);
     }
     pthread_mutex_unlock(&lock);
@@ -441,6 +443,24 @@ static void patch(req_t *q, const char *what) {
     if (rc < 0) reply_text(q, 400, err); else { snprintf(out, sizeof out, "%d", rc); reply_text(q, 200, out); }
 }
 
+static void cheats(req_t *q, const char *what) {
+    static const struct { const char *k; size_t cap; } K[] = { { "file", 400 }, { "made", 40 }, { "title", 40 }, { "module", 80 }, { "name", 1200 }, { "note", 4000 }, { "needs", 1200 }, { "button", 4 } };
+    char err[320] = "that is too long", id[16];
+    int rc = -1;
+    if (!strcmp(what, "on")) rc = cheats_on(form_int(q->body, "id", 0), form_int(q->body, "v", 0), err, sizeof err);
+    else if (!strcmp(what, "del")) { char f[400]; if (form(q->body, "file", f, sizeof f) >= 0) rc = cheats_del(f, err, sizeof err); }
+    else if (!strcmp(what, "add")) {
+        char *b = malloc(8 * 4000 + sizeof q->body), *lines = b ? b + 8 * 4000 : NULL;
+        const char *v[8];
+        int ok = b != NULL;
+        for (int i = 0; ok && i < 8; i++) { ok = form(q->body, K[i].k, b + i * 4000, K[i].cap) >= 0; v[i] = b + i * 4000; }
+        if (ok && form(q->body, "lines", lines, sizeof q->body) >= 0) rc = cheats_add(v, lines, form_int(q->body, "last", 1), err, sizeof err);
+        free(b);
+    } else snprintf(err, sizeof err, "not found");
+    snprintf(id, sizeof id, "%d", rc);
+    if (rc >= 0) reply_text(q, 200, strcmp(what, "add") ? "ok" : id); else reply_text(q, 400, err);
+}
+
 static void calls(req_t *q, const char *what) {
     char at[300] = "", when[120] = "", also[300] = "", name[200] = "", err[200] = "that isn't an address";
     uint64_t a = 0;
@@ -622,7 +642,7 @@ static void route(req_t *q) {
     const char *p = q->path;
     if (!host_ok(q->head)) { reply_text(q, 403, "open this page by the console's IP address"); return; }
     if (TRAINER && !q->inside) { /* only what its page needs */
-        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit" };
+        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit" };
         int may = 0;
         for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) may |= !strcmp(p, ok[i]);
         if (!may) { reply_text(q, 404, "not found"); return; }
@@ -640,6 +660,16 @@ static void route(req_t *q) {
     if (get && !strcmp(p, "/api/procs")) { procs(q); return; }
     if (get && !strcmp(p, "/api/results")) { results(q); return; }
     if (get && !strcmp(p, "/api/mem")) { memory(q); return; }
+    if (get && !strncmp(p, "/api/cheats", 11)) {
+        size_t n = 0;
+        char f[400] = "", *b = NULL;
+        if (!p[11] || !strcmp(p + 11, "/all")) b = cheats_json(p[11] != 0, &n);
+        else if (!strcmp(p + 11, "/files")) b = cheats_files(&n);
+        else if (!strcmp(p + 11, "/file") && form(q->query, "name", f, sizeof f) == 1) b = cheats_file(form_int(q->query, "dir", -1), f, &n);
+        if (b) reply(q, 200, *f ? "application/octet-stream" : "application/json", b, n); else reply_text(q, 404, "this file can't be read");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/calls")) {
         size_t n;
         char only[24];
@@ -725,6 +755,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/scan/reset")) { scan_reset(); reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
+        if (!strncmp(p, "/api/cheats/", 12)) { cheats(q, p + 12); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
         if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }
         if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }

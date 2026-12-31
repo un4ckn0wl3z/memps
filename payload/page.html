@@ -34,6 +34,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 #wl,#gl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#wl td,#gl td{border:0;padding:4px 14px 4px 0;white-space:pre;vertical-align:top}#cl tr:not(.do):hover td{background:#ffffff0a}#cl td:nth-child(3){cursor:pointer}#cl .do td{padding:6px 0 12px;white-space:normal}#cl .do .row{gap:8px;flex-wrap:wrap}#cl .do input{width:150px}.ide{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);width:min(640px,calc(100vw - 54px));position:sticky;left:0;font-family:system-ui,sans-serif}#cl .ide input[type=checkbox]{width:auto}.ide textarea{font:14px/1.5 ui-monospace,Consolas,Menlo,monospace;width:100%;background:#0b0d11;color:#fff;border:1px solid #313947;border-radius:7px;padding:8px 10px;resize:vertical;tab-size:2}.ide pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.ide ul{margin:6px 0 0;padding-left:18px}.ide li{margin:3px 0;white-space:normal}#gf{align-items:end}#pl td{vertical-align:top}#pl .m{font-size:13px}#gl select{width:auto;padding:4px 6px}
 #fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto;max-width:100%;min-width:0}#ff{grid-template-columns:minmax(0,1fr)}#ff label{max-width:100%;flex-wrap:wrap}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}a.btn{color:inherit;text-decoration:none;background:#1f2530;border-color:#313947;padding:7px 11px}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
+.che{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}.che>div{flex:1;min-width:0;overflow-wrap:anywhere}.che input{width:20px;height:20px;margin:2px 0 0;flex:none}.che .d,.che .b{font-size:13px;display:block}#che h3{font-size:14px;margin:16px 0 4px;overflow-wrap:anywhere}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 #calt td{vertical-align:top}#calt td:first-child{white-space:nowrap}#calt td:last-child{width:70%}
@@ -44,13 +45,17 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </head>
 <body>
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
-<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="codeb" hidden>Code</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="cheb" title="Cheat files: .json, .shn, .mc4">Cheats</button><button id="codeb" hidden>Code</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
 <div id="anew" role="alert" hidden><b>Close the game and start it anew.</b> Who writes has stopped it as a debugger. It may freeze, load nothing more, or behave oddly from now on. What was found stays right.</div>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
 <section id="pick" class="wide"><div class="row"><h2 class="grow">Choose a running game</h2><label><input type="checkbox" id="every"> Show all processes</label><button id="again">Look again</button></div><div id="procs"></div>
 <p class="d">Start the game on the console first. Use this with games you play alone: changing online games hurts other players and gets consoles banned.</p></section>
 
+<section id="che" class="wide" hidden><div class="row"><h2 class="grow">Cheats</h2><button class="s" id="chex">Close</button></div>
+ <p class="d">Reads cheat files made for etaHEN, GoldHEN and others: <b>.json</b>, <b>.shn</b> and <b>.mc4</b>. Each cheat is compared with the game first, so one for another version can't be switched on. A cheat can do anything within the game: take files from people you trust, and save first.</p>
+ <div class="row"><label class="btn">Open files… <input type="file" id="chf" accept=".json,.shn,.mc4,.xml" multiple></label><span id="chm" class="d" role="status" style="white-space:pre-line"></span></div>
+ <div id="chh"></div><div id="chl"></div></section>
 <section id="scan" hidden>
  <div class="row"><h2 class="grow">Find a value</h2><button class="s" id="undo" hidden>Undo</button><button class="s" id="reset" hidden>New search</button></div>
  <form id="f">
@@ -188,6 +193,7 @@ async function show(st) {
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
+  if (!on && !$('che').hidden) await cheatsNow();
   if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('ov').hidden = $('cal').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
@@ -200,7 +206,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -444,6 +450,15 @@ $('shd').onclick = act(async () => {
   download(fileName('.memps.json'), [JSON.stringify(f, null, 2) + '\n'], 'application/json');
   $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (sg.length ? ' with signatures for updates' : '') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
 });
+async function buildTrainer(lines, name) {
+  const text = new TextEncoder().encode(lines.join('\n')), r = await fetch('/trainer.elf'); if (!r.ok) throw new Error('memps has no trainer in it.');
+  const elf = new Uint8Array(await r.arrayBuffer()), mark = [...'MEMPS-TRAINER-DATA-1'].map(c => c.charCodeAt(0));
+  let at = elf.indexOf(mark[0]); while (at >= 0 && !mark.every((c, i) => elf[at + i] === c)) at = elf.indexOf(mark[0], at + 1);
+  if (at < 0) throw new Error('memps has no trainer in it.');
+  if (text.length >= 256 * 1024) throw new Error('That is too much for a trainer. Untick something, or narrow the ways down first.');
+  new DataView(elf.buffer).setUint32(at + 20, text.length, true); elf.set(text, at + 24);
+  download(name, [elf], 'application/octet-stream');
+}
 /* trainer.elf as it comes with memps has an empty place in it. What it is for is put there, here in the browser. */
 $('sht').onclick = act(async () => {
   const { l, pl, sg } = await ticked(), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
@@ -452,13 +467,7 @@ $('sht').onclick = act(async () => {
     ...sg.map(g => 'sig ' + enc({ at: g.at, add: g.add, disp: g.disp, end: g.end, bytes: g.bytes, version: ex.version })),
     ...pl.map(p => 'patch ' + enc({ how: p.kind, at: p.at, was: p.was, bytes: p.now, parts: p.parts || '', name: p.name.slice(0, 60) })),
     ...l.map(v => 'value ' + enc({ name: v.name, type: v.type, len: v.len, value: v.value ?? '', version: ex.version, ways: v.ways.slice(0, 64).join('\n') }))];
-  const text = new TextEncoder().encode(lines.join('\n')), r = await fetch('/trainer.elf'); if (!r.ok) throw new Error('memps has no trainer in it.');
-  const elf = new Uint8Array(await r.arrayBuffer()), mark = [...'MEMPS-TRAINER-DATA-1'].map(c => c.charCodeAt(0));
-  let at = elf.indexOf(mark[0]); while (at >= 0 && !mark.every((c, i) => elf[at + i] === c)) at = elf.indexOf(mark[0], at + 1);
-  if (at < 0) throw new Error('memps has no trainer in it.');
-  if (text.length >= 256 * 1024) throw new Error('That is too much for a trainer. Untick something, or narrow the ways down first.');
-  new DataView(elf.buffer).setUint32(at + 20, text.length, true); elf.set(text, at + 24);
-  download(fileName('_trainer.elf'), [elf], 'application/octet-stream');
+  await buildTrainer(lines, fileName('_trainer.elf'));
   $('shm').textContent = 'Send this file to the console as you did with memps, and open port 9780 instead of 9778. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (l.some(v => v.value === null) ? ' Values without a number get one there.' : '');
 });
 $('shf').onchange = act(async () => {
@@ -580,6 +589,105 @@ async function changes() {
       if (bytes !== null) await api('/api/patch/edit', { id: p.id, bytes });
     }) }, 'Edit')])), el('td', {}, el('button', { className: 's', 'aria-label': 'Remove the change', onclick: act(async () => { if (confirm('Undo this change and remove it?')) await api('/api/patch/del', { id: p.id }); }) }, '✕')))));
 }
+/* ---------- cheat files ---------- */
+/* AES-256, CBC, to read .mc4. The browser's own only works over https. */
+function unAes(b, key, iv) {
+  const S = new Uint8Array(256), I = new Uint8Array(256), x = n => (n << 1 ^ (n & 128 ? 0x11b : 0)) & 255; let p = 1, q = 1;
+  do { p ^= x(p); q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9; S[p] = (q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4) ^ 99) & 255; } while (p !== 1);
+  S[0] = 99; S.forEach((v, i) => { I[v] = i; });
+  const w = [...key]; for (let i = 32, c = 1; i < 240; i += 4) { let t = w.slice(i - 4); if (i % 32 === 0) { t = [S[t[1]] ^ c, S[t[2]], S[t[3]], S[t[0]]]; c = x(c); } else if (i % 32 === 16) t = t.map(v => S[v]); for (let k = 0; k < 4; k++) w.push(w[i - 32 + k] ^ t[k]); }
+  const M = [9, 11, 13, 14].map(m => Uint8Array.from({ length: 256 }, (_, v) => { let o = 0; for (let k = m; k; k >>= 1) { if (k & 1) o ^= v; v = x(v); } return o; })), [m9, mb, md, me] = M, out = new Uint8Array(b.length), t = new Uint8Array(16), u = new Uint8Array(16);
+  for (let at = 0; at < b.length; at += 16) {
+    for (let k = 0; k < 16; k++) t[k] = b[at + k] ^ w[224 + k];
+    for (let n = 13; n >= 0; n--) {
+      for (let k = 0; k < 16; k++) u[(k + (k & 3) * 4) & 15] = I[t[k]];
+      for (let k = 0; k < 16; k++) t[k] = u[k] ^ w[n * 16 + k];
+      if (n) for (let k = 0; k < 16; k += 4) { const [a, c, d, e] = t.subarray(k, k + 4); t[k] = me[a] ^ mb[c] ^ md[d] ^ m9[e]; t[k + 1] = m9[a] ^ me[c] ^ mb[d] ^ md[e]; t[k + 2] = md[a] ^ m9[c] ^ me[d] ^ mb[e]; t[k + 3] = mb[a] ^ md[c] ^ m9[d] ^ me[e]; }
+    }
+    for (let k = 0; k < 16; k++) out[at + k] = t[k] ^ (at ? b[at - 16 + k] : iv[k]);
+  }
+  return out;
+}
+/* A file into { title, version, game, by, cheats: [{ name, note, module, button, needs, lines: [{ off, whole, area, on, was }] }], bad: [text] }. */
+function readCheats(bytes) {
+  const abc = t => Uint8Array.from(t, c => c.charCodeAt(0)), text = b => new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8').decode(b).replace(/^\ufeff/, '').replace(/\0+$/, '').trim();
+  let t = text(bytes);
+  if (/^[A-Za-z0-9+/=\s]+$/.test(t) && t.length > 40) {
+    let b; try { t = t.replace(/[\s=]/g, ''); b = abc(atob(t.length % 4 === 1 ? t.slice(0, -1) : t)); } catch { throw new Error('it can\'t be read'); }
+    b = unAes(b.subarray(0, b.length & ~15), abc('304c6528f659c766110239a51cl5dd9c'), abc('u@}kzW2u[u(8DWar')); const end = b[b.length - 1]; t = text(end > 0 && end <= 16 ? b.subarray(0, b.length - end) : b);
+  }
+  if (t[0] !== '{') { /* some were escaped once more, some have a character too many in front */
+    if (/^\W{0,3}&lt;/.test(t)) t = t.replace(/\\?&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, '&');
+    const x = t.search(/<\?xml|<Trainer/i); if (x > 0 && x < 9) t = t.slice(x);
+  }
+  const f = { title: '', version: '', game: '', by: '', cheats: [], bad: [] }, str = v => typeof v === 'string' ? v : typeof v === 'number' ? '' + v : '', hex = v => str(v).replace(/[\s-]/g, '').replace(/^0x/i, '');
+  const add = (name, note, module, button, list) => {
+    const lines = []; let bad = '';
+    for (const m of list) {
+      const off = hex(m.off), on = hex(m.on), was = hex(m.was); if (!off) continue; /* only a remark by the author */
+      if (!/^[0-9a-f]{1,16}$/i.test(off) || !/^([0-9a-f]{2})+$/i.test(on) || !/^([0-9a-f]{2})*$/i.test(was)) { bad = 'a number in it isn\'t complete (' + (off + ' ' + on).slice(0, 40) + ')'; break; }
+      lines.push({ off, on, was, whole: !!m.whole, area: /^\d+$/.test(str(m.section).trim()) && +m.section > 0 });
+    }
+    if (bad) f.bad.push((name || 'one') + ': ' + bad); else if (lines.length) f.cheats.push({ name: name.trim() || 'Without a name', note, module: module || 'eboot.bin', button, needs: '', lines });
+  };
+  if (t[0] === '{') {
+    let j; try { j = JSON.parse(t); } catch { throw new Error('it isn\'t complete JSON'); }
+    if (j.format === 'memps') throw new Error('this one is from memps itself. Use Share, then Import'); if (!Array.isArray(j.mods)) throw new Error('it has no cheats in it');
+    f.title = str(j.id); f.version = str(j.version); f.game = str(j.name); f.by = (Array.isArray(j.credits) ? j.credits : [j.credits]).map(str).filter(Boolean).join(', ');
+    const mem = m => (Array.isArray(m?.memory) ? m.memory : []).map(l => ({ off: l.offset, on: l.on, was: l.off, section: l.section, whole: l.absolute === true || l.absolute === 'true' }));
+    if (j.master) add('Master Code', '', str(j.process), false, mem(j.master));
+    for (const m of j.mods) add(str(m?.name), str(m?.description) || str(m?.hint), str(j.process), m?.type === 'button', mem(m));
+  } else if (t[0] === '<') {
+    let d = new DOMParser().parseFromString(t, 'text/xml'); if (d.querySelector('parsererror')) d = new DOMParser().parseFromString(t.replace(/^<\?[^>]*>/, ''), 'text/html'); /* some aren't quite right */
+    const all = (e, n) => [...e.getElementsByTagName('*')].filter(k => k.localName.toLowerCase() === n), at = (e, n) => [...e.attributes].find(a => a.name.toLowerCase() === n)?.value || '', one = (e, n) => all(e, n)[0]?.textContent.trim() || '';
+    const root = all(d, 'trainer')[0]; if (!root) throw new Error('it has no cheats in it');
+    f.title = at(root, 'cusa'); f.version = at(root, 'version'); f.game = at(root, 'game'); f.by = at(root, 'moder');
+    for (const c of all(root, 'cheat')) add(at(c, 'text'), at(c, 'description'), at(root, 'process'), false, all(c, 'cheatline').map(l => ({ off: one(l, 'offset'), on: one(l, 'valueon'), was: one(l, 'valueoff'), section: one(l, 'section'), whole: /^(true|1|yes)$/i.test(one(l, 'absolute')) })));
+  } else throw new Error('it is none of the known kinds');
+  f.title = f.title.trim().toUpperCase().slice(0, 11); f.version = f.version.trim().replace(/^v/i, '').slice(0, 19);
+  /* Some count from an area of memory, which only that tool knows. Those that change something within the code of a "Master Code" can be found there. */
+  const master = f.cheats.find(c => /master\s*code/i.test(c.name)), low = h => parseInt(h.slice(-2), 16);
+  if (master) for (const c of f.cheats) if (c !== master && c.lines.length === 1 && c.lines[0].area && c.lines[0].was) {
+    const l = c.lines[0], w = l.was.toUpperCase(), fit = [];
+    for (const m of master.lines) for (let k = 0, o = m.on.toUpperCase(); k + w.length <= o.length; k += 2) if (o.startsWith(w, k)) fit.push({ off: (BigInt('0x' + m.off) + BigInt(k / 2)).toString(16), whole: m.whole });
+    const hit = fit.length === 1 ? fit[0] : fit.filter(x => low(x.off) === low(l.off)).length === 1 ? fit.find(x => low(x.off) === low(l.off)) : null;
+    if (hit) { Object.assign(l, hit, { area: false }); c.needs = master.name; }
+  }
+  return f;
+}
+const cheatForm = (f, file, c) => ({ file, made: f.version, title: f.title, module: c.module.slice(0, 39), name: c.name.slice(0, 190), note: c.note.slice(0, 290), needs: c.needs.slice(0, 190), button: +c.button, lines: c.lines.map(l => l.off + ' ' + (l.whole ? 'w' : '') + (l.area ? 'a' : '') + '. ' + l.on + ' ' + (l.was || '-')).join(',') });
+const cheatGames = new Map(); let cf = [], chKey = '', chHere = '';
+async function cheatTrainer(file, title, version, game, by, forms) {
+  const enc = o => new URLSearchParams(o).toString(), name = (title || 'game') + '_' + version;
+  await buildTrainer(['info ' + enc({ title_id: title, name: forms[0].module, module: forms[0].module, version, game: (game || title).slice(0, 90), note: (by ? 'Cheats by ' + by + '. ' : '').slice(0, 280) }), ...forms.map(o => 'cheat ' + enc(o))], name.replace(/[^\p{L}\p{N}._-]+/gu, '_') + '_trainer.elf');
+  $('chm').textContent = 'Made trainer.elf from ' + file + ' with ' + forms.length + (forms.length === 1 ? ' cheat' : ' cheats') + '. Send it to the console as you did with memps, and open port 9780. It waits for ' + (title || 'the game') + ' and starts with all switched off.';
+}
+async function openCheats(name, bytes) { /* into the list of the open game; without a game only to make a trainer */
+  const f = readCheats(bytes), big = f.cheats.filter(c => c.lines.reduce((n, l) => n + l.on.length + l.was.length + 24, 0) > 5e4); for (const c of big) { f.bad.push(c.name + ': it is too long for memps'); f.cheats.splice(f.cheats.indexOf(c), 1); }
+  if (!f.cheats.length) throw new Error(name + ': there is no cheat in it that memps can use.' + f.bad.slice(0, 3).map(b => '\n' + b).join(''));
+  cheatGames.set(name, f); if (!S?.pid) { cf = [...cf.filter(x => x.name !== name), { name, f }]; return [name + ': ' + f.cheats.length + (f.cheats.length === 1 ? ' cheat' : ' cheats'), ...f.bad].join('\n'); }
+  if (f.title && S.title_id && f.title !== S.title_id && !confirm(name + ' is for ' + f.title + (f.game ? ' (' + f.game.slice(0, 80) + ')' : '') + ', but the open game is ' + S.title_id + '. The same game from another region can work, any other can\'t. Open it anyway?')) return '';
+  let n = 0, had = 0; for (const [i, c] of f.cheats.entries()) try { +await api('/api/cheats/add', { ...cheatForm(f, name.slice(0, 120), c), last: +(i === f.cheats.length - 1) }) ? n++ : had++; } catch (e) { f.bad.push(c.name + ': ' + e.message); }
+  return [name + ': ' + n + (n === 1 ? ' cheat' : ' cheats') + ' added, all off' + (had ? ', ' + had + ' there already' : '') + '.', ...f.bad.slice(0, 8), ...(f.bad.length > 8 ? ['and ' + (f.bad.length - 8) + ' more that can\'t be used'] : [])].join('\n');
+}
+async function cheatsNow() {
+  const on = S.pid > 0 && S.alive, l = on ? await api('/api/cheats') : [], key = JSON.stringify([on, l, cf.map(x => x.name)]);
+  if (chHere !== S.pid + '|' + S.title_id) { chHere = S.pid + '|' + S.title_id; const h = on ? await api('/api/cheats/files') : []; $('chh').replaceChildren(...(h.length ? [el('p', { className: 'd', style: 'margin:8px 0 0' }, 'On your console for this game:'), ...h.map(x => el('div', { className: 'row', style: 'margin-top:6px' }, el('span', { className: 'grow', style: 'overflow-wrap:anywhere' }, x.name, el('span', { className: 'd' }, ' in ' + x.in)), el('button', { className: 's', onclick: act(async () => { const r = await fetch('/api/cheats/file?dir=' + x.dir + '&name=' + encodeURIComponent(x.name)); if (!r.ok) throw new Error(await r.text()); $('chm').textContent = await openCheats(x.name, new Uint8Array(await r.arrayBuffer())); await cheatsNow(); }) }, 'Open')))] : [])); }
+  if (key === chKey) return; chKey = key;
+  const files = [...new Set(l.map(c => c.file))];
+  $('chl').replaceChildren(...(on ? files.flatMap(file => {
+    const own = l.filter(c => c.file === file), c0 = own[0], f = cheatGames.get(file);
+    return [el('div', { className: 'row' }, el('h3', { className: 'grow' }, file), el('button', { className: 's', onclick: act(async () => { const a = (await api('/api/cheats/all')).filter(c => c.file === file); await cheatTrainer(file, c0.title, c0.made, f?.game || (c0.right ? S.name : ''), f?.by, a.map(c => ({ file, made: c.made, title: c.title, module: c.module, name: c.name, note: c.note, needs: c.needs, button: +c.button, lines: c.lines }))); }) }, 'Make a trainer'), el('button', { className: 's', onclick: act(async () => { await api('/api/cheats/del', { file }); await cheatsNow(); }) }, 'Remove')),
+      ...(c0.right ? [] : [el('p', { className: 'b', style: 'margin:0 0 4px' }, 'Made for ' + (c0.title || 'an unknown game') + (c0.made ? ', version ' + c0.made : '') + '. Yours is another one, so only what fits exactly can be switched on.')]),
+      ...own.map(c => { const go = v => act(async () => { try { await api('/api/cheats/on', { id: c.id, v }); } finally { chKey = ''; await cheatsNow(); } }), no = !!c.why && !c.on;
+        return el('div', { className: 'che' }, c.button && !c.on ? el('button', { className: 's', disabled: no, onclick: go(1) }, 'Do it') : el('input', { type: 'checkbox', role: 'switch', checked: c.on, disabled: no, 'aria-label': c.name, onchange: e => go(+e.target.checked)(e) }),
+          el('div', {}, c.name, ...(c.note ? [el('span', { className: 'd' }, c.note)] : []), ...(no ? [el('span', { className: 'b' }, c.why + '.')] : []), el('span', { className: 'd' }, ...c.at.flatMap((a, i) => [i ? ', ' : '', el('a', { className: 'm g', tabIndex: 0, title: 'Look at this place', onclick: act(async () => { $('code').hidden = false; await around(a); }), onkeydown: enter }, a)]), c.places > c.at.length ? ' and ' + (c.places - c.at.length) + ' more' : ''))); })];
+  }) : cf.flatMap(({ name, f }) => [el('div', { className: 'row' }, el('h3', { className: 'grow' }, (f.game || name) + (f.title ? ' · ' + f.title : '') + (f.version ? ' · ' + f.version : '')), el('button', { className: 's p', onclick: act(() => cheatTrainer(name, f.title, f.version, f.game, f.by, f.cheats.map(c => cheatForm(f, name.slice(0, 120), c)))) }, 'Make a trainer')), ...f.cheats.map(c => el('div', { className: 'che' }, el('div', {}, c.name, ...(c.note ? [el('span', { className: 'd' }, c.note)] : []))))])),
+    ...(on && !l.length ? [el('p', { className: 'd' }, 'No cheats for this game yet.')] : !on && !cf.length ? [el('p', { className: 'd' }, 'Choose a game to use a file, or open one now to make a trainer of it.')] : []));
+}
+$('cheb').onclick = act(async () => { $('che').hidden = !$('che').hidden; if (!$('che').hidden) { chHere = chKey = ''; $('chm').textContent = ''; await cheatsNow(); $('che').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('chex').onclick = () => $('che').hidden = true;
+$('chf').onchange = act(async () => { const said = []; try { for (const f of [...$('chf').files]) { if (f.size > 8 << 20) throw new Error(f.name + ' is too big.'); try { said.push(await openCheats(f.name, new Uint8Array(await f.arrayBuffer()))); } catch (e) { said.push(e.message.startsWith(f.name) ? e.message : f.name + ': ' + e.message + '.'); } } } finally { $('chf').value = ''; } $('chm').textContent = said.filter(Boolean).join('\n'); await cheatsNow(); });
+
 /* Values over time */
 const SVG = (t, a = {}, ...k) => { const e = document.createElementNS('http://www.w3.org/2000/svg', t); for (const n in a) e.setAttribute(n, a[n]); e.append(...k); return e; };
 const ovOff = new Set(); let ov = null, ovWas = false, ovAt = null;

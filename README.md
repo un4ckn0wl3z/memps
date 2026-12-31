@@ -41,6 +41,7 @@ Use it for games you play alone and offline. It does nothing to hide from online
 | Over time | records values while you play and shows when each changed; see below |
 | Who calls it | who calls a function, with what, without stopping the game; see below |
 | Share | saved values as a JSON file, for others to import; see below |
+| Cheat files | opens .json, .shn and .mc4 files made for other tools, or makes a trainer of them; see below |
 | Trainer | a page with only switches, or a payload of its own; see below |
 | Memory view | 256 bytes around an address, live |
 | Pause | the game, by hand or during a scan |
@@ -294,6 +295,26 @@ Click the first instruction of a function in **Code** and choose **Who calls it,
 
 The jump is taken back when the time is over or you press **Stop**. The notes go to the end of the last page of the game's own variables, which belongs to nobody; memps works out from the code where that begins. Not every game has room there, and memps says so then.
 
+## Cheat files from other tools
+
+**Cheats** at the top opens the files that etaHEN, GoldHEN and similar tools use: `.json`, `.shn` and `.mc4`.
+
+<img src="docs/images/cheats.png" alt="Cheats from three files with switches; those that can't be used now say why" width="100%">
+
+1. Open the game, then press **Cheats** and **Open files…**. Files that lie on the console in the folders of etaHEN, OnionHEN or GoldHEN, or in `/data/memps/cheats`, and begin with the game's title ID, are offered there as well.
+2. Save your game, open its pause menu, and switch on what you want. Everything is off again when you choose another game or stop memps, and the files are still listed next time.
+
+**Make a trainer** turns a file into a `trainer.elf`, a payload with only these switches. That works without a game, too: open a file before you choose one.
+
+Before a cheat is switched on, memps compares every place with what the file says was there. If one doesn't fit, nothing is written and the line says why. So:
+
+- Another version of the game: cheats whose code didn't change still work, the others can't be switched on.
+- A file that only sets a number doesn't let itself be checked. It needs the right game and version.
+- Some cheats need memory made executable by a debugger, or count from an area of memory that only their tool knows. memps says so and leaves them off.
+- When a cheat is switched off, what was really there comes back, not what the file claims.
+
+A cheat with more than about 12 KB of code doesn't fit. `.ShnExt` files and the `.xml` patches for GoldHEN aren't read.
+
 ## Trainers
 
 <img src="docs/images/trainer.png" alt="The trainer page on a phone: a switch for each thing, and a number beside each value" width="300">
@@ -348,6 +369,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
+- **Cheats** is new in 0.10.0-beta.2: about 7,700 public files were read correctly on a PC, but no cheat has been switched on in a real game yet.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
