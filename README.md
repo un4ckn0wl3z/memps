@@ -387,7 +387,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
-- **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, but no cheat has been switched on in a real game yet.
+- **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
