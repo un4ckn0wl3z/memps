@@ -157,6 +157,7 @@ static int current(void) {
 
 /* With the lock held. */
 static void let_go(void) {
+    if (game.pid) app_log(sys_alive(game.pid) ? "%s is let go" : "%s has ended", *game.title_id ? game.title_id : game.name);
     record_end();
     calls_end();
     find_stop();
