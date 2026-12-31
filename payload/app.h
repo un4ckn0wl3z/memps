@@ -176,6 +176,8 @@ int    cheats_on(int id, int on, char *err, size_t cap);
 int    cheats_del(const char *file, char *err, size_t cap);
 char  *cheats_json(int all, size_t *len);
 char  *cheats_files(size_t *len);                    /* for this game, in the folders of other tools */
+size_t cheats_sources(char out[4096]);               /* repositories on GitHub, a line each; the browser asks them */
+int    cheats_sources_set(const char *list);         /* NULL: the usual ones */
 char  *cheats_file(int dir, const char *name, size_t *len);
 
 /* ---- record.c: values over time ---- */

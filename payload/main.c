@@ -456,6 +456,11 @@ static void cheats(req_t *q, const char *what) {
         for (int i = 0; ok && i < 8; i++) { ok = form(q->body, K[i].k, b + i * 4000, K[i].cap) >= 0; v[i] = b + i * 4000; }
         if (ok && form(q->body, "lines", lines, sizeof q->body) >= 0) rc = cheats_add(v, lines, form_int(q->body, "last", 1), err, sizeof err);
         free(b);
+    } else if (!strcmp(what, "sources")) {
+        char *b = malloc(4097);
+        snprintf(err, sizeof err, "that isn't a list of repositories, or it can't be saved");
+        if (b && form(q->body, "list", b, 4097) >= 0) rc = cheats_sources_set(form_int(q->body, "usual", 0) ? NULL : b);
+        free(b);
     } else snprintf(err, sizeof err, "not found");
     snprintf(id, sizeof id, "%d", rc);
     if (rc >= 0) reply_text(q, 200, strcmp(what, "add") ? "ok" : id); else reply_text(q, 400, err);
@@ -665,8 +670,9 @@ static void route(req_t *q) {
         char f[400] = "", *b = NULL;
         if (!p[11] || !strcmp(p + 11, "/all")) b = cheats_json(p[11] != 0, &n);
         else if (!strcmp(p + 11, "/files")) b = cheats_files(&n);
+        else if (!strcmp(p + 11, "/sources") && (b = malloc(4096))) n = cheats_sources(b);
         else if (!strcmp(p + 11, "/file") && form(q->query, "name", f, sizeof f) == 1) b = cheats_file(form_int(q->query, "dir", -1), f, &n);
-        if (b) reply(q, 200, *f ? "application/octet-stream" : "application/json", b, n); else reply_text(q, 404, "this file can't be read");
+        if (b) reply(q, 200, *f ? "application/octet-stream" : !strcmp(p + 11, "/sources") ? "text/plain; charset=utf-8" : "application/json", b, n); else reply_text(q, 404, "this file can't be read");
         free(b);
         return;
     }

@@ -180,6 +180,11 @@ static int leads_astray(const cheat_t *x) {
     return 0;
 }
 
+static cheat_t *needed(const cheat_t *x) { /* the one it needs, or NULL */
+    for (int i = 0; *x->needs && i < count; i++) if (c[i] != x && !strcmp(c[i]->name, x->needs) && !strcmp(c[i]->file, x->file)) return c[i];
+    return NULL;
+}
+
 /* Can this cheat be switched on now? NULL, or why not. */
 static const char *fits(const cheat_t *x, char *said, size_t cap) {
     uint8_t *is = malloc(BYTES);
@@ -188,9 +193,8 @@ static const char *fits(const cheat_t *x, char *said, size_t cap) {
     if (!is) return "out of memory";
     if (!mod_base(pid, x->module) && !x->l[0].whole) { snprintf(said, cap, "It is for %s, which isn't running", x->module); free(is); return said; }
     if (*x->needs) {
-        int on = 0;
-        for (int i = 0; i < count; i++) on |= c[i]->on && !strcmp(c[i]->name, x->needs) && !strcmp(c[i]->file, x->file);
-        if (!on) { snprintf(said, cap, "Switch on “%s” first", x->needs); free(is); return said; }
+        const cheat_t *first = needed(x);
+        if (!first || !first->on) { snprintf(said, cap, "Switch on “%s” first", x->needs); free(is); return said; }
     }
     for (int i = 0; i < x->n && !why; i++) {
         const line_t *l = &x->l[i];
@@ -400,7 +404,7 @@ int cheats_del(const char *file, char *err, size_t cap) {
 char *cheats_json(int all, size_t *len) {
     pthread_mutex_lock(&lock);
     size_t size = 100, at = 0;
-    for (int i = 0; i < count; i++) { size += 10000 + (size_t)c[i]->n * 80; if (all) for (int k = 0; k < c[i]->n; k++) size += (size_t)(c[i]->l[k].n + c[i]->l[k].noff) * 2; }
+    for (int i = 0; i < count; i++) { size += 10040 + (size_t)c[i]->n * 80; if (all) for (int k = 0; k < c[i]->n; k++) size += (size_t)(c[i]->l[k].n + c[i]->l[k].noff) * 2; }
     char *out = malloc(size), t[1900], said[300];
     if (out) at = (size_t)sprintf(out, "[");
     for (int i = 0; out && i < count; i++) {
@@ -408,6 +412,8 @@ char *cheats_json(int all, size_t *len) {
         const char *why = x->on || all ? NULL : fits(x, said, sizeof said);
         const struct { const char *k, *v; } s[] = { { "file", x->file }, { "made", x->made }, { "title", x->title }, { "module", x->module }, { "name", x->name }, { "note", x->note }, { "needs", x->needs }, { "why", why ? why : "" } };
         at += (size_t)sprintf(out + at, "%s{\"id\":%d,\"on\":%s,\"button\":%s,\"right\":%s", i ? "," : "", x->id, x->on ? "true" : "false", x->button ? "true" : "false", right_game(x) ? "true" : "false");
+        const cheat_t *first = needed(x); /* what has to go on before it, as long as it is off */
+        at += (size_t)sprintf(out + at, ",\"first\":%d", first && !first->on ? first->id : 0);
         for (int k = 0; k < 8; k++) { json_str(t, sizeof t, s[k].v); at += (size_t)sprintf(out + at, ",\"%s\":\"%s\"", s[k].k, t); }
         at += (size_t)sprintf(out + at, ",\"at\":[");
         for (int k = 0; k < x->n && k < 8; k++) { json_str(t, sizeof t, x->module); at += x->l[k].whole ? (size_t)sprintf(out + at, "%s\"%llX\"", k ? "," : "", (unsigned long long)x->l[k].off) : (size_t)sprintf(out + at, "%s\"%s+%llX\"", k ? "," : "", t, (unsigned long long)x->l[k].off); }
@@ -419,6 +425,49 @@ char *cheats_json(int all, size_t *len) {
     pthread_mutex_unlock(&lock);
     *len = at;
     return out;
+}
+
+/* ---------- where the page looks for cheats ---------- */
+
+/* GitHub repositories, a line for each. The browser asks them, not the console; here is only the list, so that
+ * it is the same on each device. */
+static const char USUAL[] = "TeeKay87/HEN-Cheats-Collection\netaHEN/PS5_Cheats\nGoldHEN/GoldHEN_Cheat_Repository\n";
+#define LIST 4096
+static void list_file(char *out, size_t cap) { snprintf(out, cap, "%s/sources.txt", SYS_DATA_DIR); }
+
+size_t cheats_sources(char out[4096]) {
+    char f1[256];
+    list_file(f1, sizeof f1);
+    FILE *f = fopen(f1, "r");
+    size_t n = f ? fread(out, 1, LIST - 1, f) : (size_t)snprintf(out, LIST, "%s", USUAL);
+    if (f) fclose(f);
+    out[n] = 0;
+    return n;
+}
+/* NULL: the usual ones again. 0, or -1 when a line isn't owner/name or owner/name@branch. */
+int cheats_sources_set(const char *t) {
+    char f1[256], f2[264];
+    int lines = 0;
+    list_file(f1, sizeof f1);
+    if (!t) { unlink(f1); return 0; }
+    if (strlen(t) >= LIST) return -1;
+    for (const char *s = t; *s; s += *s == '\n') {
+        size_t n = strcspn(s, "\n"), a = strspn(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."), b;
+        if (!n) continue;
+        if (!a || s[a] != '/') return -1;
+        b = strspn(s + a + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.");
+        if (!b) return -1;
+        a += 1 + b;
+        if (s[a] == '@') a += 1 + strspn(s + a + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.");
+        if (a != n || ++lines > 20) return -1;
+        s += n;
+    }
+    snprintf(f2, sizeof f2, "%s.new", f1);
+    FILE *f = fopen(f2, "w");
+    if (!f) return -1;
+    int bad = fputs(t, f) < 0;
+    if (fclose(f) != 0 || bad || rename(f2, f1) != 0) { unlink(f2); return -1; }
+    return 0;
 }
 
 /* ---------- files that other tools have on the console ---------- */

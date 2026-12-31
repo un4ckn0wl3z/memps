@@ -34,7 +34,7 @@ a.m{color:#9db7dd;text-decoration:none;cursor:pointer}
 #wl,#gl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#wl td,#gl td{border:0;padding:4px 14px 4px 0;white-space:pre;vertical-align:top}#cl tr:not(.do):hover td{background:#ffffff0a}#cl td:nth-child(3){cursor:pointer}#cl .do td{padding:6px 0 12px;white-space:normal}#cl .do .row{gap:8px;flex-wrap:wrap}#cl .do input{width:150px}.ide{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);width:min(640px,calc(100vw - 54px));position:sticky;left:0;font-family:system-ui,sans-serif}#cl .ide input[type=checkbox]{width:auto}.ide textarea{font:14px/1.5 ui-monospace,Consolas,Menlo,monospace;width:100%;background:#0b0d11;color:#fff;border:1px solid #313947;border-radius:7px;padding:8px 10px;resize:vertical;tab-size:2}.ide pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.ide ul{margin:6px 0 0;padding-left:18px}.ide li{margin:3px 0;white-space:normal}#gf{align-items:end}#pl td{vertical-align:top}#pl .m{font-size:13px}#gl select{width:auto;padding:4px 6px}
 #fl{width:100%;font-size:13px;border-collapse:collapse;margin-top:8px}#fl td{border:0;padding:3px 14px 3px 0;white-space:pre}#code h3{font-size:14px;margin:18px 0 8px}#ff label{display:inline-flex;gap:6px;align-items:center;margin:0}#ff .row{gap:12px;flex-wrap:wrap}#ff input:not([type=checkbox]),#ff select{width:auto;max-width:100%;min-width:0}#ff{grid-template-columns:minmax(0,1fr)}#ff label{max-width:100%;flex-wrap:wrap}#ff #fb{width:100%}#cl{width:100%;font-size:13px;border-collapse:collapse}#cl td{border:0;padding:2px 14px 2px 0;white-space:pre;vertical-align:top}#cl td:nth-child(2){color:var(--dim,#8b94a4)}#cl .call b{color:#7db7ff}#cl .jmp b,#cl .jcc b{color:#e0a84a}#cl .ret b{color:#ef7d7d}#cl .bad{opacity:.55}#cl b{font-weight:400}#cl .ret td,#cl .jmp td{padding-bottom:12px}#cl .here td{background:#ffffff12}@media(max-width:620px){#cl td:nth-child(2){display:none}}
 .btn{border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer;display:inline-block;margin:0}a.btn{color:inherit;text-decoration:none;background:#1f2530;border-color:#313947;padding:7px 11px}.btn input{position:absolute;width:1px;height:1px;opacity:0}.btn:focus-within{outline:2px solid currentColor}#share{border-top:1px solid var(--line);margin-top:10px;padding-top:4px}#shl label{display:flex;gap:8px;align-items:center;margin:4px 0}#share .row{margin-top:10px}#share h3{font-size:14px;margin:0}#shm{white-space:pre-line}
-.che{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}.che>div{flex:1;min-width:0;overflow-wrap:anywhere}.che input{width:20px;height:20px;margin:2px 0 0;flex:none}.che .d,.che .b{font-size:13px;display:block}#che h3{font-size:14px;margin:16px 0 4px;overflow-wrap:anywhere}
+.che{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}.che>div{flex:1;min-width:0;overflow-wrap:anywhere}.che input{width:20px;height:20px;margin:2px 0 0;flex:none}.che .d,.che .b{font-size:13px;display:block}#che details{margin-top:10px}#che .own{color:var(--ok)}#che h3{font-size:14px;margin:16px 0 4px;overflow-wrap:anywhere}
 .way{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}.way input{margin-top:4px}.way span{display:block}#set h3{font-size:14px;margin:12px 0 2px}
 .proc{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:11px 13px}
 #calt td{vertical-align:top}#calt td:first-child{white-space:nowrap}#calt td:last-child{width:70%}
@@ -55,6 +55,11 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <section id="che" class="wide" hidden><div class="row"><h2 class="grow">Cheats</h2><button class="s" id="chex">Close</button></div>
  <p class="d">Reads cheat files made for etaHEN, GoldHEN and others: <b>.json</b>, <b>.shn</b> and <b>.mc4</b>. Each cheat is compared with the game first, so one for another version can't be switched on. A cheat can do anything within the game: take files from people you trust, and save first.</p>
  <div class="row"><label class="btn">Open files… <input type="file" id="chf" accept=".json,.shn,.mc4,.xml" multiple></label><span id="chm" class="d" role="status" style="white-space:pre-line"></span></div>
+ <form class="row" id="cho" style="margin-top:10px"><input id="chq" class="grow" placeholder="Game or title ID" aria-label="Game or title ID" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="p">Find online</button></form>
+ <div id="chr"></div>
+ <details id="chd"><summary class="d">Where to look</summary><p class="d">Collections on GitHub. This browser asks them, so the console needs no internet. Their lists are kept here until you update them.</p><div id="chs"></div>
+  <form class="row" id="cha" style="margin-top:8px"><input id="chn" class="grow" placeholder="owner/name or a github.com address" aria-label="Another collection on GitHub" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="s">Add</button></form>
+  <div class="row" style="margin-top:8px"><button class="s" id="chu">Update all</button><button class="s" id="chz">Back to the usual ones</button></div></details>
  <div id="chh"></div><div id="chl"></div></section>
 <section id="scan" hidden>
  <div class="row"><h2 class="grow">Find a value</h2><button class="s" id="undo" hidden>Undo</button><button class="s" id="reset" hidden>New search</button></div>
@@ -645,13 +650,18 @@ function readCheats(bytes) {
     for (const c of all(root, 'cheat')) add(at(c, 'text'), at(c, 'description'), at(root, 'process'), false, all(c, 'cheatline').map(l => ({ off: one(l, 'offset'), on: one(l, 'valueon'), was: one(l, 'valueoff'), section: one(l, 'section'), whole: /^(true|1|yes)$/i.test(one(l, 'absolute')) })));
   } else throw new Error('it is none of the known kinds');
   f.title = f.title.trim().toUpperCase().slice(0, 11); f.version = f.version.trim().replace(/^v/i, '').slice(0, 19);
-  /* Some count from an area of memory, which only that tool knows. Those that change something within the code of a "Master Code" can be found there. */
-  const master = f.cheats.find(c => /master\s*code/i.test(c.name)), low = h => parseInt(h.slice(-2), 16);
-  if (master) for (const c of f.cheats) if (c !== master && c.lines.length === 1 && c.lines[0].area && c.lines[0].was) {
-    const l = c.lines[0], w = l.was.toUpperCase(), fit = [];
-    for (const m of master.lines) for (let k = 0, o = m.on.toUpperCase(); k + w.length <= o.length; k += 2) if (o.startsWith(w, k)) fit.push({ off: (BigInt('0x' + m.off) + BigInt(k / 2)).toString(16), whole: m.whole });
-    const hit = fit.length === 1 ? fit[0] : fit.filter(x => low(x.off) === low(l.off)).length === 1 ? fit.find(x => low(x.off) === low(l.off)) : null;
-    if (hit) { Object.assign(l, hit, { area: false }); c.needs = master.name; }
+  /* Many change something within the code of a "Master Code", which has to be on first. Files say so in many ways. Some of these count from an area of memory that only their tool knows, but can be found within that code. */
+  const says = /\b(requires?|req\.?|needs?|enable|with|use)\s+(the\s+)?(MC\b|master[\s-]*(code|switch))/i, wants = c => /^\s*(↳|→|➜|└|╰|-+>)/.test(c.name) || says.test(c.name) || /\(\s*MC\s*\)/.test(c.name) || says.test(c.note), leads = c => (/master[\s-]*(codes?|switch)/i.test(c.name) || /\bMC\b.*must be (on|enabled)/i.test(c.name)) && !says.test(c.name) && !/^\s*(↳|→|➜|└|╰|-+>)/.test(c.name), low = h => parseInt(h.slice(-2), 16);
+  const masters = f.cheats.filter(leads);
+  if (masters.length) for (const c of f.cheats) if (!masters.includes(c)) {
+    const l = c.lines[0];
+    if (c.lines.length === 1 && l.area && l.was) {
+      const w = l.was.toUpperCase(), fit = []; for (const m of masters) for (const n of m.lines) for (let k = 0, o = n.on.toUpperCase(); k + w.length <= o.length; k += 2) if (o.startsWith(w, k)) fit.push({ name: m.name, off: (BigInt('0x' + n.off) + BigInt(k / 2)).toString(16), whole: n.whole });
+      const near = fit.filter(x => low(x.off) === low(l.off)), hit = fit.length === 1 ? fit[0] : near.length === 1 ? near[0] : null;
+      if (hit) { Object.assign(l, { off: hit.off, whole: hit.whole, area: false }); c.needs = hit.name; continue; }
+    }
+    if (!wants(c)) { if (/^\s*--/.test(c.name) && masters.length === 1) c.note = ('Perhaps needs “' + masters[0].name + '” on first. ' + c.note).trim(); continue; }
+    if (masters.length === 1) c.needs = masters[0].name; else c.note = ('Needs one of the master codes in this file switched on. ' + c.note).trim();
   }
   return f;
 }
@@ -679,13 +689,58 @@ async function cheatsNow() {
     const own = l.filter(c => c.file === file), c0 = own[0], f = cheatGames.get(file);
     return [el('div', { className: 'row' }, el('h3', { className: 'grow' }, file), el('button', { className: 's', onclick: act(async () => { const a = (await api('/api/cheats/all')).filter(c => c.file === file); await cheatTrainer(file, c0.title, c0.made, f?.game || (c0.right ? S.name : ''), f?.by, a.map(c => ({ file, made: c.made, title: c.title, module: c.module, name: c.name, note: c.note, needs: c.needs, button: +c.button, lines: c.lines }))); }) }, 'Make a trainer'), el('button', { className: 's', onclick: act(async () => { await api('/api/cheats/del', { file }); await cheatsNow(); }) }, 'Remove')),
       ...(c0.right ? [] : [el('p', { className: 'b', style: 'margin:0 0 4px' }, 'Made for ' + (c0.title || 'an unknown game') + (c0.made ? ', version ' + c0.made : '') + '. Yours is another one, so only what fits exactly can be switched on.')]),
-      ...own.map(c => { const go = v => act(async () => { try { await api('/api/cheats/on', { id: c.id, v }); } finally { chKey = ''; await cheatsNow(); } }), no = !!c.why && !c.on;
+      ...own.map(c => { const go = v => act(async () => { try { if (v && c.first) await api('/api/cheats/on', { id: c.first, v }); await api('/api/cheats/on', { id: c.id, v }); } finally { chKey = ''; await cheatsNow(); } }), no = !!c.why && !c.on && !c.first, lead = c.first && l.find(x => x.id === c.first);
         return el('div', { className: 'che' }, c.button && !c.on ? el('button', { className: 's', disabled: no, onclick: go(1) }, 'Do it') : el('input', { type: 'checkbox', role: 'switch', checked: c.on, disabled: no, 'aria-label': c.name, onchange: e => go(+e.target.checked)(e) }),
-          el('div', {}, c.name, ...(c.note ? [el('span', { className: 'd' }, c.note)] : []), ...(no ? [el('span', { className: 'b' }, c.why + '.')] : []), el('span', { className: 'd' }, ...c.at.flatMap((a, i) => [i ? ', ' : '', el('a', { className: 'm g', tabIndex: 0, title: 'Look at this place', onclick: act(async () => { $('code').hidden = false; await around(a); }), onkeydown: enter }, a)]), c.places > c.at.length ? ' and ' + (c.places - c.at.length) + ' more' : ''))); })];
+          el('div', {}, c.name, ...(c.note ? [el('span', { className: 'd' }, c.note)] : []), ...(no ? [el('span', { className: 'b' }, c.why + '.')] : lead && !c.on ? [el('span', { className: 'd' }, 'Switches on “' + lead.name + '” with it.')] : []), el('span', { className: 'd' }, ...c.at.flatMap((a, i) => [i ? ', ' : '', el('a', { className: 'm g', tabIndex: 0, title: 'Look at this place', onclick: act(async () => { $('code').hidden = false; await around(a); }), onkeydown: enter }, a)]), c.places > c.at.length ? ' and ' + (c.places - c.at.length) + ' more' : ''))); })];
   }) : cf.flatMap(({ name, f }) => [el('div', { className: 'row' }, el('h3', { className: 'grow' }, (f.game || name) + (f.title ? ' · ' + f.title : '') + (f.version ? ' · ' + f.version : '')), el('button', { className: 's p', onclick: act(() => cheatTrainer(name, f.title, f.version, f.game, f.by, f.cheats.map(c => cheatForm(f, name.slice(0, 120), c)))) }, 'Make a trainer')), ...f.cheats.map(c => el('div', { className: 'che' }, el('div', {}, c.name, ...(c.note ? [el('span', { className: 'd' }, c.note)] : []))))])),
     ...(on && !l.length ? [el('p', { className: 'd' }, 'No cheats for this game yet.')] : !on && !cf.length ? [el('p', { className: 'd' }, 'Choose a game to use a file, or open one now to make a trainer of it.')] : []));
 }
-$('cheb').onclick = act(async () => { $('che').hidden = !$('che').hidden; if (!$('che').hidden) { chHere = chKey = ''; $('chm').textContent = ''; await cheatsNow(); $('che').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('chex').onclick = () => $('che').hidden = true;
+/* Collections on GitHub: a list of their files, kept by this browser until it is updated. */
+const srcs = new Map(), srcKey = n => 'memps.cheats.' + n, filesN = n => N.format(n) + (n === 1 ? ' file' : ' files');
+function srcKept(n) { if (!srcs.has(n)) try { const k = JSON.parse(localStorage.getItem(srcKey(n))); if (k?.t) srcs.set(n, k); } catch { } return srcs.get(n); }
+async function srcLoad(n) {
+  const [repo, branch] = n.split('@'), base = 'https://raw.githubusercontent.com/' + repo + '/' + (branch || 'HEAD') + '/', get = async u => { try { return await fetch(u, { cache: 'no-cache', signal: AbortSignal.timeout(30000) }); } catch { throw new Error('GitHub can\'t be reached from here. Is this device on the internet?'); } };
+  let l = [];
+  for (const dir of ['', 'cheats/']) { /* most have lists of their own, with the names of the games */
+    const got = await Promise.all(['json', 'shn', 'mc4'].map(async k => { const r = await get(base + dir + k + '.txt'); return r.ok ? (await r.text()).split(/\r?\n/).map(x => { const at = x.indexOf('='), file = (at < 0 ? x : x.slice(0, at)).trim(), name = at < 0 ? '' : x.slice(at + 1).trim(); return [dir + k + '/' + file.replace(/\.mc4\.xml$/i, '.mc4') /* those only hold the names */, file.startsWith(name) ? '' : name]; }) : []; }));
+    if ((l = got.flat().filter(x => CHEATFILE.test(x[0]))).length) break;
+  }
+  if (!l.length) {
+    const r = await get('https://api.github.com/repos/' + repo + '/git/trees/' + (branch || 'HEAD') + '?recursive=1');
+    if (r.status === 404 || r.status === 409) throw new Error('GitHub has no public repository ' + n + '.'); if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'GitHub wants a pause. Try again in an hour.' : 'GitHub answered ' + r.status + '.');
+    l = ((await r.json()).tree || []).filter(x => x.type === 'blob' && CHEATFILE.test(x.path)).map(x => [x.path, '']);
+  }
+  if (!l.length) throw new Error('There are no cheat files in ' + n + '.');
+  const k = { at: Date.now(), n: l.length, t: l.map(x => x.join('\t')).join('\n') }; srcs.set(n, k); try { localStorage.setItem(srcKey(n), JSON.stringify(k)); } catch { } return k;
+}
+const CHEATFILE = /(^|\/)([A-Z]{4}\d{5})[_-]v?(\d[\d.]*?)(_[^\/]*)?\.(json|shn|mc4)$/i, plainVersion = v => v.split('.').filter(Boolean).map(Number).join('.').replace(/(\.0)+$/, '');
+const srcList = async () => (await api('/api/cheats/sources')).split('\n').filter(n => /^[\w.-]+\/[\w.-]+(@[\w.-]+)?$/.test(n)), srcSave = l => api('/api/cheats/sources', { list: l.join('\n') + (l.length ? '\n' : '') });
+async function srcShow() {
+  const l = await srcList();
+  $('chs').replaceChildren(...l.map(n => { const k = srcKept(n); return el('div', { className: 'row', style: 'margin-top:6px' }, el('span', { className: 'grow', style: 'overflow-wrap:anywhere' }, el('a', { href: 'https://github.com/' + n.replace('@', '/tree/'), target: '_blank', rel: 'noreferrer', style: 'color:inherit' }, n), el('span', { className: 'd' }, k ? ' · ' + filesN(k.n) + ', list from ' + new Date(k.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ' · not asked yet')),
+    el('button', { className: 's', onclick: act(async () => { $('chm').textContent = 'Asking ' + n + '…'; try { const k = await srcLoad(n); $('chm').textContent = n + ': ' + filesN(k.n) + '.'; } catch (e) { $('chm').textContent = ''; throw e; } await srcShow(); }) }, 'Update'),
+    el('button', { className: 's', onclick: act(async () => { await srcSave((await srcList()).filter(x => x !== n)); srcs.delete(n); try { localStorage.removeItem(srcKey(n)); } catch { } await srcShow(); }) }, 'Remove')); }));
+  if (!l.length) $('chs').textContent = 'None. Add one, or go back to the usual ones.';
+}
+$('cha').onsubmit = act(async () => {
+  const n = $('chn').value.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/\/tree\/([\w.-]+)$/, '@$1').replace(/(\.git)?\/?$/, ''), l = await srcList(); if (!/^[\w.-]+\/[\w.-]+(@[\w.-]+)?$/.test(n)) throw new Error('Write it as owner/name, as in the address on github.com.');
+  if (l.some(x => x.toLowerCase() === n.toLowerCase())) throw new Error('That one is in the list.'); $('chm').textContent = 'Asking ' + n + '…'; try { const k = await srcLoad(n); await srcSave([...l, n]); $('chm').textContent = n + ': ' + filesN(k.n) + '.'; } catch (e) { $('chm').textContent = ''; throw e; } $('chn').value = ''; await srcShow();
+});
+$('chu').onclick = act(async () => { const bad = []; let n = 0; for (const x of await srcList()) { $('chm').textContent = 'Asking ' + x + '…'; try { n += (await srcLoad(x)).n; } catch (e) { bad.push(x + ': ' + e.message); } } $('chm').textContent = [filesN(n) + ' in all.', ...bad].join('\n'); await srcShow(); });
+$('chz').onclick = act(async () => { await api('/api/cheats/sources', { usual: 1, list: '' }); await srcShow(); });
+$('chd').ontoggle = act(async () => { if ($('chd').open) await srcShow(); });
+$('cho').onsubmit = act(async () => {
+  const l = await srcList(), bad = [], on = S?.pid > 0; if (!l.length) throw new Error('Add a collection under Where to look first.'); $('chr').replaceChildren();
+  for (const n of l) if (!srcKept(n)) { $('chm').textContent = 'Asking ' + n + '…'; try { await srcLoad(n); } catch (e) { bad.push(n + ': ' + e.message); } }
+  const q = ($('chq').value.trim() || (on ? S.title_id : '')).toLowerCase(), words = q.split(/\s+/).filter(Boolean), mine = on ? plainVersion((await api('/api/table/export')).version) : ''; if (!q) { $('chm').textContent = bad.join('\n'); throw new Error('Write the name of a game, or its title ID.'); }
+  const rows = [], names = new Map(); for (const n of l) for (const x of (srcKept(n)?.t || '').split('\n')) { const [path, game] = x.split('\t'), m = CHEATFILE.exec(path || ''); if (!m) continue; const id = m[2].toUpperCase(); if (game && !names.has(id)) names.set(id, game); rows.push({ n, path, id, v: m[3], kind: m[5].toLowerCase(), game }); }
+  const fit = x => on && x.id === S.title_id ? plainVersion(x.v) === mine ? 2 : 1 : 0, hit = rows.filter(x => { x.game ||= names.get(x.id) || ''; const t = (x.game + ' ' + x.id + ' ' + x.v).toLowerCase(); return words.every(w => t.includes(w)); });
+  hit.forEach((x, i) => { x.i = i; }); hit.sort((a, b) => fit(b) - fit(a) || a.game.localeCompare(b.game) || a.id.localeCompare(b.id) || b.v.localeCompare(a.v, undefined, { numeric: true }) || a.i - b.i);
+  $('chm').textContent = [hit.length ? filesN(hit.length) + ' found.' + (on && !hit.some(x => fit(x) === 2) ? ' None is for exactly your game and version' + (mine ? ' (' + S.title_id + ', ' + mine + ')' : '') + ', so perhaps few of the cheats fit.' : '') : 'Nothing found for “' + q + '”.' + (/^[a-z]{4}\d{5}$/.test(q) ? ' Try the name of the game: files for another region sometimes fit.' : ''), ...bad].join('\n');
+  $('chr').replaceChildren(...hit.slice(0, 40).map(x => el('div', { className: 'row', style: 'margin-top:6px' }, el('span', { className: 'grow', style: 'overflow-wrap:anywhere' }, (x.game || x.id) + ' ', fit(x) === 2 ? el('b', { className: 'own' }, 'your version ') : '', el('span', { className: 'd' }, x.id + ' · ' + x.v + ' · .' + x.kind + ' · ' + x.n.split('/')[0])),
+    el('button', { className: 's', onclick: act(async () => { const [repo, branch] = x.n.split('@'); let r; try { r = await fetch('https://raw.githubusercontent.com/' + repo + '/' + (branch || 'HEAD') + '/' + x.path.split('/').map(encodeURIComponent).join('/'), { signal: AbortSignal.timeout(30000) }); } catch { throw new Error('GitHub can\'t be reached from here. Is this device on the internet?'); } if (!r.ok) throw new Error(r.status === 404 ? 'This file isn\'t there any more. Update the list under Where to look.' : 'GitHub answered ' + r.status + '.'); $('chm').textContent = await openCheats(x.path.split('/').pop(), new Uint8Array(await r.arrayBuffer())); await cheatsNow(); $('chl').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }) }, 'Open'))), ...(hit.length > 40 ? [el('p', { className: 'd' }, 'And ' + N.format(hit.length - 40) + ' more. Write more of the name.')] : []));
+});
+$('cheb').onclick = act(async () => { $('che').hidden = !$('che').hidden; if (!$('che').hidden) { chHere = chKey = ''; $('chm').textContent = ''; $('chq').value = S?.pid > 0 ? S.title_id : ''; $('chr').replaceChildren(); await cheatsNow(); $('che').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('chex').onclick = () => $('che').hidden = true;
 $('chf').onchange = act(async () => { const said = []; try { for (const f of [...$('chf').files]) { if (f.size > 8 << 20) throw new Error(f.name + ' is too big.'); try { said.push(await openCheats(f.name, new Uint8Array(await f.arrayBuffer()))); } catch (e) { said.push(e.message.startsWith(f.name) ? e.message : f.name + ': ' + e.message + '.'); } } } finally { $('chf').value = ''; } $('chm').textContent = said.filter(Boolean).join('\n'); await cheatsNow(); });
 
 /* Values over time */

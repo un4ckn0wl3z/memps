@@ -301,8 +301,26 @@ The jump is taken back when the time is over or you press **Stop**. The notes go
 
 <img src="docs/images/cheats.png" alt="Cheats from three files with switches; those that can't be used now say why" width="100%">
 
-1. Open the game, then press **Cheats** and **Open files…**. Files that lie on the console in the folders of etaHEN, OnionHEN or GoldHEN, or in `/data/memps/cheats`, and begin with the game's title ID, are offered there as well.
+1. Open the game, then press **Cheats**. **Find online** looks for the game in public collections on GitHub, and **Open files…** takes files you have. Files that lie on the console in the folders of etaHEN, OnionHEN or GoldHEN, or in `/data/memps/cheats`, and begin with the game's title ID, are offered there as well.
 2. Save your game, open its pause menu, and switch on what you want. Everything is off again when you choose another game or stop memps, and the files are still listed next time.
+
+### Find cheats online
+
+<img src="docs/images/find-online.png" alt="Search for a game with two files found, and the list of collections with Update and Remove" width="100%">
+
+**Find online** knows the title ID of the open game; you can also write a name. Files for exactly your version come first and are marked. **Open** loads the file, with everything off.
+
+Under **Where to look** is the list of collections. **Update** asks for the list of files again, **Remove** takes a collection out, and **Add** takes any public GitHub repository with cheat files, as `owner/name`, `owner/name@branch` or its address. The start is [HEN-Cheats-Collection](https://github.com/TeeKay87/HEN-Cheats-Collection), [etaHEN's PS5_Cheats](https://github.com/etaHEN/PS5_Cheats) and [GoldHEN's repository](https://github.com/GoldHEN/GoldHEN_Cheat_Repository); **Back to the usual ones** brings these back. memps has no part in what they hold.
+
+Your browser asks GitHub, so the phone or PC needs internet and the console doesn't.
+
+### Master code
+
+Some cheats only work while another one in the same file, the *master code*, is on. memps recognises this by the arrow `↳` in front of the name, by words such as *Need MC* or *Requires Master Code*, and by the bytes. The line then says **Switches on “Master Code” with it**, and one click does both. Switching the master code off takes the others off first.
+
+When a file has several master codes and memps can't tell which one is meant, it says so, and you switch it on yourself.
+
+### Make a trainer of a file
 
 **Make a trainer** turns a file into a `trainer.elf`, a payload with only these switches. That works without a game, too: open a file before you choose one.
 
@@ -369,7 +387,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
-- **Cheats** is new in 0.10.0-beta.2: about 7,700 public files were read correctly on a PC, but no cheat has been switched on in a real game yet.
+- **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, but no cheat has been switched on in a real game yet.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.

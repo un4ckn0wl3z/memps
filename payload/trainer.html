@@ -61,10 +61,11 @@ function code(p) {
   return li;
 }
 function cheat(c) {
-  const { li, sw, sub } = item('c' + c.id, c.name), one = c.button ? el('button', { onclick: act(() => api('/api/cheats/on', { id: c.id, v: 1 })) }, 'Do it') : null;
+  let first = 0; /* the master code, while it is off */
+  const { li, sw, sub } = item('c' + c.id, c.name), one = c.button ? el('button', { onclick: act(async () => { if (first) await api('/api/cheats/on', { id: first, v: 1 }); await api('/api/cheats/on', { id: c.id, v: 1 }); }) }, 'Do it') : null;
   if (one) sw.after(one);
-  sw.onchange = act(() => api('/api/cheats/on', { id: c.id, v: +sw.checked }));
-  li.now = c => { const no = !c.on && c.why; sw.hidden = !!one && !c.on; if (one) { one.hidden = c.on; one.disabled = !!no; } sw.checked = c.on; sw.disabled = !!no; sub.textContent = no ? c.why + '.' : c.note; sub.className = no ? 'w' : 'd'; };
+  sw.onchange = act(async () => { if (sw.checked && first) await api('/api/cheats/on', { id: first, v: 1 }); await api('/api/cheats/on', { id: c.id, v: +sw.checked }); });
+  li.now = c => { first = c.first; const no = !c.on && !c.first && c.why; sw.hidden = !!one && !c.on; if (one) { one.hidden = c.on; one.disabled = !!no; } sw.checked = c.on; sw.disabled = !!no; sub.textContent = no ? c.why + '.' : c.first && !c.on ? [c.note, 'Switches on “' + c.needs + '” with it.'].filter(Boolean).join(' ') : c.note; sub.className = no ? 'w' : 'd'; };
   return li;
 }
 function value(r) {
