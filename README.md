@@ -383,7 +383,7 @@ Put your console's address in. memps has to run and a game has to be chosen on i
 
 The practice target reads nothing from the disk, so it doesn't show this. The same goes for **Debugger (ptrace)** in **Settings** as the way to write; DMAP doesn't have the problem.
 
-- **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use beta.10 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
+- **Who writes** can still end a game. Up to 0.9.0-beta.9 it ended a real one at once; use 0.9.0 or later. While it looks, the game can be very slow, and it stops by itself after 30 seconds.
 - After a game had crashed, memps didn't answer any more once. The cause isn't known. Send the payload again; the log from before is in `/data/memps/log.txt.old`.
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
