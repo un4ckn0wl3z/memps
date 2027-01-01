@@ -502,6 +502,8 @@ try:
     ring_ = [int(m, 16) for m in re.findall(r"entries at ([0-9a-f]+)", open(W + "/log").read())][-1]; mb_ = next(int(l.split("-")[0], 16) for l in open(f"/proc/{x_.pid}/maps") if "/busy" in l)
     x_.stdin.write("\n"); x_.stdin.flush(); out_ = x_.stdout.readline(); check("calls: on and off under four threads, flags and registers as they were", out_.split()[0] == "good" and int(out_.split()[1]) > 1e6 and lost_ > 1000, (out_, lost_)); check("calls: its memory lies behind the game's variables", ring_ - mb_ >= nb_["_end"], (hex(ring_), hex(mb_ + nb_["_end"])))
     other(W + "/newer"); M("/api/attach", pid=g[0]["pid"])
+    old_ = hu, su, ea, sym, hero
+    hu, su, ea = (v + sym2[f] - sym[f] for v, f in ((hu, "hurt"), (su, "shoot"), (ea, "earn"))); sym = sym2; hero = f"eboot.bin+{sym['HERO']:X}" # this one has its code elsewhere
     # ---- an AI over /mcp ----
     M("/api/attach", pid=g[0]["pid"]); [P("del", id=q["id"]) for q in L()]; num = [0]
     def raw(b, **h):
@@ -529,6 +531,7 @@ try:
     bad = [b"", b"{", b"[]", b"{}x", b'{"a":}', b'{"id":1,"method":"tools/call","params":{"name":"read_code","arguments":{"address":"\\u12"}}}', b"[" * 5000, b'{"id":' + b"9" * 500 + b',"method":"ping"}', b'{"id":1,"method":"tools/call","params":{"name":"read_code","arguments":"x"}}', b'{"id":1,"method":"tools/call"}', b'"', b'{"method']; r = [raw(z)[0] for z in bad]; check("nonsense", all(q in (200, 202) for q in r) and M("/api/state")[0] == 200, r)
     check("mcp: other web sites can't", raw({"id": 1, "method": "ping"}, **{"Content-Type": "text/plain"})[0] == 415 and raw({"id": 1, "method": "ping"}, Origin="http://evil.example")[0] == 403 and raw({"id": 1, "method": "ping"}, Host="evil.example")[0] == 403 and raw({"id": 1, "method": "ping"}, Origin="http://127.0.0.1:9778")[0] == 200 and http(9778, "/mcp")[0] == 405)
     # ---- a trainer: made as the page does it, then on its own ----
+    hu, su, ea, sym, hero = old_
     M("/api/attach", pid=0); [p.kill() or p.wait() for p in procs[1:]]; t9 = start([ROOT + "/target/target-host"], TITLE_ID="CUSA99999"); time.sleep(.5); g = [{"pid": t9.pid}]
     M("/api/attach", pid=t9.pid); [P("del", id=q["id"]) for q in L()]; [M("/api/table/del", id=q["id"]) for q in rows()]; time.sleep(.5); hp_ = f"[[eboot.bin+{sym['image'] + 32:X}]+38]+10"
     M("/api/table/add", a=hp_, type="i32", label="Health"); M("/api/table/add", a=hp_[:-2] + "18", type="f32", label="Stamina"); K = lambda port, **k: http(port, "/api/table/keep", k, {"X-Memps": "1"}); h_, s_ = rows()
