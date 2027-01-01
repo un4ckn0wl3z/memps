@@ -6,7 +6,7 @@ Look for values in a running game's memory on your own jailbroken PS5, change th
 
 <img src="docs/images/page.png" alt="memps in a browser: a value found, kept and held, with the memory around it" width="100%">
 
-> Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42 these work, tried with one PS5 game so far: scanning, changing and holding values, saved pointers that last over a restart, changes to code, hooks, and an AI as a helper. Trainers were tried there with the practice target only. Save your game first.
+> Tested against a Linux build of the payload, where every scan is worked out a second time by another program. On a PS5 with firmware 14.42 these work, tried with one PS5 game so far: scanning, changing and holding values, saved pointers that last over a restart, changes to code, hooks, and an AI as a helper. So do the menu over the game and a trainer with it. Save your game first.
 
 Use it for games you play alone and offline. It does nothing to hide from online games, and won't.
 
@@ -178,7 +178,7 @@ It is plain JSON, so you can read it, change it, and keep it on GitHub:
 }
 ```
 
-`type` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `text` or `bytes` (these two need `len`). `value` is what **Hold all saved** sets, and may be `null`. Up to 256 `ways` per value. `group` and `shift` tell which values lie beside each other and how many bytes apart; they can be left out. So can `signatures` (beta): the code around each use of a static place, by which someone with another version of the game finds it there.
+`type` is `i8`, `i16`, `i32`, `i64`, `f32`, `f64`, `text` or `bytes` (these two need `len`). `value` is what **Hold all saved** sets, and may be `null`. Up to 256 `ways` per value. `group` and `shift` tell which values lie beside each other and how many bytes apart; they can be left out. So can `signatures`: the code around each use of a static place, by which someone with another version of the game finds it there.
 
 ## Nearby: find the rest without searching
 
@@ -440,7 +440,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - **The menu over the game** is new in 0.12. It has been used in one PS5 game on 14.42, in memps and as a trainer: no flicker, no picture left out, and the same pictures a second as before. That game had 1 MB left for it, and it took 0.9. Other games aren't tried yet; the Log says how much one has. A wrong command can hang the graphics chip, and the game or the console with it. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
-- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
+- Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. A trainer with a menu was used in that game while it still had its page as well; since 0.12.0-beta.6 it has none, and that hasn't been tried on a console yet. A trainer with a page was tried with the practice target only.
 - Tried on a console so far: firmware 14.42 with the practice target and one PS5 game. PS4 games and other firmwares are untested.
 
 ## Limits
