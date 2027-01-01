@@ -61,6 +61,7 @@ jobs:
           Send \`memps.elf\` to your PS5's ELF loader (port 9021), then open \`http://<PS5 IP>:9778\`.
           \`memps-target.elf\` is something to practise on: port 9779.
           **In the game** on the page puts a menu over a PS5 game: L1 and the touchpad open it.
+          **Places** saves where you stand and brings you back there. Each game needs a recipe for it first; see the README.
           A trainer that memps makes for you answers on port 9780; one with a menu in the game has no page.
           N
           PRE=(); [[ "$V" == *-beta.* ]] && PRE=(--prerelease --latest=false)
