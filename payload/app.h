@@ -185,6 +185,25 @@ void   overlay_end(void);                            /* and waits for it */
 char  *overlay_json(size_t *len);
 int    overlay_is(int *screens, int *menu);          /* 0 out, 1 on its way in, 2 in, 3 on its way out. screens: pictures come by; menu: 0 none, 1 ready, 2 open, 3 failed */
 void   overlay_said(char *out, size_t cap); /* the last thing it had to say */
+/* Code on the game's own thread, when it asks for the controller: rdi has where the n2 bytes b are, rsi is from. It is
+ * tried again for a while until it answers 1. */
+int    overlay_run(const uint8_t *code, int n, const void *b, int n2, uint64_t from, char *err, size_t cap);
+
+/* places.c */
+#define PLACE_MAX  256
+#define PLACE_CODE 768
+void   places_open(int pid, const char *title_id, const char *name, const char *version);
+void   places_close(void);
+int    places_recipe(const char *way, int size, const char *code, int raw, int xyz, int grid, int cell, const char *name, const char *version, int asked, char *err, size_t cap);
+int    places_use(void);
+void   places_forget(void);
+int    places_save(const char *name, const char *bytes, char *err, size_t cap);
+int    places_go(int id, char *err, size_t cap); /* 0: back */
+int    places_name(int id, const char *name);
+int    places_del(int id);
+char  *places_json(size_t *len);
+int    places_items(menu_item_t *out, int max);
+int    places_press(int id, char *err, size_t cap);
 char  *overlay_picture(int deep, size_t *len);      /* a BMP of what the game shows; free it; NULL: nothing to see */
 int    overlay_box(int on, char *err, size_t cap);   /* a coloured box over the game */
 int    overlay_menu(const char *what, char *err, size_t cap); /* ready, open, close, off */

@@ -5,6 +5,8 @@
  *     sig / value / patch / cheat   what is sent to /api/table/sig, /api/table/import, /api/patch/import and
  *                                   /api/cheats/add
  *
+ *     places / place              /api/places/recipe and /api/places/save: how to save places, and some to begin with
+ *
  * Here they are sent when the game has started. All of it is off then, and nothing is kept on the disk. */
 #include "app.h"
 #include "trainer.h"
@@ -60,12 +62,14 @@ static void fill(int pid) {
     int s = 0;
     free(send_form("/api/attach", f, &s));
     if (s != 200) return;
-    int n = 0, got = 0;
+    int n = 0, got = 0, had = 0;
     for (const char *l = text; *l; l += strlen(l) + 1) {
         const char *form = strchr(l, ' ');
         if (!form) continue;
         form++;
         if (!strncmp(l, "sig ", 4)) send_line("/api/table/sig", form);
+        if (!strncmp(l, "places ", 7)) { size_t n2; char *b = places_json(&n2); had = b && !strstr(b, "\"places\":[]"); free(b); got += send_line("/api/places/recipe", form) >= 0; }
+        if (!strncmp(l, "place ", 6) && !had) send_line("/api/places/save", form); /* the user's own ones come first */
         if (!strncmp(l, "cheat ", 6)) got += send_line("/api/cheats/add", form) > 0;
         if (!strncmp(l, "patch ", 6)) got += send_line("/api/patch/import", form) > 0;
         if (strncmp(l, "value ", 6) || n == ITEMS) continue;

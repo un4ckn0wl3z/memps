@@ -91,12 +91,44 @@ static volatile uint32_t held = 0x4000 | 0x400, got, stick; /* Cross and L1; wha
 __attribute__((visibility("default"))) int scePadReadState(int handle, void *data) { (void)handle; memset(data, 0, 120); *(uint32_t *)data = held; memset((char *)data + 4, 0x40, 4); return 0; }
 #endif
 static int (*volatile ask)(int, void *) = scePadReadState;
+
+#ifndef PS5
+/* Where the hero stands, as a big game keeps it: which way he looks, and a place in a cell of 32 x 32. Its physics
+ * know better, so what is written there is gone at once. The game itself puts him elsewhere with warp, on one thread. */
+#include <xmmintrin.h>
+typedef struct { float look[12], x, y, z; int16_t cell[2]; } stand_t;
+static volatile stand_t stand = { .look = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 } };
+static volatile float body[3] = { -1881.9f, -37.4f, 3.4f }, turned;
+static volatile int warps, wrong, not_now = 3;
+static stand_t *volatile self = (stand_t *)&stand;
+static int mine; /* the number of that thread. A pointer to it would be one more way to everything on its stack */
+#include <sys/syscall.h>
+static int me(void) { return (int)syscall(SYS_gettid); }
+__attribute__((noinline, used)) void warp(volatile stand_t *who, __m128 to, float turn, int keep, int a, int b, int c) {
+    float f[4];
+    _mm_storeu_ps(f, to);
+    if (me() != mine || who != self || keep || !a || !b || !c) { wrong = wrong + 1; return; }
+    body[0] = f[0]; body[1] = f[1]; body[2] = f[2];
+    turned = turn;
+    warps = warps + 1;
+}
+static void physics(void) {
+    for (int i = 0; i < 2; i++) stand.cell[i] = (int16_t)(body[i] / 32);
+    stand.x = body[0] - 32.f * stand.cell[0];
+    stand.y = body[1] - 32.f * stand.cell[1];
+    stand.z = body[2];
+}
+#endif
 static void *pad(void *a) {
     (void)a;
     uint8_t *data = calloc(1, 1024);
+#ifndef PS5
+    mine = me();
+#endif
     for (;;) {
         ask(-1, data);
 #ifndef PS5
+        physics();
         got = *(uint32_t *)data;
         stick = data[4];
 #endif

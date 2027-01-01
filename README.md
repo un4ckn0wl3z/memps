@@ -352,6 +352,17 @@ Before a cheat is switched on, memps compares every place with what the file say
 
 A cheat with more than about 12 KB of code doesn't fit. `.ShnExt` files and the `.xml` patches for GoldHEN aren't read.
 
+## Places: save where you stand, and go back (experiment)
+
+**Places** at the top, or the page **Places** of the [menu over the game](#a-menu-over-the-game-experiment): **Save this place**, and later press it to be there again. **Go back** brings you to where you were before the last jump. In the menu Square deletes a place, pressed twice. Places are kept for next time, in a trainer as well.
+
+memps has to learn once for each game where it keeps the player. Two ways:
+
+- **From a value you found.** Scan for one of the three numbers (float, unknown value; walk: has changed; stand still: has not changed), keep and save it, then choose it under **Places**. memps writes the three numbers back. Some games put you back at once, since their physics know better.
+- **With the game's own function.** An AI over MCP can look for it and propose it (`propose_places`). It is a little code that the game's own thread runs, so memps has to be [in the game](#a-menu-over-the-game-experiment). Nothing is used before you press **Use it**.
+
+Save the game first. You can end up in the air or in a wall. What was made for one version of a game isn't used in another.
+
 ## Trainers
 
 <img src="docs/images/trainer.png" alt="The trainer page on a phone: a switch for each thing, and a number beside each value" width="300">
@@ -438,6 +449,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
 - **The menu over the game** is new in 0.12. It has been used in one PS5 game on 14.42, in memps and as a trainer: no flicker, no picture left out, and the same pictures a second as before. That game had 1 MB left for it, and it took 0.9. Other games aren't tried yet; the Log says how much one has. A wrong command can hang the graphics chip, and the game or the console with it. Save first.
+- **Places** is new in 0.13 and not tried on a console yet. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. A trainer with a menu was used in that game while it still had its page as well; since 0.12.0-beta.6 it has none, and that hasn't been tried on a console yet. A trainer with a page was tried with the practice target only.

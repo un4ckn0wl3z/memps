@@ -45,7 +45,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </head>
 <body>
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
-<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="cheb" title="Cheat files: .json, .shn, .mc4">Cheats</button><button id="codeb" hidden>Code</button><button id="insb" hidden title="memps' own code inside the game. An experiment">In the game</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="cheb" title="Cheat files: .json, .shn, .mc4">Cheats</button><button id="codeb" hidden>Code</button><button id="plcb" hidden title="Save where you stand, and go back there">Places</button><button id="insb" hidden title="memps' own code inside the game. An experiment">In the game</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
 <div id="anew" role="alert" hidden><b>Close the game and start it anew.</b> Who writes has stopped it as a debugger. It may freeze, load nothing more, or behave oddly from now on. What was found stays right.</div>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
@@ -130,6 +130,15 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
   <p class="d">Numbers are in hex. Read along follows pointers inside the game: a register that holds something else can crash it.</p></details>
   <div class="row"><button class="p" id="calg">Start</button><span id="calm" class="d" role="status"></span></div></form>
  <div style="overflow-x:auto"><table id="calt"><thead><tr><th>Called from</th><th>Times</th><th>Last with</th></tr></thead><tbody></tbody></table></div></section>
+<section id="plc" class="wide" hidden><div class="row"><h2 class="grow">Places <span class="d">experiment</span></h2><button class="s" id="plcx">Close</button></div>
+ <p class="d">Save where you stand, and go back there later. In the menu over the game it is the page Places.</p>
+ <div id="plca" class="alert" hidden><b>An AI proposes this.</b> <span></span><details style="margin-top:6px"><summary>What it does</summary><p class="m" id="plcw" style="overflow-wrap:anywhere"></p></details><div class="row" style="margin-top:8px"><button class="p" id="plcu">Use it</button><button id="plcn">No</button></div></div>
+ <div id="plcr" hidden><div class="row"><button class="p" id="plcs">Save this place</button><button id="plck">Go back</button><span id="plcm" class="d grow" role="status"></span></div>
+  <table id="plcl"><thead><tr><th>Name</th><th>Where</th><th></th></tr></thead><tbody></tbody></table>
+  <p class="d">Save the game first. You may end up in the air or in a wall, above all after an update of the game. Go back brings you to where you were before the last jump.</p><div class="row"><button class="s" id="plcf">Forget it</button></div></div>
+ <div id="plch" hidden><p>memps has to know how this game keeps where you are. Find one of the three numbers with a scan (float, unknown value, then walk: has changed; stand still: has not changed), keep it and press Save. Then:</p>
+  <div class="row" style="flex-wrap:wrap"><label>Value <select id="plcv"></select></label><label>It is the <select id="plci"><option value="0">first of three</option><option value="1">second of three</option><option value="2">third of three</option></select></label><button id="plcg">Use it</button></div>
+  <p class="d">This writes the three numbers back. If the game puts you back at once, it needs its own function for it: an AI over MCP can look for that and propose it here.</p></div></section>
 <section id="ins" class="wide" hidden><div class="row"><h2 class="grow">In the game <span class="d">experiment</span></h2><button class="s" id="insx">Close</button></div>
  <p class="d">Puts a small piece of memps into the game itself: a menu drawn over the game, with a switch for each change, value and cheat of this page. No HEN is needed for it, no file, and the game isn't stopped as by a debugger.</p>
  <div class="alert"><b>Save first.</b> The game may crash. Keep it in the foreground, not in the console's own menu, while it is put in.</div>
@@ -204,7 +213,7 @@ async function show(st) {
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
   $('codeb').hidden = !(on && st.alive && st.code !== 'unknown'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; fFrom = 0; $('fm').textContent = ''; $('fn').hidden = true; $('fl').tBodies[0].replaceChildren(); }
-  $('insb').hidden = !on || !st.alive;
+  $('insb').hidden = $('plcb').hidden = !on || !st.alive; if (!on) $('plc').hidden = true;
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
@@ -221,7 +230,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('bud').hidden) await budNow(); if (!$('ins').hidden) await insNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('bud').hidden) await budNow(); if (!$('ins').hidden) await insNow(); await plcNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -438,21 +447,21 @@ $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick
 /* A file for others who play the same game: names, types, values and pointer ways, readable for people, too. */
 let ex = null;
 let shKey = '';
-const shareKey = () => JSON.stringify([S?.pid, rowsNow.filter(r => r.saved).map(r => [r.id, r.label, r.type, r.saved, r.all]), plKey]);
+const shareKey = () => JSON.stringify([S?.pid, rowsNow.filter(r => r.saved).map(r => [r.id, r.label, r.type, r.saved, r.all]), plKey, PLC?.recipe?.asked === false, PLC?.places.length]);
 async function shareList(again) { /* again: the values have changed meanwhile, or the game was started anew */
   shKey = shareKey();
   const off = new Set(again ? [...$('shl').querySelectorAll('input:not(:checked)')].map(i => i.dataset.n) : []), box = (value, n) => el('input', { type: 'checkbox', checked: !off.has(n), value, 'data-n': n });
-  ex = await api('/api/table/export'); ex.patches = await api('/api/patches');
-  $('shl').replaceChildren(...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
-  const any = ex.values.length + ex.patches.length; $('she').hidden = $('shd').hidden = $('sht').hidden = $('shw').hidden = !any;
+  ex = await api('/api/table/export'); ex.patches = await api('/api/patches'); const pr = PLC?.recipe && !PLC.recipe.asked;
+  $('shl').replaceChildren(...(pr ? [el('label', {}, box('places', 'places'), 'Places (only for a trainer' + (PLC.places.length ? ', with the ' + PLC.places.length + ' you saved' : '') + ')')] : []), ...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
+  const any = ex.values.length + ex.patches.length + (pr ? 1 : 0); $('she').hidden = $('shd').hidden = $('sht').hidden = $('shw').hidden = !any;
   if (!again) $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
 }
 $('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
 /* What is ticked: values, changes, and the signatures that belong to the values. */
-async function ticked() {
+async function ticked(places) { /* places go into a trainer only */
   const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => i.value));
   ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has('' + v.id)), pl = (await api('/api/patches')).filter(p => on.has('p' + p.id));
-  if (!l.length && !pl.length) throw new Error('Tick at least one value.');
+  if (!l.length && !pl.length && !(places && on.has('places'))) throw new Error('Tick at least one value.');
   const from = new Set(l.flatMap(v => v.ways.map(w => w.replace(/^\[*/, '').replace(/\].*/, '')))), sg = ex.signatures.filter(g => g.version === ex.version && from.has(g.at));
   return { l, pl, sg };
 }
@@ -479,13 +488,15 @@ const MENU = ' It has no page: the console\'s notices say how far the menu is. W
 /* Whether the menu was used in this game before, on this device. The Trainer page notes the same. */
 const menuKnown = (title, now) => { const k = 'menu ' + title; try { if (now) localStorage.setItem(k, 1); return !!localStorage.getItem(k); } catch { return !!now; } };
 const menuSure = title => menuKnown(title) || confirm('The menu hasn\'t been used in this game here. Better try it first under “In the game”: in some games it can\'t be drawn. Make it anyway?');
+const placeLines = (p, enc) => p?.recipe && !p.recipe.asked ? ['places ' + enc({ way: p.recipe.way, size: p.recipe.size, code: p.recipe.code, raw: 1, xyz: p.recipe.xyz, grid: p.recipe.grid, cell: p.recipe.cell, name: p.recipe.name, version: p.recipe.version }), ...p.places.map(q => 'place ' + enc({ name: q.name, bytes: q.bytes }))] : [];
 const makeTrainer = menu => act(async () => {
   if (menu && !menuSure(ex.title_id || S.name)) return;
-  const { l, pl, sg } = await ticked(), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
+  const { l, pl, sg } = await ticked(true), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
   if (many && !confirm((many === 1 ? 'One value has' : many + ' values have') + ' more than 256 ways left, so a trainer may not find ' + (many === 1 ? 'it' : 'them') + ' next time. Better start the game anew once or twice first and say where the value is. Make it anyway?')) return;
   const lines = ['info ' + enc({ title_id: ex.title_id, name: S.name.slice(0, 60), version: ex.version, game: $('shg').value.trim(), note: $('shn').value.trim(), ...(menu ? { menu: 1 } : {}) }),
     ...sg.map(g => 'sig ' + enc({ at: g.at, add: g.add, disp: g.disp, end: g.end, bytes: g.bytes, version: ex.version })),
     ...pl.map(p => 'patch ' + enc({ how: p.kind, at: p.at, was: p.was, bytes: p.now, parts: p.parts || '', name: p.name.slice(0, 60) })),
+    ...($('shl').querySelector('input[value=places]')?.checked ? placeLines(PLC, enc) : []),
     ...l.map(v => 'value ' + enc({ name: v.name, type: v.type, len: v.len, value: v.value ?? '', version: ex.version, ways: v.ways.slice(0, 64).join('\n') }))];
   await buildTrainer(lines, fileName(menu ? '_menu.elf' : '_trainer.elf'));
   $('shm').textContent = 'Send this file to the console as you did with memps' + (menu ? '' : ', and open port 9780 instead of 9778') + '. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (menu ? MENU : '') + (l.some(v => v.value === null) ? (menu ? ' A value without a number is held at what it is at that moment.' : ' Values without a number get one there.') : '');
@@ -807,6 +818,28 @@ $('ovg').onclick = act(async () => {
   await api('/api/record/start', { values: l.map(r => r.type + ' ' + (r.way || r.a).replace(/ /g, '') + ' ' + (r.label || '').replace(/[;\r\n]/g, ' ')).join('\n'), seconds: $('ovs').value }); await ovNow();
 });
 $('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' }); await ovNow(); });
+
+/* Places to go back to */
+let plcKey = '', plcAsked = '', PLC = null;
+const at3 = a => a ? a.map(n => N.format(Math.round(n * 10) / 10)).join(', ') : '';
+async function plcNow() {
+  PLC = await api('/api/places'); const r = PLC.recipe, ask = r?.asked ? r.way + r.code : '';
+  if (ask && ask !== plcAsked) { $('plc').hidden = false; $('plc').scrollIntoView({ behavior: 'smooth', block: 'start' }); } plcAsked = ask; if ($('plc').hidden) return;
+  $('plca').hidden = !r?.asked; $('plcr').hidden = !r || r.asked; $('plch').hidden = !!r;
+  if (r?.asked) { $('plca').querySelector('span').textContent = r.name.replace(/^AI: /, '') + '. Save the game before you use it.'; $('plcw').textContent = 'Saves ' + r.size + ' bytes at ' + r.way + '. ' + (r.code ? 'To go there the game\'s own thread runs: ' + r.code : 'To go there they are written back.'); return; }
+  if (!r) { const l = (await api('/api/table')).rows.filter(v => v.saved && v.type === 'f32'), k = JSON.stringify(l.map(v => [v.id, v.label])); if ($('plcv').dataset.k !== k) { $('plcv').dataset.k = k; $('plcv').replaceChildren(...l.map(v => el('option', { value: v.id }, v.label || v.way))); } $('plcg').disabled = !l.length; return; }
+  $('plcs').disabled = !!PLC.why; $('plck').disabled = !PLC.back || !!PLC.why; $('plcm').textContent = PLC.why ? PLC.why[0].toUpperCase() + PLC.why.slice(1) + '.' : PLC.now ? 'You are at ' + at3(PLC.now) + '.' : '';
+  const key = JSON.stringify([PLC.places.map(p => [p.id, p.name]), !!PLC.why]); $('plcl').hidden = !PLC.places.length; if (key === plcKey) return; plcKey = key;
+  $('plcl').tBodies[0].replaceChildren(...PLC.places.map(p => el('tr', {}, el('td', {}, p.name), el('td', { className: 'm d' }, at3(p.at)), el('td', {}, el('div', { className: 'row' },
+    el('button', { className: 's p', disabled: !!PLC.why, onclick: act(async () => { await api('/api/places/go', { id: p.id }); }) }, 'Go'),
+    el('button', { className: 's', onclick: act(async () => { const n = prompt('Name of this place', p.name); if (n) await api('/api/places/name', { id: p.id, name: n.slice(0, 40) }); }) }, 'Rename'),
+    el('button', { className: 's', onclick: act(async () => { if (confirm('Delete ' + p.name + '?')) await api('/api/places/del', { id: p.id }); }) }, 'Delete'))))));
+}
+$('plcb').onclick = act(async () => { $('plc').hidden = !$('plc').hidden; if (!$('plc').hidden) { await plcNow(); $('plc').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('plcx').onclick = () => $('plc').hidden = true;
+$('plcs').onclick = act(() => api('/api/places/save', { name: '' })); $('plck').onclick = act(() => api('/api/places/back', {}));
+$('plcu').onclick = act(() => api('/api/places/use', {})); $('plcn').onclick = act(() => api('/api/places/forget', {}));
+$('plcf').onclick = act(async () => { if (confirm('Forget how places are saved in this game, and all its places?')) await api('/api/places/forget', {}); });
+$('plcg').onclick = act(() => api('/api/places/from', { id: $('plcv').value, which: $('plci').value }));
 
 /* memps' own code inside the game */
 async function insNow() {

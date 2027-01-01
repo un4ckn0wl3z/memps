@@ -33,6 +33,7 @@ enum { PLAIN = 1, GLOB_DAT = 6, JUMP_SLOT = 7, RELATIVE = 8 };
 #define SLOTS 4
 #define ROOMS 12
 #define SHARED 0x1000 /* bytes at the start of our memory for inside_t, before the module */
+#define WORK   0x800  /* and at the end for code that is run now and then, with what it is given behind it */
 static const char MARK[16] = "memps:inside:4";
 
 typedef struct {
@@ -59,7 +60,7 @@ enum { M_OFF, M_READY, M_OPEN, M_FAILED };
 static atomic_int menu_want, menu_is;
 static char       title[100];
 static char       said[300], through[40];
-static uint64_t   box_at, memory;
+static uint64_t   box_at, memory, work_at;
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...) {
@@ -224,6 +225,42 @@ static int call(const char *what, uint64_t fn, const uint64_t arg[6], int secs, 
     }
     say(s == 2 ? "the game didn't come back from %s. Close it and start it anew" : "the game didn't come by to do it (%s). Is it running in the foreground?", what);
     return -1;
+}
+
+/* One errand of the user's at a time. The thread below does it, as all errands go over the one box. */
+static pthread_mutex_t jobs = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint8_t code[PLACE_CODE], b[PLACE_MAX]; int n, n2, rc; uint64_t from; char err[200]; } job;
+static atomic_int job_is; /* 1: to be done, 2: on it, 3: done */
+static int work(const uint8_t *code, int n, const void *b, int n2, uint64_t from, char *err, size_t cap) {
+    uint64_t v = 0;
+    _Static_assert(PLACE_CODE + PLACE_MAX <= WORK, "no room");
+    if (put(work_at, code, (size_t)n) || put(work_at + PLACE_CODE, b, (size_t)n2)) { snprintf(err, cap, "the game's memory can't be written to"); return -1; }
+    for (int i = 0; i < 40 && !atomic_load(&stop); i++) {
+        if (call("going there", work_at, (const uint64_t[6]){ work_at + PLACE_CODE, from }, 5, &v)) { overlay_said(err, cap); return -1; }
+        if ((uint32_t)v == 1) return 0;
+        usleep(25 * 1000);
+    }
+    snprintf(err, cap, "the game can't do it just now. Try again while you are playing");
+    return -1;
+}
+int overlay_run(const uint8_t *code, int n, const void *b, int n2, uint64_t from, char *err, size_t cap) {
+    if (atomic_load(&is) != ON) { snprintf(err, cap, "this game needs memps in it for that: In the game, then Put it in"); return -1; }
+    if (n < 1 || n > PLACE_CODE || n2 > PLACE_MAX) { snprintf(err, cap, "that is too long"); return -1; }
+    if (pthread_equal(pthread_self(), worker)) return work(code, n, b, n2, from, err, cap); /* out of the menu */
+    pthread_mutex_lock(&jobs);
+    memcpy(job.code, code, (size_t)n);
+    memcpy(job.b, b, (size_t)n2);
+    job.n = n;
+    job.n2 = n2;
+    job.from = from;
+    atomic_store(&job_is, 1);
+    int rc = -1, one_ = 1;
+    for (int i = 0; i < 3000 && atomic_load(&job_is) != 3 && (atomic_load(&is) == ON || atomic_load(&job_is) == 2); i++) usleep(5000);
+    if (atomic_load(&job_is) == 3) { rc = job.rc; snprintf(err, cap, "%s", job.err); }
+    else { atomic_compare_exchange_strong(&job_is, &one_, 0); snprintf(err, cap, "memps was taken out of the game meanwhile"); }
+    atomic_store(&job_is, 0);
+    pthread_mutex_unlock(&jobs);
+    return rc;
 }
 
 /* ---------- the module ---------- */
@@ -396,7 +433,7 @@ static int begin(box_t *x) {
     free(image);
     if (bad) { say("%s (%s)", bad, name); return -1; }
     const size_t lists = (SHARED + size + 15) & ~(size_t)15;
-    whole = (lists + 2 * ERRANDS * sizeof(errand_t) + 0xffff) & ~(size_t)0xffff;
+    whole = (lists + 2 * ERRANDS * sizeof(errand_t) + WORK + 0xffff) & ~(size_t)0xffff;
     if (!x->mem || x->size < whole) {
         uint64_t ask = sys_symbol(pid, "mmap");
         say("asking for %zu KB of memory in the game's name", whole >> 10);
@@ -413,6 +450,7 @@ static int begin(box_t *x) {
         put(BOX(mem), &x->mem, 16);
     }
     memory = x->mem;
+    work_at = memory + lists + 2 * ERRANDS * sizeof(errand_t);
 
     inside_t shared = { .magic = INSIDE_MAGIC, .pad_real = real, .name = "memps", .list = { memory + lists, memory + lists + ERRANDS * sizeof(errand_t) } };
     bad = map_module(memory + SHARED, &image, &size, &entry, name, sizeof name);
@@ -662,6 +700,7 @@ static void menu_press(const menu_item_t *m, char *err, size_t cap) {
     if (m->page == MENU_TRAINER) { app_log("menu: the trainer is to stop"); trainer_leave(); return; }
     if (m->page == MENU_CHANGE) bad = patch_on(m->id, !m->on, err, cap) < 0;
     else if (m->page == MENU_CHEAT) bad = cheats_press(m->id, err, cap) < 0;
+    else if (m->page == MENU_PLACE) { bad = places_press(m->id, err, cap) < 0; if (!bad && m->id >= 0) atomic_store(&menu_want, M_READY); } /* to see where one is */
     else bad = table_keep(m->id, !m->on, "", err, cap) < 0 && (m->on || table_hold(m->id, 1) < 0);
     if (!bad) *err = 0; /* it may be filled in all the same */
     app_log("menu: %s%s%s", m->name, bad ? ": " : ", ", bad ? err : m->button ? "done" : m->on ? "off" : "on");
@@ -670,6 +709,7 @@ static void menu_items(void) {
     items = patch_items(item, ITEMS);
     items += table_items(item + items, ITEMS - items);
     items += cheats_items(item + items, ITEMS - items);
+    items += places_items(item + items, ITEMS - items);
     if (!trainer_menu_only()) return;
     if (items == ITEMS) items--;
     item[items++] = (menu_item_t){ .page = MENU_TRAINER, .id = 1, .able = 1, .button = 1, .name = "Stop this trainer", .note = "Puts everything back. To use it again, send the file again" };
@@ -709,7 +749,14 @@ static int menu_step(box_t *x, uint32_t held) {
         if (held != was || held) moved = t;
         if (!close && t - moved < 200) {
             int hit = menu_draw(drawing, across * 128, down * 128, held, (float)(t - last) / 1000, title, t < until ? err : "", item, items);
+            static int drop;
             if (hit == -2) close = 1;
+            else if (hit >= 0 && hit & MENU_DROP && (hit & 0xffff) < items) { /* asks once more */
+                const menu_item_t *m = &item[hit & 0xffff];
+                if (drop == m->id && t < until) { places_del(m->id); drop = 0; *err = 0; until = 0; menu_items(); }
+                else { drop = m->id; snprintf(err, sizeof err, "Square once more deletes %.60s", m->name); until = t + 4000; }
+                looked = moved = now_ms();
+            }
             else if (hit >= 0 && hit < items) { menu_press(&item[hit], err, sizeof err); until = *err ? now_ms() + 5000 : 0; menu_items(); looked = moved = now_ms(); }
             if (!close && menu_send(x)) { say("the menu couldn't be brought into the game"); now = M_FAILED; put4(INSIDE(menu), 0); }
         }
@@ -752,6 +799,7 @@ static void *run(void *a) {
             atomic_store(&shown, (int)s.index);
             atomic_store(&drawn, (int)s.drawn);
             atomic_store(&left_out, (int)s.left_out);
+            if (atomic_load(&job_is) == 1) { atomic_store(&job_is, 2); *job.err = 0; job.rc = work(job.code, job.n, job.b, job.n2, job.from, job.err, sizeof job.err); atomic_store(&job_is, 3); }
             rest = menu_step(&x, s.buttons);
             int64_t n = now_ms();
             if (n - told >= 200) { told = n; if (put4(INSIDE(kept), ++kept)) break; }

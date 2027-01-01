@@ -31,6 +31,7 @@ footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
 <div id="say" role="alert" hidden></div>
 <div id="procs"></div>
 <ul id="l" hidden></ul>
+<section id="pl" hidden><h2 style="font-size:17px">Places</h2><p><button id="pls">Save this place</button> <button id="plk">Go back</button></p><ul id="pll"></ul><p id="plm" class="d" role="status"></p></section>
 <section id="in" hidden><button id="ing">Menu in the game</button> <span id="inm" class="d" role="status"></span>
 <div id="inq" hidden><p>Is this your game, whole and sharp?</p><img id="inp" alt="What the game shows" style="width:100%;border-radius:10px"><p><button id="iny">Yes, use the menu</button> <button id="inn">No</button></p></div></section>
 <p id="note" class="d" hidden></p>
@@ -98,6 +99,15 @@ async function inside(s) {
 }
 $('ing').onclick = act(() => api('/api/overlay/' + $('ing').dataset.do, {}));
 $('inn').onclick = act(async () => { $('inq').hidden = true; await api('/api/overlay/stop', {}); });
+/* Places to go back to */
+async function places() {
+  const p = await api('/api/places'), yes = p.recipe && !p.recipe.asked; $('pl').hidden = !yes; if (!yes) return false;
+  $('pls').disabled = !!p.why; $('plk').disabled = !p.back || !!p.why; $('plm').textContent = p.why ? p.why + '.' : '';
+  const k = JSON.stringify([p.places.map(q => [q.id, q.name]), !!p.why]); if ($('pll').dataset.k === k) return true; $('pll').dataset.k = k;
+  $('pll').replaceChildren(...p.places.map(q => el('li', {}, el('div', {}, el('b', {}, q.name)), el('button', { disabled: !!p.why, onclick: act(() => api('/api/places/go', { id: q.id })) }, 'Go'), el('button', { 'aria-label': 'Delete ' + q.name, onclick: act(async () => { if (confirm('Delete ' + q.name + '?')) await api('/api/places/del', { id: q.id }); }) }, 'Delete'))));
+  return true;
+}
+$('pls').onclick = act(() => api('/api/places/save', { name: '' })); $('plk').onclick = act(() => api('/api/places/back', {}));
 async function look() {
   const s = await api('/api/state'), on = s.pid && s.alive, wants = T.wants;
   $('st').className = on ? 'on' : 'd';
@@ -105,6 +115,7 @@ async function look() {
   $('st').lastElementChild.textContent = on ? (T.trainer ? 'The game is running' : s.title_id || 'Running') : T.trainer ? 'Waiting for ' + (wants === T.game ? 'the game' : wants) + '. Start it, and the switches appear here.' : 'Start a game, then choose it.';
   $('hint').hidden = !on; $('in').hidden = !on || !T.menu; if (on && T.menu) await inside(s);
   if (!on) {
+    $('pl').hidden = true;
     $('l').hidden = true; shown = '';
     if (!T.trainer) { const l = await api('/api/procs'); $('procs').replaceChildren(...l.map(p => el('button', { onclick: act(() => api('/api/attach', { pid: p.pid })) }, (p.name || 'Unknown') + (p.title_id ? ' · ' + p.title_id : '')))); }
     return;
@@ -113,7 +124,8 @@ async function look() {
   const pl = await api('/api/patches'), cl = await api('/api/cheats'), rows = (await api('/api/table')).rows.filter(r => r.saved), key = JSON.stringify([s.pid, pl.map(p => [p.id, p.name]), cl.map(c => c.id), rows.map(r => [r.id, r.label])]);
   if (key !== shown && !$('l').contains(document.activeElement?.matches?.('.no') ? document.activeElement : null)) { $('l').replaceChildren(...cl.map(cheat), ...pl.map(code), ...rows.map(value)); shown = key; }
   $('l').hidden = !(pl.length + rows.length + cl.length);
-  if (!T.trainer && $('l').hidden) $('st').lastElementChild.textContent = 'Nothing is saved for this game yet. Find something in memps and press Save, or open a cheat file there.';
+  const has = await places();
+  if (!T.trainer && $('l').hidden && !has) $('st').lastElementChild.textContent = 'Nothing is saved for this game yet. Find something in memps and press Save, or open a cheat file there.';
   for (const x of [...cl.map(c => ['c' + c.id, c]), ...pl.map(p => ['p' + p.id, p]), ...rows.map(r => ['v' + r.id, r])]) $(x[0])?.now(x[1]);
 }
 async function tick() {

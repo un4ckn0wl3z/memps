@@ -172,6 +172,7 @@ static void let_go(void) {
     find_stop();
     watch_stop();
     cheats_close();
+    places_close();
     patch_close();
     ptr_stop();
     scan_reset();
@@ -235,6 +236,7 @@ static void attach(req_t *q) {
         table_open(pid, game.title_id, game.name, v);
         patch_open(pid, game.title_id, game.name);
         cheats_open(pid, game.title_id, game.name, v);
+        places_open(pid, game.title_id, game.name, v);
         app_log("looking at %s %s (%d)", game.title_id, game.name, pid);
     }
     pthread_mutex_unlock(&lock);
@@ -516,6 +518,33 @@ static void calls(req_t *q, const char *what) {
     if (rc == 0) reply_text(q, 200, !strcmp(what, "ask") ? "It is on memps' page now, under Calls. Tell the user to save, to open the game's pause menu, to press Start on that page, and then to do it in the game. Read it with logged_calls." : "ok"); else reply_text(q, 400, err);
 }
 
+static void places(req_t *q, const char *what) {
+    char err[200] = "that is too long", name[200] = "", way[300] = "", ver[17] = "", *code = calloc(1, 8192);
+    int id = form_int(q->body, "id", 0), rc = -1;
+    if (!code || form(q->body, "name", name, sizeof name) < 0 || form(q->body, "way", way, sizeof way) < 0 || form(q->body, "code", code, 8192) < 0 || form(q->body, "version", ver, sizeof ver) < 0) {}
+    else if (!strcmp(what, "save")) { char *b = code; rc = places_save(name, form(q->body, "bytes", b, 8192) == 1 ? b : NULL, err, sizeof err); }
+    else if (!strcmp(what, "go") || !strcmp(what, "back")) rc = *what == 'g' && !id ? (snprintf(err, sizeof err, "which one?"), -1) : places_go(*what == 'g' ? id : 0, err, sizeof err);
+    else if (!strcmp(what, "name")) { snprintf(err, sizeof err, "this place isn't there any more, or the name is empty"); rc = places_name(id, name); }
+    else if (!strcmp(what, "del")) { snprintf(err, sizeof err, "this place isn't there any more"); rc = places_del(id); }
+    else if (!strcmp(what, "use")) { snprintf(err, sizeof err, "there is nothing to use"); rc = places_use(); }
+    else if (!strcmp(what, "forget")) { places_forget(); rc = 0; }
+    else if (!strcmp(what, "from")) { /* three numbers, of which the row is the first, second or third */
+        uint64_t a;
+        path_t w;
+        int saved = 0, k = form_int(q->body, "which", 0) * 4;
+        snprintf(err, sizeof err, "save this value first, so that memps finds it again");
+        if (k < 0 || k > 8) k = 0;
+        if (table_where(id, &a, &w, &saved) == 0 && saved) {
+            if (w.n) w.off[w.n - 1] -= k; else w.base -= (uint64_t)k;
+            path_text(&w, way, sizeof way);
+            rc = places_recipe(way, 12, "", 0, 0, -1, 0, "", NULL, 0, err, sizeof err);
+        }
+    } else if (!strcmp(what, "recipe") || !strcmp(what, "ask")) rc = places_recipe(way, form_int(q->body, "size", 0), code, form_int(q->body, "raw", 0), form_int(q->body, "xyz", -1), form_int(q->body, "grid", -1), form_int(q->body, "cell", 0), name, *ver ? ver : NULL, *what == 'a', err, sizeof err);
+    else snprintf(err, sizeof err, "not found");
+    free(code);
+    if (rc >= 0) reply_text(q, 200, !strcmp(what, "ask") ? "It is on memps' page now, under Places. Tell the user to save the game, to look at it there and to press Use it. Then he can save places and go back to them there, or in the menu over the game." : "ok"); else reply_text(q, 400, err);
+}
+
 static void record(req_t *q, const char *what) {
     char *v = malloc(4096), err[200] = "that is too long";
     size_t n;
@@ -695,7 +724,7 @@ static void route(req_t *q) {
     const char *p = q->path;
     if (!host_ok(q->head)) { reply_text(q, 403, "open this page by the console's IP address"); return; }
     if (TRAINER && !q->inside) { /* only what its page needs */
-        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit", "/api/overlay", "/api/overlay/start", "/api/overlay/stop", "/api/overlay/menu", "/api/overlay/picture" };
+        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit", "/api/overlay", "/api/overlay/start", "/api/overlay/stop", "/api/overlay/menu", "/api/overlay/picture", "/api/places", "/api/places/save", "/api/places/go", "/api/places/back", "/api/places/name", "/api/places/del" };
         int may = 0;
         for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) may |= !strcmp(p, ok[i]);
         if (trainer_menu_only()) may = post && !strcmp(p, "/api/quit"); /* for a trainer that takes its place */
@@ -729,6 +758,13 @@ static void route(req_t *q) {
         size_t n = 0;
         char *b = overlay_picture(form_int(q->query, "deep", 0), &n);
         if (b) reply(q, 200, "image/bmp", b, n); else reply_text(q, 404, "the game's screens weren't found");
+        free(b);
+        return;
+    }
+    if (get && !strcmp(p, "/api/places")) {
+        size_t len;
+        char *b = places_json(&len);
+        if (b) reply(q, 200, "application/json", b, len); else reply_text(q, 500, "out of memory");
         free(b);
         return;
     }
@@ -838,6 +874,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/overlay/stop")) { if (!q->inside) trainer_no_menu(); overlay_stop(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/buddy/", 11)) { buddy(q, p + 11); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
+        if (!strncmp(p, "/api/places/", 12)) { places(q, p + 12); return; }
         if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }
         if (!strcmp(p, "/api/watch/stop")) { watch_cancel(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/patch/", 11)) { patch(q, p + 11); return; }

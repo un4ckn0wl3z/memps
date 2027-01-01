@@ -169,7 +169,7 @@ static bool row(const menu_item_t *x, float width, float k) {
 }
 
 int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const char *title, const char *said, const menu_item_t *item, int n) {
-    static const char *const names[] = { "Changes", "Values", "Cheats", "Trainer" };
+    static const char *const names[] = { "Changes", "Values", "Cheats", "Places", "Trainer" };
     static uint32_t was;
     if (made_for != w) start(w);
     float k = (float)w / 1024;
@@ -219,6 +219,7 @@ int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const c
     for (int i = 0; i < n; i++) {
         if (item[i].page != page) continue;
         if (row(&item[i], width, k)) done = i;
+        if (hit & 0x8000 && item[i].drop && ImGui::IsItemFocused()) done = MENU_DROP | i;
         if (top && first) { ImGui::SetItemDefaultFocus(); ImGui::SetScrollHereY(0); ImGui::SetKeyboardFocusHere(-1); }
         top = false;
     }
@@ -227,7 +228,7 @@ int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const c
     ImGui::PopFont();
     ImGui::PushFont(small, 0);
     ImGui::Separator();
-    if (said && *said) ImGui::TextColored(ImColor(GOLD), "%s", said); else ImGui::TextColored(ImColor(DIM), "Cross: switch    Circle: close    L1 R1: page");
+    if (said && *said) ImGui::TextColored(ImColor(GOLD), "%s", said); else ImGui::TextColored(ImColor(DIM), page == MENU_PLACE ? "Cross: go    Square: delete    Circle: close    L1 R1: page" : "Cross: switch    Circle: close    L1 R1: page");
     ImGui::PopFont();
     ImGui::End();
     ImGui::SetNavCursorVisible(true); /* without it the first Cross would only make it visible */
