@@ -102,13 +102,12 @@ static int tail(int pid, uint64_t a, uint8_t *b, uint64_t *top, uint64_t *end, i
     pthread_mutex_lock(&once);
     if (!m || m->system || !maps) goto out;
     if ((m->base + m->size) % SYS_PAGE) { /* it says itself where it ends */
-        *exact = 1;
         *top = m->base + m->size;
         *end = (*top + SYS_PAGE - 1) / SYS_PAGE * SYS_PAGE;
-        int ok = 0;
-        for (int i = 0; i < n; i++) ok |= maps[i].start < *end && maps[i].end >= *end && maps[i].prot & MAP_W;
-        if (!ok) goto out;
-    } else {
+        for (int i = 0; i < n; i++) *exact |= maps[i].start < *end && maps[i].end >= *end && maps[i].prot & MAP_W;
+    }
+    if (!*exact) { /* or that is the end of something that isn't in memory: then the last page that is */
+        *end = 0;
         for (int i = 0; i < n; i++) if (maps[i].prot & MAP_W && !(maps[i].prot & MAP_X) && maps[i].end > m->base && maps[i].start < m->base + m->size) {
             uint64_t e = maps[i].end < m->base + m->size ? maps[i].end : m->base + m->size;
             if (e > *end) *end = e;

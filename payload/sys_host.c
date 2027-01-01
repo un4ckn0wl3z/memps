@@ -108,6 +108,7 @@ mod_t *sys_mods(int pid, int *count) {
         else if (name && n < 256) { out[n] = (mod_t){ .base = a, .size = b - a, .system = !strncmp(path, "/usr/", 5) || !strncmp(path, "/lib", 4) }; snprintf(out[n++].name, 40, "%s", name); }
     }
     if (f) fclose(f);
+    if (getenv("ODD_END")) for (int i = 0; i < n; i++) if (!strcmp(out[i].name, "eboot.bin")) out[i].size += 0x5db0; /* as in a file that has more than is loaded */
     *count = n;
     return out;
 }

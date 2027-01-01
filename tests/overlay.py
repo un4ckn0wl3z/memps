@@ -41,8 +41,10 @@ try:
     M("/api/attach", pid=0); time.sleep(.3); check("leaves with the game let go", threads(g.pid) == n and M("/api/overlay")[1]["state"] == "off"); M("/api/attach", pid=g.pid)
     M("/api/overlay/start"); until(lambda x: x["state"] == "on"); g.kill(); g.wait(); x = until(lambda x: x["state"] == "off"); check("the game ends", x["said"] == "the game has ended", x)
     g = subprocess.Popen([ROOT + "/kb/lab/minigame.elf"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={**os.environ, "TITLE_ID": "LABS00001"}); time.sleep(.3); M("/api/attach", pid=g.pid); M("/api/overlay/start"); x = until(lambda x: x["state"] == "off"); check("a game without a controller: says so", "no pointer" in x["said"] and g.poll() is None, x)
+    M("/api/quit", x=1); m.wait(10); g.kill(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); m = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "ODD_END": "1"}); time.sleep(.7)
+    M("/api/attach", pid=g.pid); M("/api/overlay/start"); x = until(lambda x: x["state"] in ("on", "off") and (x["beats"] or x["state"] == "off")); check("a game whose file has more than is loaded", x["state"] == "on", x)
     if len(sys.argv) > 1:
-        g.kill(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); time.sleep(.3); M("/api/attach", pid=g.pid)
+        M("/api/attach", pid=0); g.kill(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); time.sleep(.3); M("/api/attach", pid=g.pid)
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             w = pw.chromium.launch().new_page(viewport={"width": 1100, "height": 900}, device_scale_factor=2); bad = []; w.on("pageerror", lambda e: bad.append(str(e))); w.goto("http://127.0.0.1:9778"); w.locator("#insb").click(); w.locator("#insg").click(); w.wait_for_selector("text=L1 + Cross"); w.wait_for_timeout(1300)
