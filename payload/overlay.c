@@ -17,6 +17,7 @@
 #include "code.h"
 #include "hook.h"
 #include "inside/inside.h"
+#include "trainer.h"
 
 #include <elf.h>
 #include <pthread.h>
@@ -658,6 +659,7 @@ static int menu_ready(box_t *x) {
 
 static void menu_press(const menu_item_t *m, char *err, size_t cap) {
     int bad;
+    if (m->page == MENU_TRAINER) { app_log("menu: the trainer is to stop"); trainer_leave(); return; }
     if (m->page == MENU_CHANGE) bad = patch_on(m->id, !m->on, err, cap) < 0;
     else if (m->page == MENU_CHEAT) bad = cheats_press(m->id, err, cap) < 0;
     else bad = table_keep(m->id, !m->on, "", err, cap) < 0 && (m->on || table_hold(m->id, 1) < 0);
@@ -668,6 +670,9 @@ static void menu_items(void) {
     items = patch_items(item, ITEMS);
     items += table_items(item + items, ITEMS - items);
     items += cheats_items(item + items, ITEMS - items);
+    if (!trainer_menu_only()) return;
+    if (items == ITEMS) items--;
+    item[items++] = (menu_item_t){ .page = MENU_TRAINER, .id = 1, .able = 1, .button = 1, .name = "Stop this trainer", .note = "Puts everything back. To use it again, send the file again" };
 }
 
 /* Once in each round. Returns how long to rest after it, in ms. */
@@ -813,6 +818,7 @@ void overlay_end(void) {
     pthread_mutex_unlock(&one);
 }
 
+void overlay_said(char *out, size_t cap) { pthread_mutex_lock(&lock); snprintf(out, cap, "%s", said); pthread_mutex_unlock(&lock); }
 int overlay_is(int *see, int *menu) { *see = screens && atomic_load(&frames); *menu = atomic_load(&menu_is); return atomic_load(&is); }
 
 char *overlay_json(size_t *len) {

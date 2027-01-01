@@ -84,7 +84,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 <div id="share" hidden><div class="row"><h3 class="grow">Share saved values</h3><button class="s" id="shx">Close</button></div>
   <div id="shl"></div>
   <div id="she" class="two" style="margin-top:10px"><label>Game <input id="shg" maxlength="80" placeholder="for example its name and region"></label><label>Note <input id="shn" maxlength="300" placeholder="what works, who made it"></label></div>
-  <div class="row"><button id="shd" class="p">Export to a file</button><button id="sht" title="A payload of its own with only the ticked things, which works without memps">Make a trainer</button><button id="shw" title="The same, and it puts a menu into the game: L1 and the touchpad open it">Make a trainer with a menu</button><label class="btn">Import a file<input type="file" id="shf" accept=".json,application/json"></label></div>
+  <div class="row"><button id="shd" class="p">Export to a file</button><button id="sht" title="A payload of its own with only the ticked things, which works without memps">Make a trainer</button><button id="shw" title="Used by a menu in the game instead of a page: L1 and the touchpad open it">Make a trainer with a menu</button><label class="btn">Import a file<input type="file" id="shf" accept=".json,application/json"></label></div>
   <p class="d" id="shm"></p></div>
  <p class="d" id="none">Press Keep on a result, then change or hold it here. Save makes memps find it by itself next time.</p>
  <div id="look" hidden style="margin-top:8px"><div class="row"><span class="d grow"></span><button class="s" id="lstop">Stop</button></div><div class="bar" style="margin-top:6px"><i></i></div></div>
@@ -475,7 +475,7 @@ async function buildTrainer(lines, name) {
   download(name, [elf], 'application/octet-stream');
 }
 /* trainer.elf as it comes with memps has an empty place in it. What it is for is put there, here in the browser. */
-const MENU = ' Once the game runs, the menu gets ready by itself: L1 and the touchpad open it.';
+const MENU = ' It has no page: the console\'s notices say how far the menu is. When it is ready, L1 and the touchpad open it. To stop it: the last tab of the menu.';
 /* Whether the menu was used in this game before, on this device. The Trainer page notes the same. */
 const menuKnown = (title, now) => { const k = 'menu ' + title; try { if (now) localStorage.setItem(k, 1); return !!localStorage.getItem(k); } catch { return !!now; } };
 const menuSure = title => menuKnown(title) || confirm('The menu hasn\'t been used in this game here. Better try it first under “In the game”: in some games it can\'t be drawn. Make it anyway?');
@@ -488,7 +488,7 @@ const makeTrainer = menu => act(async () => {
     ...pl.map(p => 'patch ' + enc({ how: p.kind, at: p.at, was: p.was, bytes: p.now, parts: p.parts || '', name: p.name.slice(0, 60) })),
     ...l.map(v => 'value ' + enc({ name: v.name, type: v.type, len: v.len, value: v.value ?? '', version: ex.version, ways: v.ways.slice(0, 64).join('\n') }))];
   await buildTrainer(lines, fileName(menu ? '_menu.elf' : '_trainer.elf'));
-  $('shm').textContent = 'Send this file to the console as you did with memps, and open port 9780 instead of 9778. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (menu ? MENU : '') + (l.some(v => v.value === null) ? ' Values without a number get one there.' : '');
+  $('shm').textContent = 'Send this file to the console as you did with memps' + (menu ? '' : ', and open port 9780 instead of 9778') + '. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (menu ? MENU : '') + (l.some(v => v.value === null) ? (menu ? ' A value without a number is held at what it is at that moment.' : ' Values without a number get one there.') : '');
 });
 $('sht').onclick = makeTrainer(false); $('shw').onclick = makeTrainer(true);
 $('shf').onchange = act(async () => {
@@ -687,7 +687,7 @@ async function cheatTrainer(menu, file, title, version, game, by, forms) {
   if (menu && !menuSure(title)) return;
   const enc = o => new URLSearchParams(o).toString(), name = (title || 'game') + '_' + version;
   await buildTrainer(['info ' + enc({ title_id: title, name: forms[0].module, module: forms[0].module, version, game: (game || title).slice(0, 90), note: (by ? 'Cheats by ' + by + '. ' : '').slice(0, 280), ...(menu ? { menu: 1 } : {}) }), ...forms.map(o => 'cheat ' + enc(o))], name.replace(/[^\p{L}\p{N}._-]+/gu, '_') + (menu ? '_menu.elf' : '_trainer.elf'));
-  $('chm').textContent = 'Made a trainer from ' + file + ' with ' + forms.length + (forms.length === 1 ? ' cheat' : ' cheats') + '. Send it to the console as you did with memps, and open port 9780. It waits for ' + (title || 'the game') + ' and starts with all switched off.' + (menu ? MENU : '');
+  $('chm').textContent = 'Made a trainer from ' + file + ' with ' + forms.length + (forms.length === 1 ? ' cheat' : ' cheats') + '. Send it to the console as you did with memps' + (menu ? '' : ', and open port 9780') + '. It waits for ' + (title || 'the game') + ' and starts with all switched off.' + (menu ? MENU : '');
 }
 async function openCheats(name, bytes) { /* into the list of the open game; without a game only to make a trainer */
   const f = readCheats(bytes), big = f.cheats.filter(c => c.lines.reduce((n, l) => n + l.on.length + l.was.length + 24, 0) > 5e4); for (const c of big) { f.bad.push(c.name + ': it is too long for memps'); f.cheats.splice(f.cheats.indexOf(c), 1); }

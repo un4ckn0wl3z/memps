@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { MENU_CHANGE, MENU_VALUE, MENU_CHEAT, MENU_PAGES };
+enum { MENU_CHANGE, MENU_VALUE, MENU_CHEAT, MENU_TRAINER, MENU_PAGES };
 typedef struct {
     int  page, id;
     int  on, able, button; /* button: does something once, and isn't on afterwards */

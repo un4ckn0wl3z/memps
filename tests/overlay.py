@@ -68,7 +68,7 @@ try:
     import gzip, struct
     elf = bytearray(gzip.decompress(urllib.request.urlopen("http://127.0.0.1:9778/trainer.elf").read())); o = elf.find(b"MEMPS-TRAINER-DATA-1"); f = lambda **k: urllib.parse.urlencode(k)
     hurt = M("/api/code?a=eboot.bin%%2B%X&n=1" % sh["hurt"])[1]["rows"][0]["b"].replace(" ", ""); t = ("info " + f(title_id="CUSA99999", name="target-host", module="eboot.bin", version="01.00", game="Practice", note="", menu=1) + "\npatch " + f(how="code", at="eboot.bin+%X" % sh["hurt"], was=hurt, bytes="c3" + "90" * (len(hurt) // 2 - 1), name="No damage") + "\n").encode()
-    elf[o + 20:o + 24 + len(t)] = struct.pack("<I", len(t)) + t; open("/tmp/memps-trainer-test", "wb").write(elf); os.chmod("/tmp/memps-trainer-test", 0o755); tr = subprocess.Popen(["/tmp/memps-trainer-test"], stdout=log, stderr=subprocess.STDOUT); time.sleep(.9); R = lambda path, **k: http(9780, path, k or ({} if path.endswith(("start", "stop")) else None))
+    elf[o + 20:o + 24 + len(t)] = struct.pack("<I", len(t)) + t; open("/tmp/memps-trainer-test", "wb").write(elf); os.chmod("/tmp/memps-trainer-test", 0o755); tr = subprocess.Popen(["/tmp/memps-trainer-test"], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "TRAINER_PAGE": "1"}); time.sleep(.9); R = lambda path, **k: http(9780, path, k or ({} if path.endswith(("start", "stop")) else None))
     def both(f, get, secs=15):
         end = time.time() + secs
         while time.time() < end and not f(get()): time.sleep(.05)
@@ -79,6 +79,21 @@ try:
     pad(0x2000); time.sleep(.2); pad(0); R("/api/overlay/stop"); both(lambda x: x["state"] == "off", lambda: R("/api/overlay")[1]); time.sleep(13); check("trainer: taken out by hand, it stays out", R("/api/overlay")[1]["state"] == "off"); g.kill(); g.wait(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); time.sleep(.5); n = threads(g.pid)
     x = both(lambda x: x["menu"] == "ready", lambda: R("/api/overlay")[1], 30); check("trainer: after the next start of the game it is there again", x["menu"] == "ready" and threads(g.pid) == n + 1, x); M("/api/attach", pid=g.pid)
     R("/api/quit", x=1); tr.wait(10); time.sleep(.3); pad(0x4400); check("trainer: all back", threads(g.pid) == n and M("/api/code?a=eboot.bin%%2B%X&n=1" % sh["hurt"])[1]["rows"][0]["b"].replace(" ", "") == hurt)
+    # ---- as it is used: no page, notices instead, and a menu that stops it ----
+    import socket
+    M("/api/attach", pid=0); g.kill(); g.wait(); off = os.path.getsize("/tmp/overlay.log"); told = lambda: open("/tmp/overlay.log").read()[off:]; ask9 = lambda host, path: http(9780, path, {}) if host == "127.0.0.1" else None
+    def knocks(host):
+        try: socket.create_connection((host, 9780), 1).close(); return True
+        except OSError: return False
+    lan = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split(); start = lambda: subprocess.Popen(["/tmp/memps-trainer-test"], stdout=log, stderr=subprocess.STDOUT); tr = start(); time.sleep(1.5)
+    check("menu only: says to start the game", "Start the game" in told() and "http://" not in told(), told()); check("menu only: nobody from outside", knocks("127.0.0.1") and not any(knocks(h) for h in lan), lan)
+    check("menu only: no page", all(http(9780, p)[0] == 404 for p in ("/", "/api/state", "/api/trainer", "/api/log")) and ask9("127.0.0.1", "/api/overlay/stop")[0] == 404)
+    g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); both(lambda t: "Loading the menu" in t, told, 8); check("menu only: loading", "Loading the menu" in told() and "menu is ready" not in told(), told()); n = threads(g.pid); both(lambda t: "The menu is ready" in t, told, 30); check("menu only: ready", "The menu is ready" in told(), told())
+    old = tr; tr = start(); check("menu only: a new one takes its place", old.wait(20) == 0 and both(lambda t: t.count("The menu is ready") == 2, told, 40).count("The menu is ready") == 2 and tr.poll() is None, told()); code = lambda: open(f"/proc/{g.pid}/mem", "rb"); at_ = int(next(l.split("-")[0] for l in open(f"/proc/{g.pid}/maps") if "target-host" in l), 16) + sh["hurt"]
+    def first():
+        with code() as f: f.seek(at_); return f.read(1)
+    pad(0); time.sleep(.1); press(0x100400); time.sleep(.5); press(0x4000); time.sleep(.3); check("menu only: on", first() == b"\xc3", first()); press(0x800); time.sleep(.3); press(0x4000); check("menu only: stopped from the menu, all back", tr.wait(15) == 0 and first() != b"\xc3" and threads(g.pid) == n and g.poll() is None, (first(), threads(g.pid), n))
+    elf2 = bytes(elf).replace(b"version=01.00", b"version=09.00"); open("/tmp/memps-trainer-test", "wb").write(elf2); off = os.path.getsize("/tmp/overlay.log"); tr = start(); both(lambda t: "No menu" in t, told, 10); check("menu only: another version, says so", "made for version 09.00 of the game, this is 01.00" in told() and threads(g.pid) == n, told()); tr.kill(); tr.wait(); M("/api/attach", pid=g.pid)
     M("/api/overlay/start"); until(lambda x: x["state"] == "on"); g.kill(); g.wait(); x = until(lambda x: x["state"] == "off"); check("the game ends", x["said"] == "the game has ended", x)
     g = subprocess.Popen([ROOT + "/kb/lab/minigame.elf"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={**os.environ, "TITLE_ID": "LABS00001"}); time.sleep(.3); M("/api/attach", pid=g.pid); M("/api/overlay/start"); x = until(lambda x: x["state"] == "off"); check("a game without a controller: says so", "no pointer" in x["said"] and g.poll() is None, x)
     M("/api/quit", x=1); m.wait(10); g.kill(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); m = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "ODD_END": "1"}); time.sleep(.7)

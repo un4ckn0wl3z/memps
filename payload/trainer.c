@@ -85,36 +85,90 @@ static void fill(int pid) {
     if (*is && *version && strcmp(is, version)) free(send_form("/api/table/anew", "id=0", &s)); /* looks for the places by signatures */
 }
 
+/* No page tells how it goes, so the console does. */
+static void tell(const char *what, const char *more) {
+    char b[300];
+    snprintf(b, sizeof b, "%s\n%s", what, more);
+    sys_notify(b);
+}
+
 /* Once a second. A game that has just started neither asks for the controller nor has any screens yet, so it is
- * tried again. Whoever made this has seen that the picture is right, but only for his version of the game: for
- * another one the page asks. */
+ * tried again. Whoever made this has seen that the picture is right, but only for his version of the game. */
 static void menu_round(int fresh) {
-    static int wait, in, tries, done;
+    static int wait, in, tries, done, told;
     int see, m, s;
-    if (fresh) { wait = 10; in = tries = done = 0; atomic_store(&no_menu, 0); return; }
-    if (!menu || done || atomic_load(&no_menu) || strcmp(table_version(), version)) return;
+    char said[200], t[120];
+    if (fresh) {
+        wait = 10;
+        in = tries = done = told = 0;
+        atomic_store(&no_menu, 0);
+        if (!menu) return;
+        const char *is = table_version();
+        if (!is || !*is || strcmp(is, version)) {
+            done = 1;
+            snprintf(t, sizeof t, "It was made for version %s of the game, this is %s", *version ? version : "?", is && *is ? is : "?");
+            app_log("trainer: no menu: %s", t);
+            tell("No menu", t);
+        } else {
+            snprintf(t, sizeof t, "Trainer: %.70s", trainer_game());
+            tell(t, "Loading the menu, please wait...");
+        }
+        return;
+    }
+    if (!menu || done || atomic_load(&no_menu)) return;
     int is = overlay_is(&see, &m);
     if (is == 2) {
-        if (m) { done = 1; if (m == 3) app_log("trainer: the menu can't be used here"); }
+        if (m == 3) {
+            done = 1;
+            overlay_said(said, sizeof said);
+            app_log("trainer: the menu can't be used here");
+            tell("No menu in this game", said);
+        } else if (m) done = 1; /* ready; that has been said */
         else if (see) free(send_form("/api/overlay/menu", "do=ready", &s));
         else if (++in > 8) { in = 0; wait = 10; free(send_form("/api/overlay/stop", "", &s)); } /* no screens yet: looks for them anew */
-    } else if (is == 0 && --wait <= 0) {
+    } else if (is == 0) {
+        overlay_said(said, sizeof said);
+        if (!told && tries && strstr(said, "already")) { told = 1; tell("The menu has to wait", said); }
+        if (--wait > 0) return;
         in = 0;
         wait = 10;
-        if (++tries > 30) { done = 1; app_log("trainer: no menu: this game shows its pictures in another way"); }
-        else free(send_form("/api/overlay/start", "", &s));
+        if (++tries <= 30) { free(send_form("/api/overlay/start", "", &s)); return; }
+        done = 1;
+        app_log("trainer: no menu: this game shows its pictures in another way");
+        tell("No menu in this game", "It shows its pictures in another way, or never asked for the controller");
     }
 }
 
 static void *follow(void *arg) {
     (void)arg;
+    int first = 1;
     for (int pid = 0;; sleep(1)) {
         if (pid && sys_alive(pid)) { menu_round(0); continue; }
         int s;
         if (pid) { app_log("trainer: the game has ended"); free(send_form("/api/attach", "pid=0", &s)); }
         if ((pid = wanted())) { sleep(1); fill(pid); menu_round(1); }
+        else if (first && menu) { char t[120]; snprintf(t, sizeof t, "Trainer: %.70s", trainer_game()); tell(t, "Start the game. The menu comes by itself"); }
+        first = 0;
     }
     return NULL;
+}
+
+static void *leave(void *a) { int s; (void)a; free(send_form("/api/quit", "", &s)); return NULL; }
+void trainer_leave(void) { pthread_t t; if (pthread_create(&t, NULL, leave, NULL) == 0) pthread_detach(t); }
+int trainer_menu_only(void) {
+#ifdef __linux__
+    if (getenv("TRAINER_PAGE")) return 0; /* the tests look in by it */
+#endif
+    uint32_t n;
+    memcpy(&n, trainer_blob + 20, 4);
+    if (!n || n >= ROOM) return 0;
+    char info[4096], m[4];
+    const char *t = (const char *)trainer_blob + 24, *end = memchr(t, '\n', n);
+    size_t k = end ? (size_t)(end - t) : n;
+    snprintf(info, sizeof info, "%.*s", (int)(k < sizeof info ? k : sizeof info - 1), t);
+    if (strncmp(info, "info ", 5)) return 0;
+    field(info + 5, "menu", m, sizeof m);
+    return *m == '1';
 }
 
 int trainer_run(trainer_ask how) {
@@ -165,6 +219,8 @@ size_t trainer_json(char *out, size_t cap) {
 int  trainer_run(trainer_ask how) { (void)how; return 0; }
 void trainer_number(int id, const char *v) { (void)id; (void)v; }
 void trainer_no_menu(void) {}
+void trainer_leave(void) {}
+int  trainer_menu_only(void) { return 0; }
 const char *trainer_game(void) { return ""; }
 size_t trainer_json(char *out, size_t cap) { return (size_t)snprintf(out, cap, "{\"trainer\":false,\"menu\":true,\"version\":\"" APP_VERSION "\"}"); }
 #endif

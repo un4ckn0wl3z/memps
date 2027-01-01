@@ -169,7 +169,7 @@ static bool row(const menu_item_t *x, float width, float k) {
 }
 
 int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const char *title, const char *said, const menu_item_t *item, int n) {
-    static const char *const names[] = { "Changes", "Values", "Cheats" };
+    static const char *const names[] = { "Changes", "Values", "Cheats", "Trainer" };
     static uint32_t was;
     if (made_for != w) start(w);
     float k = (float)w / 1024;
@@ -202,7 +202,7 @@ int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const c
     for (int i = 0; i < MENU_PAGES; i++) {
         if (!count[i]) continue;
         ImVec2 at = ImGui::GetCursorScreenPos();
-        ImGui::TextColored(ImColor(i == page ? IM_COL32(255, 255, 255, 255) : DIM), "%s  %d", names[i], count[i]);
+        ImGui::TextColored(ImColor(i == page ? IM_COL32(255, 255, 255, 255) : DIM), i == MENU_TRAINER ? "%s" : "%s  %d", names[i], count[i]);
         if (i == page) ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x, at.y + floorf(40 * k)), ImVec2(ImGui::GetItemRectMax().x, at.y + floorf(45 * k)), GOLD);
         ImGui::SameLine(0, floorf(44 * k));
     }

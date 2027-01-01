@@ -184,6 +184,7 @@ void   overlay_stop(void);                           /* only says so */
 void   overlay_end(void);                            /* and waits for it */
 char  *overlay_json(size_t *len);
 int    overlay_is(int *screens, int *menu);          /* 0 out, 1 on its way in, 2 in, 3 on its way out. screens: pictures come by; menu: 0 none, 1 ready, 2 open, 3 failed */
+void   overlay_said(char *out, size_t cap); /* the last thing it had to say */
 char  *overlay_picture(int deep, size_t *len);      /* a BMP of what the game shows; free it; NULL: nothing to see */
 int    overlay_box(int on, char *err, size_t cap);   /* a coloured box over the game */
 int    overlay_menu(const char *what, char *err, size_t cap); /* ready, open, close, off */

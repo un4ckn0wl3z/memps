@@ -698,6 +698,7 @@ static void route(req_t *q) {
         static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit", "/api/overlay", "/api/overlay/start", "/api/overlay/stop", "/api/overlay/menu", "/api/overlay/picture" };
         int may = 0;
         for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) may |= !strcmp(p, ok[i]);
+        if (trainer_menu_only()) may = post && !strcmp(p, "/api/quit"); /* for a trainer that takes its place */
         if (!may) { reply_text(q, 404, "not found"); return; }
         if (get && !strcmp(p, "/")) p = "/trainer";
     }
@@ -877,7 +878,7 @@ static int listen_on(void) {
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons(APP_PORT);
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_addr.s_addr = htonl(trainer_menu_only() ? INADDR_LOOPBACK : INADDR_ANY); /* no page: nobody from outside */
     if (bind(fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(fd, 32) != 0) {
         close(fd);
         return -1;
@@ -885,8 +886,8 @@ static int listen_on(void) {
     return fd;
 }
 
-/* An older copy still running is asked to leave. */
-static void ask_to_leave(void) {
+/* An older copy still running is asked to leave. 1 if there was one. */
+static int ask_to_leave(int only_look) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
@@ -896,19 +897,24 @@ static void ask_to_leave(void) {
     static const char r[] = "POST /api/quit HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Memps: 1\r\nContent-Length: 0\r\n\r\n";
     char b[64];
     struct timeval tv = { .tv_sec = 5 };
-    if (fd < 0) return;
+    int there = 0;
+    if (fd < 0) return 0;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    if (connect(fd, (struct sockaddr *)&a, sizeof a) == 0 && send_all(fd, r, sizeof r - 1) == 0) while (recv(fd, b, sizeof b, 0) > 0) {}
+    there = connect(fd, (struct sockaddr *)&a, sizeof a) == 0;
+    if (there && !only_look && send_all(fd, r, sizeof r - 1) == 0) while (recv(fd, b, sizeof b, 0) > 0) {}
     close(fd);
+    return there;
 }
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     sys_boot();
     mkdir(SYS_DATA_DIR, 0755);
+    /* One that only listens to the console itself doesn't keep the port from being opened once more. */
+    if (TRAINER && ask_to_leave(0)) for (int i = 0; i < 60 && ask_to_leave(1); i++) usleep(250 * 1000);
     int ls = listen_on();
     for (int i = 0; ls < 0 && i < 20; i++) {
-        if (i == 0) ask_to_leave();
+        if (i == 0) ask_to_leave(0);
         usleep(250 * 1000);
         ls = listen_on();
     }
@@ -932,8 +938,10 @@ int main(void) {
     }
     if (TRAINER) snprintf(msg, sizeof msg, "Trainer: %.70s\nhttp://%s:%d", trainer_game(), ip, APP_PORT);
     else snprintf(msg, sizeof msg, "memps " APP_VERSION "\nhttp://%s:%d", ip, APP_PORT);
-    sys_notify(msg);
-    app_log("open http://%s:%d", ip, APP_PORT);
+    if (!trainer_menu_only()) { /* that one tells by itself how it goes */
+        sys_notify(msg);
+        app_log("open http://%s:%d", ip, APP_PORT);
+    } else app_log("trainer: no page, only the menu in the game");
 
     pthread_attr_t at;
     pthread_attr_init(&at);

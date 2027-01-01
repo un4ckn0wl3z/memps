@@ -18,13 +18,14 @@
 
 const int tr_stop_signal = SIGSTOP, tr_trap_signal = SIGTRAP, tr_mprotect = SYS_mprotect;
 static struct { int id, stopped; } t[256]; /* stopped 3: held */
-static int n;
+static int n, asked; /* the thread that tr_halt told to stop, until it has */
+static long now_ms(void) { struct timespec c; clock_gettime(CLOCK_MONOTONIC, &c); return c.tv_sec * 1000 + c.tv_nsec / 1000000; }
 
 static int slot(int id) { for (int i = 0; i < n; i++) if (t[i].id == id) return i; if (n < 256) { t[n].id = id; t[n].stopped = 0; return n++; } return 0; }
 
 int tr_attach(int pid, int *lwp) {
     char p[64];
-    n = 0;
+    n = asked = 0;
     snprintf(p, sizeof p, "/proc/%d/task", pid);
     DIR *d = opendir(p);
     for (struct dirent *e; d && (e = readdir(d));) {
@@ -38,7 +39,7 @@ int tr_attach(int pid, int *lwp) {
 }
 
 int tr_wait(int pid, int ms, tr_ev *e) {
-    for (int k = 0;; k++) {
+    for (long end = now_ms() + ms;;) {
         int st, id = 0;
         for (int i = 0; i < n && id <= 0; i++) if (!t[i].stopped) id = waitpid(t[i].id, &st, __WALL | WNOHANG);
         if (id > 0) {
@@ -48,11 +49,12 @@ int tr_wait(int pid, int ms, tr_ev *e) {
             memset(e, 0, sizeof *e);
             e->lwp = id;
             e->sig = WSTOPSIG(st);
+            if (e->sig == SIGSTOP && id == asked) asked = 0;
             if (e->sig == SIGSEGV && ptrace(PTRACE_GETSIGINFO, id, 0, &si) == 0) { e->guard = 1; e->addr = (uint64_t)si.si_addr; }
             return 1;
         }
         if (!sys_alive(pid)) return -1;
-        if (k >= ms * 5) return 0;
+        if (now_ms() >= end) return 0;
         usleep(200);
     }
 }
@@ -80,8 +82,15 @@ int tr_hold(int pid, int lwp) {
     }
     return 0;
 }
-void tr_release(int pid) { (void)pid; for (int i = 0; i < n; i++) if (t[i].stopped == 3) { t[i].stopped = 0; ptrace(PTRACE_CONT, t[i].id, 0, 0); } }
-int  tr_halt(int pid, int lwp) { return (int)syscall(SYS_tgkill, pid, lwp, SIGSTOP); }
+void tr_release(int pid) {
+    for (int i = 0; i < n; i++) if (t[i].stopped == 3) {
+        /* Two stop signals that wait are one. If tr_hold's took the place of tr_halt's, that one is still owed. */
+        if (t[i].id == asked) syscall(SYS_tgkill, pid, asked, SIGSTOP);
+        t[i].stopped = 0;
+        ptrace(PTRACE_CONT, t[i].id, 0, 0);
+    }
+}
+int  tr_halt(int pid, int lwp) { asked = lwp; return (int)syscall(SYS_tgkill, pid, lwp, SIGSTOP); }
 
 void tr_detach(int pid) {
     for (int i = 0; i < n; i++) {
