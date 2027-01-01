@@ -101,9 +101,31 @@ try:
             check("page: warns when the menu wasn't tried", len([x for x in said if "used in this game" in x]) == 1, said)
             w.goto("http://127.0.0.1:9778/trainer"); w.locator("#ing").click(); w.wait_for_selector("#inq:visible"); w.wait_for_timeout(700); w.screenshot(path=sys.argv[1] + "/trainer-menu.png", full_page=True); w.locator("#iny").click(); w.wait_for_selector("text=L1 and the touchpad open it"); check("trainer page: the menu is ready", M("/api/overlay")[1]["menu"] == "ready" and not bad, bad)
             w.locator("#ing").click(); w.wait_for_selector("#ing:has-text('Menu in the game')"); until(lambda x: x["state"] == "off"); w.wait_for_timeout(1200); w.locator("#ing").click(); until(lambda x: x["menu"] == "ready"); check("trainer page: doesn't ask twice", M("/api/overlay")[1]["menu"] == "ready" and not w.locator("#inq").is_visible())
+    # ---- 3840 x 2160, 33 cheats, and a game with hardly any memory left: the same menu as with plenty of it ----
+    def menu4k(kb):
+        global g, pad
+        M("/api/attach", pid=0); g.kill(); g.wait(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999", "SCREEN": "4k", "DIRECT_KB": str(kb)}); time.sleep(.6); M("/api/attach", pid=g.pid)
+        if not M("/api/cheats")[1]: [M("/api/cheats/add", file="a.json", made="01.00", title="CUSA99999", module="eboot.bin", name=f"Infinite thing number {i}, for ever", note="", needs="", button=int(i == 4), lines="%X . 01 -" % (sh["image"] + 40)) for i in range(33)]
+        pad = lambda b: http(9779, f"/pad/{b:x}", {}); pad(0); M("/api/overlay/start"); until(lambda x: x["frames"] > 3); M("/api/overlay/menu", do="ready"); x = until(lambda x: x["menu"] != "off"); out = []
+        if x["menu"] != "ready": return x, out
+        pad(0x100400); until(lambda x: x["menu"] == "open"); pad(0)
+        for step in (0, 0x40, 0x40, 0x10, 0x800, 0x400) + (0x40,) * 14 + (0x10,) * 3:
+            pad(step); time.sleep(.09); pad(0); time.sleep(.7 if step in (0, 0x400) or len(out) > 17 else .15)
+            look = lambda: (lambda r: [r[54 + y * 2880 + 32 * 3:54 + y * 2880 + 288 * 3] for y in range(32, 32 + 7 * 32 - 24)])(urllib.request.urlopen("http://127.0.0.1:9778/api/overlay/picture").read()); l = look()
+            for _ in range(8): # twice the same: the game may be drawing into this very screen while it is read
+                k = l; l = look()
+                if k == l: break
+            out.append(l)
+        return x, out
+    x, a = menu4k(4096); x, b = menu4k(1000); t = open("/tmp/overlay.log").read(); check("little memory: in pieces of 256 bytes", "pieces of 1024 bytes" in t and "pieces of 256 bytes" in t, [l for l in t.splitlines() if "pieces of" in l or "KB for" in l][-8:])
+    top = lambda p, n: [bytes(l[:600]) for l in p[:n]]
+    # with sanitizers it is so slow that a short press can get lost
+    check("little memory: the same menu", len(a) == len(b) == 23 and (b"__asan_init" in open(ROOT + "/payload/memps-host", "rb").read() or all(top(p, 70) == top(q, 70) for p, q in zip(a, b)) and len({bytes(b"".join(p)) for p in b}) > 5), [[sum(l != k for l, k in zip(top(p, 70), top(q, 70)))] for p, q in zip(a, b)])
+    off = os.path.getsize("/tmp/overlay.log"); x, b = menu4k(560); t = open("/tmp/overlay.log").read()[off:]; check("hardly any: a shorter menu, and whole", x["menu"] == "ready" and len(b) == 23 and "no room for" not in t, [l for l in t.splitlines() if "menu" in l][-9:])
+    x, b = menu4k(300); check("next to none: says so", x["menu"] == "failed" and "KB left" in x["said"] and g.poll() is None, x)
     M("/api/quit", x=1); m.wait(10); check("memps ends", True)
 finally:
-    g.kill(); m.kill(); "tr" in globals() and tr.kill(); t = open("/tmp/overlay.log").read()
+    t = open("/tmp/overlay.log").read(); check("the menu says nothing wrong", "any more" not in t and "no room for" not in t and "too many" not in t, [l for l in t.splitlines() if "menu:" in l][-9:]); g.kill(); m.kill(); "tr" in globals() and tr.kill(); t = open("/tmp/overlay.log").read()
     if "Sanitizer" in t or "runtime error" in t: print(t[-5000:]); fails.append("sanitizer")
     if fails: print(t[-3000:])
 print(f"\n{len(fails)} failed"); sys.exit(bool(fails))

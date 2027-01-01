@@ -105,9 +105,9 @@ static ImFont *body, *small;
 static int made_for, page = -1;
 static bool opened;
 
-static void start(int h) { /* for this height, and again when it is another one */
+static void start(int w) { /* for this width, and again when it is another one */
     if (made_for) ImGui::DestroyContext();
-    made_for = h;
+    made_for = w;
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = NULL;
@@ -115,7 +115,7 @@ static void start(int h) { /* for this height, and again when it is another one 
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad | ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     io.Fonts->TexDesiredFormat = ImTextureFormat_Alpha8; /* before the first letter */
-    float k = (float)h / 1152;
+    float k = (float)w / 1024;
     ImFontConfig f;
     f.FontDataOwnedByAtlas = false;
     f.PixelSnapH = true;
@@ -132,7 +132,7 @@ static void start(int h) { /* for this height, and again when it is another one 
     s.WindowPadding = ImVec2(floorf(30 * k), floorf(22 * k));
     s.ScrollbarSize = floorf(14 * k);
     s.Colors[ImGuiCol_WindowBg] = ImVec4(.06f, .07f, .09f, 1);
-    s.Colors[ImGuiCol_Header] = s.Colors[ImGuiCol_HeaderHovered] = s.Colors[ImGuiCol_HeaderActive] = ImVec4(.17f, .21f, .28f, 1);
+    s.Colors[ImGuiCol_Header] = s.Colors[ImGuiCol_HeaderHovered] = s.Colors[ImGuiCol_HeaderActive] = ImVec4(0, 0, 0, 0); /* row() draws it */
     s.Colors[ImGuiCol_NavCursor] = ImVec4(0, 0, 0, 0); /* the row itself shows where one is */
     s.Colors[ImGuiCol_Separator] = ImVec4(.17f, .2f, .26f, 1);
 }
@@ -141,7 +141,7 @@ void menu_fresh(void) { opened = true; }
 static char brand[20] = "memps";
 void menu_brand(const char *name) { snprintf(brand, sizeof brand, "%s", name); }
 
-static const ImU32 DIM = IM_COL32(140, 150, 168, 255), GOLD = IM_COL32(255, 174, 51, 255), LINE = IM_COL32(74, 86, 108, 255);
+static const ImU32 DIM = IM_COL32(140, 150, 168, 255), GOLD = IM_COL32(255, 174, 51, 255), LINE = IM_COL32(74, 86, 108, 255), HERE = IM_COL32(43, 54, 71, 255);
 
 /* A line with a name, a word about it, and a switch. */
 static bool row(const menu_item_t *x, float width, float k) {
@@ -151,7 +151,7 @@ static bool row(const menu_item_t *x, float width, float k) {
     bool hit = ImGui::Selectable("##row", false, 0, ImVec2(width, high));
     bool here = ImGui::IsItemFocused();
     ImDrawList *d = ImGui::GetWindowDrawList();
-    if (here) d->AddRectFilled(at, ImVec2(at.x + width, at.y + high), ImGui::GetColorU32(ImGuiCol_Header), ImGui::GetStyle().FrameRounding);
+    if (here) d->AddRectFilled(at, ImVec2(at.x + width, at.y + high), HERE, ImGui::GetStyle().FrameRounding);
     ImVec4 room(at.x + pad, at.y, at.x + width - sw - 2 * pad, at.y + high);
     float line = body->LegacySize;
     d->AddText(body, line, ImVec2(at.x + pad, at.y + floorf((x->note[0] ? 8 : 12) * k)), x->able || x->on ? IM_COL32(236, 240, 246, 255) : DIM, x->name, NULL, 0, &room);
@@ -171,8 +171,8 @@ static bool row(const menu_item_t *x, float width, float k) {
 int menu_draw(uint32_t *out, int w, int h, uint32_t buttons, float secs, const char *title, const char *said, const menu_item_t *item, int n) {
     static const char *const names[] = { "Changes", "Values", "Cheats" };
     static uint32_t was;
-    if (made_for != h) start(h);
-    float k = (float)h / 1152;
+    if (made_for != w) start(w);
+    float k = (float)w / 1024;
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2((float)w, (float)h);
     io.DeltaTime = secs > 0 ? secs : 1.f / 60;

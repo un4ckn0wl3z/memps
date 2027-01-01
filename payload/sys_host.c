@@ -140,7 +140,7 @@ size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
     ssize_t n = process_vm_writev(pid, &l, 1, &r, 1, 0);
     return n < 0 ? 0 : (size_t)n;
 }
-size_t sys_write_much(int pid, uint64_t addr, const void *buf, size_t len) { int w = way; way = 0; size_t n = sys_write(pid, addr, buf, len); way = w; return n; }
+int sys_write_parts(int pid, const part_of_t *p, int n) { int w = way, rc = 0; way = 0; for (int i = 0; i < n; i++) if (sys_write(pid, p[i].to, p[i].from, p[i].len) != p[i].len) rc = -1; way = w; return rc; }
 /* Are all threads of it stopped? */
 static int stopped(int pid) {
     char p[300], l[600];

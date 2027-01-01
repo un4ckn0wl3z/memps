@@ -30,8 +30,9 @@
 /* FreeBSD and Linux don't call them the same. */
 enum { PLAIN = 1, GLOB_DAT = 6, JUMP_SLOT = 7, RELATIVE = 8 };
 #define SLOTS 4
+#define ROOMS 12
 #define SHARED 0x1000 /* bytes at the start of our memory for inside_t, before the module */
-static const char MARK[16] = "memps:inside:3";
+static const char MARK[16] = "memps:inside:4";
 
 typedef struct {
     char     mark[16];
@@ -41,7 +42,7 @@ typedef struct {
     uint64_t gate, real, slot[SLOTS];
     uint64_t flip, flip_real, flip_slot[SLOTS]; /* where the game says that a picture is finished: straight into the module */
     uint64_t mem, size;              /* what the game was given */
-    uint64_t sheet, sheet_size;      /* and for the menu, where the graphics chip can read */
+    struct { uint64_t at, len; } room[ROOMS]; /* and for the menu, where the graphics chip can read */
     uint64_t scrap[2], end;
 } box_t;
 _Static_assert(offsetof(box_t, next) == 0x18 && offsetof(box_t, arg) == 0x28 && offsetof(box_t, result) == 0x58, "gate.S counts on it");
@@ -300,7 +301,7 @@ static int undo(box_t *x) {
 
 /* The way of each finished picture goes through the module, too. Without it the rest still works. */
 static void begin_picture(box_t *x, const inside_t *now) {
-    inside_t s = { .name = "memps" };
+    inside_t s = { .name = "memps", .list = { now->list[0], now->list[1] } };
     int n = 0, row;
     say("looking for the game's screens");
     find_screens();
@@ -393,7 +394,8 @@ static int begin(box_t *x) {
     const char *bad = map_module(0, &image, &size, &entry, name, sizeof name); /* how big it is, and whether all is there */
     free(image);
     if (bad) { say("%s (%s)", bad, name); return -1; }
-    whole = (SHARED + size + 0xffff) & ~(size_t)0xffff;
+    const size_t lists = (SHARED + size + 15) & ~(size_t)15;
+    whole = (lists + 2 * ERRANDS * sizeof(errand_t) + 0xffff) & ~(size_t)0xffff;
     if (!x->mem || x->size < whole) {
         uint64_t ask = sys_symbol(pid, "mmap");
         say("asking for %zu KB of memory in the game's name", whole >> 10);
@@ -411,7 +413,7 @@ static int begin(box_t *x) {
     }
     memory = x->mem;
 
-    inside_t shared = { .magic = INSIDE_MAGIC, .pad_real = real, .name = "memps" };
+    inside_t shared = { .magic = INSIDE_MAGIC, .pad_real = real, .name = "memps", .list = { memory + lists, memory + lists + ERRANDS * sizeof(errand_t) } };
     bad = map_module(memory + SHARED, &image, &size, &entry, name, sizeof name);
     if (!bad && (put(memory, &shared, sizeof shared) || put(memory + SHARED, image, size))) bad = "the module couldn't be written into the game";
     uint8_t *check = malloc(size + 1);
@@ -435,95 +437,232 @@ static uint32_t    *drawing;  /* as menu.cpp makes it, row by row */
 static uint8_t     *tiles;    /* as it is in the game */
 static int          across, down;
 static uint32_t     fresh;
+static uint64_t     shared_list[2];
 static menu_item_t *item;
 static int          items;
 #define ITEMS 1200
 
-/* Memory of the game's that the graphics chip can read as well, which has to be said when asking for it. */
-static int menu_memory(box_t *x) {
-    const size_t len = (size_t)(across * down) << 16;
-    const uint64_t both = 0x33; /* to read and write, for the processor and for the graphics chip */
-    uint64_t f, g, v = 0, at = 0;
-    if (x->sheet && x->sheet_size >= len) return 0;
-    if ((f = sys_symbol(pid, "sceKernelMapNamedFlexibleMemory"))) {
-        put(BOX(scrap), &at, 8);
-        if (call("asking for the menu's memory", f, (const uint64_t[6]){ BOX(scrap), len, both, 0, memory + offsetof(inside_t, name) }, 10, &v)) return -1;
-        if ((int)v || get(BOX(scrap), &at, 8)) at = 0;
-        app_log("overlay: %zu KB for the menu: %llx, answer %x", len >> 10, (unsigned long long)at, (unsigned)v);
-        uint64_t end = sys_symbol(pid, "sceKernelGetDirectMemorySize");
-        f = sys_symbol(pid, "sceKernelAllocateDirectMemory");
-        g = sys_symbol(pid, "sceKernelMapDirectMemory");
-        if (!at && end && f && g && !call("asking how much there is", end, (const uint64_t[6]){ 0 }, 10, &end)) for (int k = 0; k < 2 && !at; k++) { /* two kinds of it */
-            uint64_t from = 0;
-            put(BOX(scrap[1]), &from, 8);
-            if (call("asking for the menu's memory", f, (const uint64_t[6]){ 0, end, len, 0x10000, k ? 12 : 0, BOX(scrap[1]) }, 10, &v)) return -1;
-            app_log("overlay: another kind of memory, %d: answer %x", k, (unsigned)v);
-            if ((int)v || get(BOX(scrap[1]), &from, 8)) continue;
-            at = 0;
-            put(BOX(scrap), &at, 8);
-            if (call("asking to see it", g, (const uint64_t[6]){ BOX(scrap), len, both, 0, from, 0x10000 }, 10, &v)) return -1;
-            if ((int)v || get(BOX(scrap), &at, 8)) at = 0;
-            app_log("overlay: it is at %llx, answer %x", (unsigned long long)at, (unsigned)v);
-        }
-    } else if ((f = sys_symbol(pid, "mmap"))) { /* only where there is no such thing, for the tests */
-        if (call("asking for the menu's memory", f, (const uint64_t[6]){ 0, len, 3, 2 | (uint64_t)SYS_MAP_ANON, (uint64_t)-1, 0 }, 10, &at)) return -1;
-    }
-    if (at < 0x10000 || at >> 47 || at % SYS_PAGE) { say("the game has no memory left for the menu"); return -1; }
+/* Memory of the game's that the graphics chip can read as well. A game has taken nearly all of it for itself, so what
+ * is left is taken in pieces, and some is left for the game. */
+#define KB 1024ull
+#define WANTED (2304 * KB)
+#define LEAST  (384 * KB)
+#define A_ROW  (96 * KB) /* what a row of tiles full of names takes, in the smallest pieces */
+#define LEFT   (128 * KB)
+static uint64_t room_of(const box_t *x) { uint64_t n = 0; for (int i = 0; i < ROOMS; i++) n += x->room[i].len; return n; }
+static int room_add(box_t *x, uint64_t at, uint64_t len, const char *how) {
+    uint64_t v;
+    int i = 0;
+    while (i < ROOMS && x->room[i].len) i++;
+    if (i == ROOMS || at < 0x10000 || at >> 47 || at % SYS_PAGE) return -1;
     if (call("filling it", x->gate + (uint64_t)(gate_fill - gate_code), (const uint64_t[6]){ at, len }, 10, &v)) return -1;
-    x->sheet = at;
-    x->sheet_size = len;
-    return put(BOX(sheet), &x->sheet, 16);
+    x->room[i].at = at;
+    x->room[i].len = len;
+    app_log("overlay: %llu KB for the menu at %llx, %s", (unsigned long long)(len >> 10), (unsigned long long)at, how);
+    return put(BOX(room), x->room, sizeof x->room);
+}
+/* Calls f, which leaves two numbers in the box. Its answer, or -1 when the game didn't come by. */
+static int ask2(const char *what, uint64_t f, const uint64_t arg[6], uint64_t out[2]) {
+    uint64_t v = 0, no[2] = { 0, 0 };
+    if (put(BOX(scrap), no, 16) || call(what, f, arg, 10, &v) || get(BOX(scrap), out, 16)) return -1;
+    return (int)v;
+}
+static int menu_memory(box_t *x) {
+    const char *const why = "asking for the menu's memory";
+    const uint64_t both = 0x33, here = BOX(scrap); /* to read and write, for the processor and for the graphics chip */
+    uint64_t out[2], v, end = sys_symbol(pid, "sceKernelGetDirectMemorySize"), avail = sys_symbol(pid, "sceKernelAvailableDirectMemorySize"), take = sys_symbol(pid, "sceKernelAllocateDirectMemory"), map = sys_symbol(pid, "sceKernelMapDirectMemory"), back = sys_symbol(pid, "sceKernelReleaseDirectMemory");
+    int rc, taken = 0;
+    struct { uint64_t at, len; } had[ROOMS];
+    if (room_of(x) >= LEAST) return 0;
+    if (!end || !take || !map) { /* only where there is no such thing, for the tests: in two pieces */
+        uint64_t f = sys_symbol(pid, "mmap");
+        for (int i = 0; f && i < 2; i++) if (call(why, f, (const uint64_t[6]){ 0, 512 * KB, 3, 2 | (uint64_t)SYS_MAP_ANON, (uint64_t)-1, 0 }, 10, &v) || room_add(x, v, 512 * KB, "plain")) return -1;
+        return f ? 0 : -1;
+    }
+    if (call("asking how much there is", end, (const uint64_t[6]){ 0 }, 10, &end)) return -1;
+    uint64_t most = WANTED;
+    for (int i = 0; i < 40 && taken < ROOMS && room_of(x) < WANTED && most >= 16 * KB; i++) {
+        uint64_t n = WANTED - room_of(x);
+        if (n > most) n = most;
+        if (avail) {
+            rc = ask2("asking what is free", avail, (const uint64_t[6]){ 0, end, SYS_PAGE, here, here + 8 }, out);
+            if (rc == -1) return -1;
+            app_log("overlay: the largest free piece: %llu KB, answer %x", rc ? 0 : (unsigned long long)(out[1] >> 10), (unsigned)rc);
+            if (!rc) { /* of the first one some stays there; small ones only if it can't be helped */
+                uint64_t can = out[1] - (taken || out[1] < 2 * LEFT ? 0 : LEFT);
+                if (can < 32 * KB || (can <= LEFT && room_of(x) >= LEAST)) break;
+                if (n > can) n = can;
+            }
+        }
+        n &= ~(uint64_t)(SYS_PAGE - 1);
+        int kind = 12;
+        if ((rc = ask2(why, take, (const uint64_t[6]){ 0, end, n, SYS_PAGE, (uint64_t)kind, here }, out)) > 0 || rc < -1) rc = ask2(why, take, (const uint64_t[6]){ 0, end, n, SYS_PAGE, (uint64_t)(kind = 0), here }, out);
+        if (rc == -1) return -1;
+        if (rc) { app_log("overlay: %llu KB: answer %x", (unsigned long long)(n >> 10), (unsigned)rc); most = n / 2; continue; }
+        uint64_t phys = out[0];
+        rc = ask2("asking to see it", map, (const uint64_t[6]){ here + 8, n, both, 0, phys, SYS_PAGE }, out);
+        if (rc == -1) return -1;
+        if (rc || room_add(x, out[1], n, kind ? "kind 12" : "kind 0")) { app_log("overlay: it can't be seen: answer %x", (unsigned)rc); if (back) call("giving it back", back, (const uint64_t[6]){ phys, n }, 10, &v); break; }
+        had[taken].at = phys;
+        had[taken++].len = n;
+    }
+    if (room_of(x) >= LEAST) return 0;
+
+    /* The other sort, which the game's ordinary memory comes from. Whether the graphics chip may read it is asked for
+     * in a few ways. */
+    uint64_t flex = sys_symbol(pid, "sceKernelAvailableFlexibleMemorySize"), named = sys_symbol(pid, "sceKernelMapNamedFlexibleMemory"), plain = sys_symbol(pid, "mmap"), may = sys_symbol(pid, "sceKernelMprotect"), un = sys_symbol(pid, "munmap");
+    if (flex && (rc = ask2("asking what else is free", flex, (const uint64_t[6]){ here }, out)) != -1) app_log("overlay: of the other sort %llu KB are free, answer %x", (unsigned long long)(out[0] >> 10), (unsigned)rc);
+    for (uint64_t n = 1536 * KB; n >= LEAST && room_of(x) < LEAST; n /= 2) {
+        static const uint64_t rights[] = { 0x33, 0x13 };
+        for (int k = 0; k < 2 && named; k++) {
+            rc = ask2(why, named, (const uint64_t[6]){ here, n, rights[k], 0, INSIDE(name) }, out);
+            if (rc == -1) return -1;
+            app_log("overlay: %llu KB of it with rights %llx: answer %x", (unsigned long long)(n >> 10), (unsigned long long)rights[k], (unsigned)rc);
+            if (!rc) return room_add(x, out[0], n, "flexible");
+        }
+        if (!plain || !may) continue;
+        if (call(why, plain, (const uint64_t[6]){ 0, n, 3, 2 | (uint64_t)SYS_MAP_ANON, (uint64_t)-1, 0 }, 10, &v)) return -1;
+        if (v < 0x10000 || v >> 47) continue;
+        uint64_t at = v;
+        for (int k = 0; k < 2; k++) {
+            if (call("asking for the rights", may, (const uint64_t[6]){ at, n, rights[k] }, 10, &v)) return -1;
+            app_log("overlay: %llu KB, rights %llx afterwards: answer %x", (unsigned long long)(n >> 10), (unsigned long long)rights[k], (unsigned)v);
+            if (!(int)v) return room_add(x, at, n, "plain, with rights");
+        }
+        if (un) call("giving it back", un, (const uint64_t[6]){ at, n }, 10, &v);
+    }
+    if (room_of(x) >= LEAST) return 0;
+    say("the game has only %llu KB left that the menu could use, and it needs %llu", (unsigned long long)(room_of(x) >> 10), LEAST >> 10);
+    memset(x->room, 0, sizeof x->room);
+    put(BOX(room), x->room, sizeof x->room);
+    for (int i = 0; i < taken && back; i++) if (call("giving it back", back, (const uint64_t[6]){ had[i].at, had[i].len }, 10, &v)) return -1;
+    return -1;
 }
 
-/* Brings over what is different from the last time. */
+/* The pieces of the picture that aren't plain, each of `grain` bytes: 8 x 8 points or a few of those. */
+typedef struct { uint64_t hash; uint32_t last; } grain_t; /* last: the newest list that has it */
+static grain_t  *grains;
+static uint8_t  *kept_in;  /* what is in them */
+static uint32_t  grain, ngrains;
+static uint64_t  background;
+
+static uint64_t grain_at(const box_t *x, uint32_t i) { uint64_t o = (uint64_t)i * grain; for (int k = 0; k < ROOMS; k++) { if (o < x->room[k].len) return x->room[k].at + o; o -= x->room[k].len; } return 0; }
+static int by_address(const void *a, const void *b) { uint64_t x = ((const part_of_t *)a)->to, y = ((const part_of_t *)b)->to; return x < y ? -1 : x > y; }
+
+/* Makes the next list out of `drawing`, and brings over what isn't there yet. */
 static int menu_send(const box_t *x) {
-    static uint32_t col[128], line[128];
-    static uint8_t t[0x10000];
-    uint8_t dirty[sizeof ((inside_t *)0)->dirty] = { 0 };
-    int w = across * 128, some = 0;
+    enum { HEADS = 32768 };
+    static uint32_t col[128], line[128], head[HEADS], where[(16 * 16 << 16) / 256];
+    static uint64_t hash[sizeof where / sizeof *where];
+    static errand_t list[ERRANDS];
+    static part_of_t part[sizeof where / sizeof *where];
+    const int w = across * 128;
+    const uint32_t all = (uint32_t)((size_t)(across * down) << 16) / grain, words = grain / 4, next = fresh + 1;
+    uint32_t np = 0, n = 0, done = 0;
     if (!col[1]) for (uint32_t i = 0; i < 128; i++) { col[i] = in_tile(i, 0) / 4; line[i] = in_tile(0, i) / 4; }
+    int same = fresh > 0;
     for (int ty = 0; ty < down; ty++) for (int tx = 0; tx < across; tx++) {
-        int i = ty * across + tx;
-        uint8_t *old = tiles + ((size_t)i << 16);
-        for (int y = 0; y < 128; y++) { const uint32_t *from = drawing + (ty * 128 + y) * w + tx * 128; uint32_t *to = (uint32_t *)(void *)t, l = line[y]; for (int k = 0; k < 128; k++) to[col[k] ^ l] = from[k]; }
-        for (size_t k = 0; k < sizeof t; k += 4096) {
-            if (fresh && !memcmp(old + k, t + k, 4096)) continue;
-            memcpy(old + k, t + k, 4096);
-            if (sys_write_much(pid, x->sheet + ((uint64_t)i << 16) + k, t + k, 4096) != 4096) return -1;
-            dirty[i] = 1;
-            some = 1;
+        uint32_t *to = (uint32_t *)(void *)(tiles + ((size_t)(ty * across + tx) << 16));
+        for (int y = 0; y < 128; y++) { const uint32_t *from = drawing + (ty * 128 + y) * w + tx * 128; uint32_t l = line[y]; for (int k = 0; k < 128; k++) { uint32_t *p = &to[col[k] ^ l]; if (*p != from[k]) { same = 0; *p = from[k]; } } }
+    }
+    if (same) return 0;
+
+    enum { PLAIN_ONE = 0xffffffffu, NOWHERE = 0xfffffffeu };
+    memset(head, 0, sizeof head);
+    for (uint32_t i = 0; i < ngrains; i++) if (grains[i].last) { uint32_t h = (uint32_t)grains[i].hash & (HEADS - 1); while (head[h]) h = (h + 1) & (HEADS - 1); head[h] = i + 1; }
+    for (uint32_t i = 0; i < all; i++) { /* what is there already? */
+        const uint32_t *t = (const uint32_t *)(const void *)(tiles + (size_t)i * grain);
+        uint64_t h = 0xcbf29ce484222325ull;
+        uint32_t k = 1;
+        while (k < words && t[k] == t[0]) k++;
+        if (k == words) { where[i] = PLAIN_ONE; continue; }
+        for (k = 0; k < words; k++) h = (h ^ t[k]) * 0x100000001b3ull;
+        hash[i] = h ^= h >> 32;
+        where[i] = NOWHERE;
+        for (uint32_t q = (uint32_t)h & (HEADS - 1); head[q]; q = (q + 1) & (HEADS - 1)) {
+            uint32_t g = head[q] - 1;
+            if (grains[g].hash == h && !memcmp(kept_in + (size_t)g * grain, t, grain)) { where[i] = g; grains[g].last = next; break; }
         }
     }
-    if (!some) return 0;
-    /* The module may be at work on the last ones; then theirs stay marked. */
-    uint32_t done = 0;
+    /* The rest goes where the oldest is. What is shown just now goes last: then a piece may look wrong for one picture. */
+    uint32_t age = 0, g = 0, short_of = 0;
+    for (uint32_t i = 0; i < all; i++) {
+        if (where[i] != NOWHERE) continue;
+        for (; age < 4; g = 0) {
+            static const uint32_t old[] = { 3, 2, 1, 0 };
+            while (g < ngrains && (grains[g].last == next || grains[g].last + old[age] > fresh)) g++;
+            if (g < ngrains) break;
+            age++;
+        }
+        if (age == 4) { short_of++; continue; }
+        grains[g] = (grain_t){ hash[i], next };
+        memcpy(kept_in + (size_t)g * grain, tiles + (size_t)i * grain, grain);
+        part[np++] = (part_of_t){ grain_at(x, g), kept_in + (size_t)g * grain, grain };
+        where[i] = g | 0x80000000u;
+    }
+    if (short_of) app_log("menu: no room for %u of %u pieces", short_of, all);
+
+    /* First all of it in the colour of the background, then what is different. */
+    const int row = (wide + 127) / 128;
+    const uint32_t per_row = all / (uint32_t)down;
+    background = drawing[0];
+    for (int i = 0; i < down; i++) list[n++] = (errand_t){ background, (uint32_t)((i + 1) * row + 1) << 16, (uint32_t)across << 16 | E_FILL | (i + 1 == down ? E_SYNC : 0) };
+    for (uint32_t i = 0; i < all; i++) {
+        if (where[i] == NOWHERE) continue;
+        uint32_t first = ((i / per_row + 1) * (uint32_t)row + 1) << 16, to = first + i % per_row * grain, v;
+        uint64_t from;
+        uint32_t what;
+        if (where[i] == PLAIN_ONE) {
+            memcpy(&v, tiles + (size_t)i * grain, 4);
+            if (v == (uint32_t)background) continue;
+            from = v;
+            what = E_FILL;
+        } else { from = grain_at(x, where[i] & 0x7fffffffu); what = where[i] & 0x80000000u ? E_NEW : 0; }
+        errand_t *e = &list[n - 1];
+        uint32_t len = e->what & E_BYTES;
+        if (n > (uint32_t)down && e->to + len == to && (e->what & E_FILL) == (what & E_FILL) && (what & E_FILL ? e->from == from : e->from + len == from)) { e->what = (e->what + grain) | (what & E_NEW); continue; }
+        if (n == ERRANDS) { app_log("menu: too many pieces"); return -1; }
+        list[n++] = (errand_t){ from, to, grain | what };
+    }
+    qsort(part, np, sizeof *part, by_address);
     for (int i = 0; i < 50 && !get(INSIDE(flushed), &done, 4) && done != fresh; i++) usleep(2000);
-    return put(INSIDE(dirty), dirty, (size_t)(across * down)) || put4(INSIDE(fresh), ++fresh) ? -1 : 0;
+    const int k = next & 1;
+    const part_of_t l = { shared_list[k], list, (uint32_t)(n * sizeof *list) };
+    if (sys_write_parts(pid, part, (int)np) || sys_write_parts(pid, &l, 1) || put4(INSIDE(count) + (uint64_t)k * 4, n) || put4(INSIDE(fresh), next)) return -1;
+    if (!fresh) app_log("menu: %u commands, %u pieces of %u bytes", n, np, grain);
+    fresh = next;
+    return 0;
 }
 
 static int menu_ready(box_t *x) {
     across = (8 * high + 1080) / 2160 < 4 ? 4 : (8 * high + 1080) / 2160;
     down = (9 * high + 1080) / 2160 < 5 ? 5 : (9 * high + 1080) / 2160;
-    int row = (wide + 127) / 128;
-    if (!screens || row < across + 2) return -1;
-    if (!drawing) drawing = malloc((size_t)(across * down) << 16);
-    if (!tiles) tiles = malloc((size_t)(across * down) << 16);
-    if (!item) item = malloc(ITEMS * sizeof *item);
-    if (!drawing || !tiles || !item) { say("no memory for the menu"); return -1; }
+    if (!screens || (wide + 127) / 128 < across + 2) return -1;
     if (menu_memory(x)) return -1;
-    struct { uint64_t sheet; uint32_t across, down, place[STRIPES]; } s = { .sheet = x->sheet, .across = (uint32_t)across, .down = (uint32_t)down };
-    for (int i = 0; i < down; i++) s.place[i] = (uint32_t)((i + 1) * row + 1) << 16;
-    _Static_assert(offsetof(inside_t, fresh) - offsetof(inside_t, sheet) == sizeof s, "as in inside.h");
+    uint64_t room = room_of(x), lo = ~0ull, hi = 0;
+    grain = room >= 2048 * KB ? 1024 : room >= 1280 * KB ? 512 : 256;
+    if (high > 1440 && grain == 256 && (uint64_t)down * A_ROW > room) down = (int)(room / A_ROW); /* a shorter one */
+    for (int i = 0; i < ROOMS; i++) if (x->room[i].len) { if (x->room[i].at < lo) lo = x->room[i].at; if (x->room[i].at + x->room[i].len > hi) hi = x->room[i].at + x->room[i].len; }
+    ngrains = (uint32_t)(room / grain);
+    free(drawing); free(tiles); free(grains); free(kept_in);
+    drawing = malloc((size_t)(across * down) << 16);
+    tiles = calloc(1, (size_t)(across * down) << 16);
+    grains = calloc(ngrains, sizeof *grains);
+    kept_in = malloc(room);
+    if (!item) item = malloc(ITEMS * sizeof *item);
+    if (!drawing || !tiles || !item || !grains || !kept_in) { say("no memory for the menu"); return -1; }
     fresh = 0;
-    return put(INSIDE(sheet), &s, sizeof s);
+    uint64_t span[2] = { lo, hi };
+    return get(INSIDE(list), shared_list, 16) || put(INSIDE(from), span, 16) || put4(INSIDE(fresh), 0) || put4(INSIDE(flushed), 0);
 }
 
 static void menu_press(const menu_item_t *m, char *err, size_t cap) {
-    *err = 0;
-    if (m->page == MENU_CHANGE) patch_on(m->id, !m->on, err, cap);
-    else if (m->page == MENU_CHEAT) cheats_press(m->id, err, cap);
-    else if (table_keep(m->id, !m->on, "", err, cap) && !m->on && table_hold(m->id, 1) == 0) *err = 0;
-    if (*err) app_log("menu: %s: %s", m->name, err); else app_log("menu: %s, %s", m->name, m->button ? "done" : m->on ? "off" : "on");
+    int bad;
+    if (m->page == MENU_CHANGE) bad = patch_on(m->id, !m->on, err, cap) < 0;
+    else if (m->page == MENU_CHEAT) bad = cheats_press(m->id, err, cap) < 0;
+    else bad = table_keep(m->id, !m->on, "", err, cap) < 0 && (m->on || table_hold(m->id, 1) < 0);
+    if (!bad) *err = 0; /* it may be filled in all the same */
+    app_log("menu: %s%s%s", m->name, bad ? ": " : ", ", bad ? err : m->button ? "done" : m->on ? "off" : "on");
 }
 static void menu_items(void) {
     items = patch_items(item, ITEMS);
@@ -600,10 +739,10 @@ static void *run(void *a) {
         inside_t s, was;
         int64_t t = now_ms(), told = 0;
         uint32_t kept = 0;
-        int ok = !get(memory, &was, offsetof(inside_t, place)), rest = 50;
+        int ok = !get(memory, &was, offsetof(inside_t, list)), rest = 50;
         while (ok && !atomic_load(&stop) && sys_alive(pid)) {
             usleep((unsigned)rest * 1000);
-            if (get(memory, &s, offsetof(inside_t, place))) break;
+            if (get(memory, &s, offsetof(inside_t, list))) break;
             atomic_store(&buttons, (int)s.buttons);
             atomic_store(&shown, (int)s.index);
             atomic_store(&drawn, (int)s.drawn);

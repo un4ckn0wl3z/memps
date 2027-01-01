@@ -49,7 +49,7 @@ static __attribute__((noinline)) int  alive(volatile player_t *p) { return p->he
 static const able_t HERO = { hurt, shoot, earn, alive };
 
 /* Gaps for hooks: the PS5's compiler fills up with int3 between functions, but there are few here; gcc uses nop. */
-__asm__(".text\n.balign 16\n.rept 200\nret\n.fill 15, 1, 0xcc\n.endr\n");
+__asm__(".text\n.balign 16\n.rept 300\nret\n.fill 15, 1, 0xcc\n.endr\n");
 
 static const char PAGE[] =
 "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>memps target</title>"
@@ -110,7 +110,9 @@ static void *pad(void *a) {
 #include <sys/mman.h>
 #define API __attribute__((visibility("default")))
 typedef struct { uint32_t *begin, *end, *up, *down; } list_t;
-#define SCREEN (15 * 9 * 65536)
+static uint32_t sw = 1920, sh = 1080; /* or 3840 x 2160 with SCREEN=4k */
+#define ACROSS ((sw + 127) / 128)
+#define SCREEN ((size_t)ACROSS * ((sh + 127) / 128) * 65536)
 static volatile struct { uint8_t *at; uint64_t no[3]; } shown[3]; /* the third stays empty: the end of the list */
 API void sceAgcCbNop(list_t *l, uint32_t n) { *l->up = 0xc0001000u | (n - 2) << 16; l->up += n; }
 API void sceAgcDcbEventWrite(list_t *l, uint32_t what, uint64_t a) { (void)a; l->up[0] = 0xc0004600u; l->up[1] = what; l->up += 2; }
@@ -119,15 +121,27 @@ API void *sceAgcDcbSetFlip(list_t *l, uint32_t video, int i, uint32_t mode, int6
 static void *(*volatile finished)(list_t *, uint32_t, int, uint32_t, int64_t) = sceAgcDcbSetFlip;
 /* x / 8 in red, y / 5 in green */
 static void paint(uint8_t *s) {
-    for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) {
+    for (uint32_t y = 0; y < sh; y++) for (uint32_t x = 0; x < sw; x++) {
         uint32_t u = x & 127, v = y & 127, in = (u & 3) << 2 | (v & 7) << 4 | (u >> 2 & 1) << 7 | ((u ^ v) >> 3 & 3) << 8 | (u >> 6 ^ (v >> 5 & 1)) << 10 | ((u >> 5 & 1) ^ v >> 6) << 11 | (v >> 3 & 1) << 12 | (u >> 4 & 1) << 13 | (v >> 6) << 14 | (u >> 6) << 15;
-        uint32_t c = 0xff000000u | (y / 5) << 8 | x / 8;
-        memcpy(s + ((uint64_t)(y / 128 * 15 + x / 128) << 16) + in, &c, 4);
+        uint32_t c = 0xff000000u | (y * 1080 / sh / 5) << 8 | x * 1920 / sw / 8;
+        memcpy(s + ((uint64_t)(y / 128 * ACROSS + x / 128) << 16) + in, &c, 4);
     }
 }
+/* Memory for the chip, of which a game has nearly nothing left: DIRECT_KB in all, in pieces of at most 300 KB. */
+#include <errno.h>
+static int64_t direct = 4096 * 1024, piece = 300 * 1024;
+API int64_t sceKernelGetDirectMemorySize(void) { return 1ll << 33; }
+API int sceKernelAvailableDirectMemorySize(int64_t a, int64_t b, size_t c, int64_t *at, size_t *n) { (void)a; (void)b; (void)c; *at = 0; *n = (size_t)(direct < piece ? direct : piece); return 0; }
+API int sceKernelAllocateDirectMemory(int64_t a, int64_t b, size_t n, size_t c, int kind, int64_t *at) { (void)a; (void)b; (void)c; if (kind != 12) return (int)0x80020016; if ((int64_t)n > piece || (int64_t)n > direct) return (int)0x80020023; direct -= (int64_t)n; *at = 1 << 20; return 0; }
+API int sceKernelMapDirectMemory(void **v, size_t n, int rights, int b, int64_t at, size_t c) { (void)b; (void)at; (void)c; if (rights != 0x33) return (int)0x80020016; *v = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return *v == MAP_FAILED ? (int)0x8002000c : 0; }
+API int sceKernelReleaseDirectMemory(int64_t at, size_t n) { (void)at; direct += (int64_t)n; return 0; }
+API int sceKernelAvailableFlexibleMemorySize(size_t *n) { *n = 1 << 20; return 0; }
+API int sceKernelMapNamedFlexibleMemory(void **v, size_t n, int rights, int b, const char *name) { (void)v; (void)n; (void)rights; (void)b; (void)name; return (int)0x80020016; }
 static void *picture(void *a) {
+    if (getenv("DIRECT_KB")) direct = atoll(getenv("DIRECT_KB")) * 1024;
+    if (getenv("SCREEN")) { sw = 3840; sh = 2160; }
     (void)a;
-    uint32_t *words = calloc(4096, 4);
+    uint32_t *words = calloc(65536, 4);
     uint8_t *m = mmap(NULL, 2 * SCREEN + 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     m = (uint8_t *)(((uintptr_t)m + 65535) & ~(uintptr_t)65535);
     uint8_t *fresh_one = malloc(SCREEN);
@@ -136,7 +150,7 @@ static void *picture(void *a) {
     for (int i = 0; i < 2; i++) shown[i].at = m + i * SCREEN;
     for (int i = 0;; i ^= 1) {
         memcpy(shown[i].at, fresh_one, SCREEN); /* a game draws each picture anew */
-        list_t l = { words, words + 4096, words, words + 4096 };
+        list_t l = { words, words + 65536, words, words + 65536 };
         finished(&l, 1, i, 1, 0);
         for (uint32_t *p = words; p < l.up; p += (p[0] >> 16 & 0x3fff) + 2) if ((p[0] >> 8 & 0xff) == 0x50) { uint32_t *o = (uint32_t *)((uintptr_t)p[5] << 32 | p[4]); const uint32_t *f = (const uint32_t *)((uintptr_t)p[3] << 32 | p[2]); int copy = (p[1] >> 29 & 3) == 3; for (uint32_t k = 0; k < p[6] / 4; k++) o[k] = copy ? f[k] : p[2]; }
         usleep(16000);

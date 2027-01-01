@@ -2,6 +2,13 @@
 #pragma once
 #include <stdint.h>
 
+#define ERRANDS 6000
+typedef struct { uint64_t from; uint32_t to, what; } errand_t; /* from: an address or a colour; to: in the screen; what: bytes, and */
+#define E_FILL 0x80000000u
+#define E_SYNC 0x40000000u      /* wait for all up to here */
+#define E_NEW  0x20000000u      /* only just written, so it may still be in the processor's cache */
+#define E_BYTES 0x03ffffffu
+
 #define INSIDE_MAGIC 0x32656469736e69ull
 #define SCREENS 8
 #define STRIPES 16
@@ -30,14 +37,14 @@ typedef struct {
     uint64_t nop, event, acquire; /* sceAgcCbNop, sceAgcDcbEventWrite, sceAgcDcbAcquireMem */
     volatile uint32_t drawn, left_out;
 
-    /* The menu: a picture in whole tiles, a row of them after the other, in memory that the graphics chip can read.
-     * memps writes it from outside; the module gets it out of the processor's cache, then it may be shown. */
-    uint64_t sheet;
-    uint32_t across, down;      /* tiles */
-    uint32_t place[STRIPES];    /* where each row of tiles goes in the screen */
-    volatile uint32_t fresh;    /* memps: counts up when some tiles are new */
-    volatile uint32_t flushed;  /* the module: up to here they are ready */
-    volatile uint8_t  dirty[256]; /* memps: which */
+    /* The menu, as a list of what goes where in the screen: a colour for all that is plain, and for the rest small
+     * pieces of the picture, which lie in memory that the graphics chip can read. There is little of that in a game.
+     * memps makes the next list while the other one is shown. */
+    uint64_t list[2];           /* of errand_t, in our own memory */
+    uint32_t count[2];
+    uint64_t from, to;          /* all pieces are between these */
+    volatile uint32_t fresh;    /* memps: counts up when list [fresh & 1] is ready */
+    volatile uint32_t flushed;  /* the module: this one is shown now */
     volatile uint32_t kept;     /* counts up as long as a memps looks after all this */
     volatile uint32_t menu;     /* memps: show it, and keep the controller for it */
     char     name[16];          /* what the system shall call the memory */

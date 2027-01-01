@@ -78,23 +78,23 @@ static size_t put(int pid, uint64_t addr, const uint8_t *buf, size_t len, const 
     }
     return done;
 }
-/* Much at once, into memory of our own in the game: each page is found anew, but what is there isn't compared. Less
- * than 8 KB in one go: from there on the kernel hands the pages over in another way, which this can't be used for. */
-size_t write_dmap_much(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
-    size_t done = 0;
-    uint64_t d = 0, cr3, phys = 0, left = 0;
+/* Much at once, into memory of our own in the game: what is there isn't compared. Less than 8 KB in one go: from
+ * there on the kernel hands the pages over in another way, which this can't be used for. */
+int write_dmap_parts(int pid, const part_of_t *p, int n, const char **why) {
+    uint64_t d = 0, cr3, page = 1, phys = 0, left = 0;
     *why = "no way found";
-    if (!dmap_find() || !(cr3 = tables_of(pid, &d)) || d != dmap) return 0;
-    while (done < len) {
-        uint64_t a = addr + done;
-        if (pages_find(entry_read, cr3, a, &phys, &left) != PAGES_OK) { *why = "a page isn't there"; break; }
-        uint64_t n = 0x4000 - (a & 0x3fff);
-        if (n > left) n = left;
-        if (n > len - done) n = len - done;
-        for (uint64_t k = 0; k < n; k += 4096) if (kernel_copyin(buf + done + k, dmap + phys + k, n - k < 4096 ? n - k : 4096) != 0) { *why = "the kernel refused"; return done + k; }
-        done += n;
+    if (!dmap_find() || !(cr3 = tables_of(pid, &d)) || d != dmap) return -1;
+    for (int i = 0; i < n; i++) for (uint32_t k = 0; k < p[i].len;) {
+        uint64_t a = p[i].to + k, c = p[i].len - k, in = a & 0xfff;
+        if (c > 0x1000 - in) c = 0x1000 - in;
+        if ((a & ~0xfffull) != page) { /* found anew for each page, not for each part */
+            page = a & ~0xfffull;
+            if (pages_find(entry_read, cr3, page, &phys, &left) != PAGES_OK || left < 0x1000) { *why = "a page isn't there"; return -1; }
+        }
+        if (kernel_copyin((const uint8_t *)p[i].from + k, dmap + phys + in, c) != 0) { *why = "the kernel refused"; return -1; }
+        k += (uint32_t)c;
     }
-    return done;
+    return 0;
 }
 size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 0); }
 size_t write_dmap_fixed(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 1); }

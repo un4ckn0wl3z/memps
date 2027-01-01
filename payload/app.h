@@ -46,7 +46,8 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
-size_t sys_write_much(int pid, uint64_t addr, const void *buf, size_t len); /* the same for a lot of plain data at once */
+typedef struct { uint64_t to; const void *from; uint32_t len; } part_of_t;
+int    sys_write_parts(int pid, const part_of_t *p, int n); /* the same for a lot of plain data at once, in order of address. 0, or -1 */
 size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len); /* code and constants */
 /* How it is written: see settings.c. */
 enum { W_AUTO, W_DMAP, W_PTRACE, W_MDBG, W_COUNT };

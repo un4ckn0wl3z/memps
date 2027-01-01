@@ -35,35 +35,40 @@ static int pad(int handle, void *data, int n) {
  * `up` to `down` what is free. */
 typedef struct { uint32_t *begin, *end, *up, *down; } list_t;
 #define DMA_DATA  0xc0055000u  /* 7 words: fill or copy, done by the command processor itself. No shader needed */
-#define DMA_FILL  0xc0300000u  /* wait until it is done; the source is a number; the target goes over the L2 cache */
-#define DMA_COPY  0xe0300000u  /* the same, from memory */
+#define DMA_FILL  0x40300000u  /* the source is a number; the target goes over the L2 cache */
+#define DMA_COPY  0x60300000u  /* the same, from memory */
+#define DMA_WAIT  0x80000000u  /* until it is done */
 #define CACHES    0x2d388      /* write back and forget, as the game itself asks for it */
+#define AT_ONCE   64
 
-/* The commands for our box, behind those that made the picture and before the one that shows it. So it is in every
- * picture from the start, and can't flicker. */
-static void draw(list_t *l, uint64_t screen, int menu) {
-    uint32_t rows = menu ? me->down : me->stripes, n = rows * 7;
+/* The commands for our box or menu, behind those that made the picture and before the one that shows it. So it is in
+ * every picture from the start, and can't flicker. */
+static void draw(list_t *l, uint64_t screen, const errand_t *e, uint32_t n, uint64_t from, uint64_t to) {
     void (*event)(list_t *, uint32_t, uint64_t) = (void (*)(list_t *, uint32_t, uint64_t))me->event;
+    void (*nop)(list_t *, uint32_t) = (void (*)(list_t *, uint32_t))me->nop;
     void (*acquire)(list_t *, uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t) = (void (*)(list_t *, uint32_t, uint32_t, uint32_t, uint64_t, uint64_t, uint32_t))me->acquire;
     event(l, 0xf, 0);  /* until all that is being drawn and computed is done */
     event(l, 0x10, 0);
     event(l, 7, 0);
     acquire(l, 0, 0, CACHES, screen, me->screen_bytes, 400);
-    if (menu) acquire(l, 0, 0, CACHES, me->sheet, (uint64_t)(me->across * me->down) << 16, 400);
-    /* The library makes room, for more memory as well if need be, and puts a command there that does nothing. Ours
-     * go in its place, but only if it is just what was asked for. */
-    ((void (*)(list_t *, uint32_t))me->nop)(l, n);
-    uint32_t *p = l->up - n;
-    if (p < l->begin || (p[0] >> 30) != 3 || (p[0] >> 8 & 0xff) != 0x10 || (p[0] >> 16 & 0x3fff) + 2 != n) { me->left_out++; return; }
-    for (uint32_t i = 0; i < rows; i++, p += 7) {
-        uint64_t to = screen + (menu ? me->place[i] : me->stripe[i].at), from = menu ? me->sheet + ((uint64_t)(i * me->across) << 16) : me->colour;
-        p[0] = DMA_DATA;
-        p[1] = menu ? DMA_COPY : DMA_FILL;
-        p[2] = (uint32_t)from;
-        p[3] = (uint32_t)(from >> 32);
-        p[4] = (uint32_t)to;
-        p[5] = (uint32_t)(to >> 32);
-        p[6] = menu ? me->across << 16 : me->stripe[i].bytes;
+    if (to > from) acquire(l, 0, 0, CACHES, from, to - from, 400);
+    for (uint32_t i = 0; i < n;) {
+        uint32_t k = n - i < AT_ONCE ? n - i : AT_ONCE, words = k * 7;
+        /* The library makes room, for more memory as well if need be, and puts a command there that does nothing. Ours
+         * go in its place, but only if it is just what was asked for. */
+        nop(l, words);
+        uint32_t *p = l->up - words;
+        if (p < l->begin || (p[0] >> 30) != 3 || (p[0] >> 8 & 0xff) != 0x10 || (p[0] >> 16 & 0x3fff) + 2 != words) { me->left_out++; break; }
+        for (; k; k--, i++, p += 7) {
+            uint64_t t = screen + e[i].to;
+            p[0] = DMA_DATA;
+            p[1] = (e[i].what & E_FILL ? DMA_FILL : DMA_COPY) | (e[i].what & E_SYNC || i + 1 == n ? DMA_WAIT : 0);
+            p[2] = (uint32_t)e[i].from;
+            p[3] = (uint32_t)(e[i].from >> 32);
+            p[4] = (uint32_t)t;
+            p[5] = (uint32_t)(t >> 32);
+            p[6] = e[i].what & E_BYTES;
+        }
     }
     acquire(l, 0, 0, CACHES, screen, me->screen_bytes, 400);
     me->drawn++;
@@ -74,21 +79,25 @@ static void *flip(list_t *l, uint32_t video, int index, uint32_t mode, int64_t a
     me->index = (uint32_t)index;
     me->frames++;
     if ((uint32_t)index < me->screens) {
-        if (me->menu && me->flushed && me->down <= STRIPES) draw(l, me->screen[index], 1);
-        else if (me->box && me->stripes && me->stripes <= STRIPES) draw(l, me->screen[index], 0);
+        uint32_t k = me->flushed;
+        if (me->menu && k) draw(l, me->screen[index], (const errand_t *)(uintptr_t)me->list[k & 1], me->count[k & 1], me->from, me->to);
+        else if (me->box && me->stripes && me->stripes <= STRIPES) {
+            errand_t e[STRIPES];
+            for (uint32_t i = 0; i < me->stripes; i++) { e[i].from = me->colour; e[i].to = me->stripe[i].at; e[i].what = me->stripe[i].bytes | E_FILL; }
+            draw(l, me->screen[index], e, me->stripes, 0, 0);
+        }
     }
     return ((void *(*)(list_t *, uint32_t, int, uint32_t, int64_t))me->flip_real)(l, video, index, mode, arg);
 }
 
 /* memps writes through the processor's cache, and the graphics chip doesn't look there. */
 static void flush(void) {
-    uint32_t now = me->fresh, tiles = me->across * me->down;
-    if (now == me->flushed || !me->sheet) return;
-    for (uint32_t i = 0; i < tiles && i < sizeof me->dirty; i++) {
-        if (!me->dirty[i]) continue;
-        me->dirty[i] = 0;
-        const char *t = (const char *)(uintptr_t)me->sheet + ((uint64_t)i << 16);
-        for (uint32_t k = 0; k < 0x10000; k += 64) __asm__ volatile("clflush %0" : : "m"(t[k]));
+    uint32_t now = me->fresh;
+    if (now == me->flushed) return;
+    const errand_t *e = (const errand_t *)(uintptr_t)me->list[now & 1];
+    for (uint32_t i = 0; i < me->count[now & 1]; i++) {
+        if (!(e[i].what & E_NEW)) continue;
+        for (uint64_t a = e[i].from & ~63ull, z = e[i].from + (e[i].what & E_BYTES); a < z; a += 64) __asm__ volatile("clflush %0" : : "m"(*(const char *)(uintptr_t)a));
     }
     __asm__ volatile("mfence" : : : "memory");
     me->flushed = now;
