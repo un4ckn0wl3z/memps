@@ -90,6 +90,29 @@ static void *flip(list_t *l, uint32_t video, int index, uint32_t mode, int64_t a
     return ((void *(*)(list_t *, uint32_t, int, uint32_t, int64_t))me->flip_real)(l, video, index, mode, arg);
 }
 
+/* In the place of sceVideoOutSubmitFlip, for games that come by here with a picture that is finished. */
+static int submit(int video, int index, uint32_t mode, int64_t arg) {
+    me->frames++;
+    if ((uint32_t)index < me->screens && me->row) {
+        uint32_t k = me->flushed, menu = me->menu && k && me->rows[k & 1];
+        me->index = (uint32_t)index;
+        if (menu || me->box) {
+            const uint32_t w = menu ? me->across : 512, h = menu ? me->down : 256;
+            char *to = (char *)(uintptr_t)me->screen[index] + (uint64_t)me->top * me->row + me->left * 4;
+            const char *from = (const char *)(uintptr_t)me->rows[k & 1];
+            for (uint32_t y = 0; y < h; y++, to += me->row) {
+                void *d = to;
+                uint64_t n = w / 2;
+                if (menu) { const void *s = from + (uint64_t)y * w * 4; __asm__ volatile("rep movsq" : "+D"(d), "+S"(s), "+c"(n) : : "memory"); }
+                else __asm__ volatile("rep stosq" : "+D"(d), "+c"(n) : "a"((uint64_t)me->colour << 32 | me->colour) : "memory");
+            }
+            __asm__ volatile("sfence" : : : "memory"); /* out of the processor before the picture is shown */
+            me->drawn++;
+        }
+    }
+    return ((int (*)(int, int, uint32_t, int64_t))me->flip_real)(video, index, mode, arg);
+}
+
 /* memps writes through the processor's cache, and the graphics chip doesn't look there. */
 static void flush(void) {
     uint32_t now = me->fresh;
@@ -116,6 +139,7 @@ __attribute__((visibility("default"))) int inside_start(inside_t *shared) {
     me = shared;
     me->pad = (uint64_t)(uintptr_t)pad;
     me->flip = (uint64_t)(uintptr_t)flip;
+    me->submit = (uint64_t)(uintptr_t)submit;
     me->error = pthread_create(&t, 0, life, 0);
     if (me->error) { me->state = INSIDE_FAILED; return me->error; }
     pthread_detach(t);

@@ -56,6 +56,8 @@ static int        started, pid;
 static atomic_int stop, is, beats, pads, buttons, frames, shown, box_on, drawn, left_out; /* beats, pads and frames: in a second */
 static uint64_t   screen[SCREENS];
 static int        screens, wide, high;
+static uint32_t   a_row;   /* bytes in a row of a screen that is nothing but rows, as in some PS4 games. 0: tiles */
+static int        bgra;    /* and there blue comes first */
 enum { M_OFF, M_READY, M_OPEN, M_FAILED };
 static atomic_int menu_want, menu_is;
 static char       title[100];
@@ -157,6 +159,70 @@ static void find_screens(void) {
     free(mods);
 }
 
+/* A PS4 game keeps what the graphics chip has to know of a picture it draws into as the chip's own registers: where it
+ * is, how wide and high, and in what order. There are two or three alike for its screens. */
+typedef struct { uint32_t at, pitch, slice, view, info, attrib; } target_t;
+static int like_target(const target_t *t, int *w, int *h) {
+    uint32_t x = ((t->pitch & 0x7ff) + 1) * 8, n = (t->slice & 0x3fffff) + 1;
+    if (t->at < 0x10000 || t->at >> 31 || t->pitch & ~0x7ff007ffu || t->slice >> 22 || t->view || t->info >> 28 || t->info & 0x83) return 0; /* the address is in units of 256 bytes */
+    for (size_t z = 0; z < sizeof SIZES / sizeof *SIZES; z++) if (x >= (uint32_t)SIZES[z].w && x < (uint32_t)SIZES[z].w + 128 && !(n * 64 % x)) {
+        uint32_t y = n * 64 / x;
+        if (y >= (uint32_t)SIZES[z].h && y < (uint32_t)SIZES[z].h + 72) { *w = SIZES[z].w; *h = SIZES[z].h; return (int)x; }
+    }
+    return 0;
+}
+/* May the processor write to all of it? The menu is put there by the game's own thread. */
+static int all_ours(const map_t *m, int n, uint64_t a, uint64_t end) {
+    for (int i = 0; i < n && a < end; i++) if (m[i].start <= a && m[i].end > a) { if ((m[i].prot & (MAP_R | MAP_W)) != (MAP_R | MAP_W)) return 0; a = m[i].end; }
+    return a >= end;
+}
+static void find_targets(void) {
+    enum { STEP = 1 << 20, FAR = 0x100, MORE = SCREENS * FAR };
+    int nm = 0, na = 0, told = 0;
+    mod_t *mods = mod_list(pid, &nm);
+    map_t *m = sys_maps(pid, &na);
+    uint8_t *b = malloc(STEP + MORE), *ok = malloc((STEP + MORE) / SYS_PAGE + 2);
+    for (int i = 0; mods && m && b && ok && i < nm; i++) {
+        if (strcmp(mods[i].name, "eboot.bin")) continue;
+        for (int k = 0; k < na; k++) {
+            uint64_t lo = m[k].start > mods[i].base ? m[k].start : mods[i].base, hi = m[k].end < mods[i].base + mods[i].size ? m[k].end : mods[i].base + mods[i].size;
+            if (!(m[k].prot & MAP_W) || m[k].prot & MAP_X) continue;
+            for (uint64_t a = lo; a < hi && !atomic_load(&stop); a += STEP) {
+                size_t len = hi - a < STEP + MORE ? (size_t)(hi - a) : STEP + MORE;
+                mem_read(pid, a, b, len, ok);
+                for (size_t q = 0; q + sizeof(target_t) <= len && q < STEP; q += 4) {
+                    target_t t, u;
+                    uint64_t at[SCREENS];
+                    int w, h, n = 1, points;
+                    size_t apart = 0;
+                    memcpy(&t, b + q, sizeof t);
+                    if (!(points = like_target(&t, &w, &h))) continue;
+                    const uint64_t row = (uint64_t)points * 4, whole = ((uint64_t)(t.slice & 0x3fffff) + 1) * 256;
+                    at[0] = (uint64_t)t.at << 8;
+                    for (size_t d = sizeof t; d <= FAR && !apart; d += 4) {
+                        if (q + d + sizeof u > len) break;
+                        memcpy(&u, b + q + d, sizeof u);
+                        if (!memcmp(&u.pitch, &t.pitch, sizeof t - 4) && (u.at > t.at ? u.at - t.at : t.at - u.at) >= whole >> 8) apart = d;
+                    }
+                    if (!apart) continue;
+                    for (; n < SCREENS && q + apart * (size_t)n + sizeof u <= len; n++) { memcpy(&u, b + q + apart * (size_t)n, sizeof u); if (u.at == t.at || memcmp(&u.pitch, &t.pitch, sizeof t - 4)) break; at[n] = (uint64_t)u.at << 8; }
+                    const uint32_t order = t.attrib & 31, kind = t.info >> 2 & 31, swap = t.info >> 11 & 3;
+                    int may = 1;
+                    for (int z = 0; z < n; z++) may &= all_ours(m, na, at[z], at[z] + row * (uint64_t)h);
+                    if (told++ < 8) app_log("overlay: %d pictures of %d x %d at %llx, as the chip is told of them at %llx: order %u, kind %u.%u%s", n, w, h, (unsigned long long)at[0], (unsigned long long)(a + q), order, kind, swap, may ? "" : ", not to be written to");
+                    if (!screens && may && order == 8 && kind == 10 && swap < 2) { memcpy(screen, at, sizeof at); screens = n; wide = w; high = h; a_row = (uint32_t)row; bgra = (int)swap; }
+                    q += apart * (size_t)n - 4;
+                }
+            }
+        }
+    }
+    free(ok);
+    free(b);
+    free(m);
+    free(mods);
+}
+static uint32_t in_order(uint32_t v) { return bgra ? (v & 0xff00ff00u) | (v >> 16 & 0xff) | (v & 0xff) << 16 : v; }
+
 /* Where a point lies in its tile: each bit of the place is made of these bits of x and y ("64KB_R_X", as the chip
  * has it for four bytes a point). The lowest two are within the point. */
 static uint32_t in_tile(uint32_t x, uint32_t y) {
@@ -171,6 +237,8 @@ char *overlay_picture(int deep, size_t *len) {
     pthread_mutex_lock(&lock);
     int w = wide, h = high, i = atomic_load(&shown), p = pid, yes = atomic_load(&is) == ON && screens > 0;
     uint64_t at = yes ? screen[i < screens ? i : 0] : 0;
+    uint32_t each = a_row;
+    int blue = bgra;
     pthread_mutex_unlock(&lock);
     if (!yes) return NULL;
     int ow = w / 4, oh = h / 4, row = (ow * 3 + 3) & ~3, across = (w + 127) / 128;
@@ -180,7 +248,11 @@ char *overlay_picture(int deep, size_t *len) {
     const uint32_t head[] = { (uint32_t)size, 0, 54, 40, (uint32_t)ow, (uint32_t)-oh, 1 | 24 << 16, 0, (uint32_t)(row * oh), 2835, 2835 };
     memcpy(out, "BM", 2);
     memcpy(out + 2, head, sizeof head);
-    for (int ty = 0; ty < (h + 127) / 128; ty++) for (int tx = 0; tx < across; tx++) {
+    if (each) for (int y = 0; y < h; y += 4) {
+        if (sys_read(p, at + (uint64_t)y * each, tile, (size_t)w * 4) != (size_t)w * 4) continue;
+        for (int x = 0; x < w; x += 4) { uint8_t *o = out + 54 + y / 4 * row + x / 4 * 3, *v = tile + x * 4; o[1] = v[1]; o[2] = v[blue ? 2 : 0]; o[0] = v[blue ? 0 : 2]; }
+    }
+    else for (int ty = 0; ty < (h + 127) / 128; ty++) for (int tx = 0; tx < across; tx++) {
         if (sys_read(p, at + ((uint64_t)(ty * across + tx) << 16), tile, 0x10000) != 0x10000) continue;
         for (int y = 0; y < 128 && ty * 128 + y < h; y += 4) for (int x = 0; x < 128 && tx * 128 + x < w; x += 4) {
             uint32_t v;
@@ -342,22 +414,37 @@ static void begin_picture(box_t *x, const inside_t *now) {
     inside_t s = { .name = "memps", .list = { now->list[0], now->list[1] } };
     int n = 0, row;
     say("looking for the game's screens");
-    find_screens();
+    a_row = 0;
+    bgra = 0;
+    memset(x->flip_slot, 0, sizeof x->flip_slot);
     x->flip_real = sys_symbol(pid, "sceAgcDcbSetFlip");
     s.nop = sys_symbol(pid, "sceAgcCbNop");
     s.event = sys_symbol(pid, "sceAgcDcbEventWrite");
     s.acquire = sys_symbol(pid, "sceAgcDcbAcquireMem");
     if (x->flip_real) n = find_slots(x->flip_real, x->flip_slot);
-    if (!n || !s.nop || !s.event || !s.acquire) { app_log("overlay: the game doesn't show its pictures by sceAgcDcbSetFlip, or not in a way that is known here"); memset(x->flip_slot, 0, sizeof x->flip_slot); return; }
+    if (n && s.nop && s.event && s.acquire) find_screens();
+    else if ((x->flip_real = sys_symbol(pid, "sceVideoOutSubmitFlip")) && (n = find_slots(x->flip_real, x->flip_slot))) { /* a PS4 game */
+        screens = wide = high = 0;
+        find_targets();
+        if (!screens) app_log("overlay: the game says by sceVideoOutSubmitFlip what to show, but no screens made of plain rows were found, so nothing can be shown or drawn");
+    } else {
+        static const char *const other[] = { "sceGnmSubmitAndFlipCommandBuffers", "sceGnmSubmitAndFlipCommandBuffersForWorkload" };
+        uint64_t f, at[SLOTS];
+        memset(x->flip_slot, 0, sizeof x->flip_slot);
+        for (int i = 0; i < 2; i++) if ((f = sys_symbol(pid, other[i])) && find_slots(f, at)) { find_targets(); screens = wide = high = 0; app_log("overlay: the game shows its pictures by %s. That isn't known here yet", other[i]); return; }
+        app_log("overlay: the game doesn't show its pictures in a way that is known here");
+        return;
+    }
     row = (wide + 127) / 128;
+    if (a_row) { s.row = a_row; s.left = s.top = 128; }
     memcpy(s.screen, screen, sizeof s.screen);
     s.screens = (uint32_t)screens;
     s.screen_bytes = bytes_of(wide, high);
-    s.colour = 0xff20a0ff; /* orange; the lowest byte is red */
-    if (screens) for (; s.stripes < 2; s.stripes++) { s.stripe[s.stripes].at = (uint32_t)(((int)s.stripes + 1) * row + 1) << 16; s.stripe[s.stripes].bytes = 4 << 16; } /* 512 x 256 points */
+    s.colour = in_order(0xff20a0ff); /* orange; the lowest byte is red */
+    if (screens && !a_row) for (; s.stripes < 2; s.stripes++) { s.stripe[s.stripes].at = (uint32_t)(((int)s.stripes + 1) * row + 1) << 16; s.stripe[s.stripes].bytes = 4 << 16; } /* 512 x 256 points */
     const size_t from = offsetof(inside_t, screen);
     if (put(INSIDE(flip_real), &x->flip_real, 8) || put(memory + from, (uint8_t *)&s + from, sizeof s - from)) { app_log("overlay: the module couldn't be told of the screens"); return; }
-    x->flip = now->flip;
+    x->flip = x->flip_real == sys_symbol(pid, "sceVideoOutSubmitFlip") ? now->submit : now->flip;
     if (put(BOX(flip), &x->flip, (2 + SLOTS) * 8)) return; /* so that a later memps can put it back */
     app_log("overlay: pictures, %d pointers, the first at %llx", n, (unsigned long long)x->flip_slot[0]);
     for (int i = 0; i < n; i++) if (sys_write_fixed(pid, x->flip_slot[i], &x->flip, 8) != 8) app_log("overlay: a pointer couldn't be led to the module");
@@ -476,6 +563,7 @@ static uint32_t    *drawing;  /* as menu.cpp makes it, row by row */
 static uint8_t     *tiles;    /* as it is in the game */
 static int          across, down;
 static uint32_t     fresh;
+static uint64_t     rows_at[2];
 static uint64_t     shared_list[2];
 static menu_item_t *item;
 static int          items;
@@ -578,6 +666,39 @@ static int menu_memory(box_t *x) {
     return -1;
 }
 
+/* Where the processor puts the menu in, any memory will do. Both pictures of it in one piece. */
+static int rows_memory(box_t *x, uint64_t len) {
+    uint64_t v, f = sys_symbol(pid, "mmap");
+    if (x->room[0].len >= len) return 0;
+    if (!f) { say("the game's mmap wasn't found"); return -1; }
+    if (call("asking for the menu's memory", f, (const uint64_t[6]){ 0, len, 3, 2 | (uint64_t)SYS_MAP_ANON, (uint64_t)-1, 0 }, 10, &v)) return -1;
+    if (v < 0x10000 || v >> 47 || v % SYS_PAGE) { say("the game has no %llu KB left for the menu (%llx)", (unsigned long long)(len >> 10), (unsigned long long)v); return -1; }
+    memset(x->room, 0, sizeof x->room);
+    return room_add(x, v, len, "plain");
+}
+/* Brings over what is new since this one of the two was written last. */
+static int rows_send(void) {
+    static part_of_t part[1024];
+    const size_t w = (size_t)across * 128, h = (size_t)down * 128;
+    const uint32_t next = fresh + 1;
+    const int k = next & 1;
+    uint32_t *now = (uint32_t *)(void *)tiles, *had = now + w * h * (size_t)(1 + k), *last = now + w * h * (size_t)(2 - k), done = 0;
+    int np = 0;
+    for (size_t i = 0; i < w * h; i++) now[i] = in_order(drawing[i]);
+    if (fresh && !memcmp(now, last, w * h * 4)) return 0;
+    for (size_t y = 0; y < h; y++) {
+        if (fresh > 1 && !memcmp(now + y * w, had + y * w, w * 4)) continue;
+        if (np && part[np - 1].to + part[np - 1].len == rows_at[k] + y * w * 4) part[np - 1].len += (uint32_t)(w * 4);
+        else if (np < 1024) part[np++] = (part_of_t){ rows_at[k] + y * w * 4, now + y * w, (uint32_t)(w * 4) };
+        else return -1;
+    }
+    for (int i = 0; i < 50 && !get(INSIDE(flushed), &done, 4) && done != fresh; i++) usleep(2000);
+    if (sys_write_parts(pid, part, np) || put4(INSIDE(fresh), next)) return -1;
+    memcpy(had, now, w * h * 4);
+    fresh = next;
+    return 0;
+}
+
 /* The pieces of the picture that aren't plain, each of `grain` bytes: 8 x 8 points or a few of those. */
 typedef struct { uint64_t hash; uint32_t last; } grain_t; /* last: the newest list that has it */
 static grain_t  *grains;
@@ -595,6 +716,7 @@ static int menu_send(const box_t *x) {
     static uint64_t hash[sizeof where / sizeof *where];
     static errand_t list[ERRANDS];
     static part_of_t part[sizeof where / sizeof *where];
+    if (a_row) return rows_send();
     const int w = across * 128;
     const uint32_t all = (uint32_t)((size_t)(across * down) << 16) / grain, words = grain / 4, next = fresh + 1;
     uint32_t np = 0, n = 0, done = 0;
@@ -677,6 +799,20 @@ static int menu_ready(box_t *x) {
     across = (8 * high + 1080) / 2160 < 4 ? 4 : (8 * high + 1080) / 2160;
     down = (9 * high + 1080) / 2160 < 5 ? 5 : (9 * high + 1080) / 2160;
     if (!screens || (wide + 127) / 128 < across + 2) return -1;
+    if (a_row) {
+        const size_t one_ = (size_t)(across * down) << 16;
+        if (rows_memory(x, (2 * one_ + SYS_PAGE - 1) & ~(uint64_t)(SYS_PAGE - 1))) return -1;
+        free(drawing); free(tiles);
+        drawing = malloc(one_);
+        tiles = calloc(3, one_); /* as it is now, and what is in each of the two */
+        if (!item) item = malloc(ITEMS * sizeof *item);
+        if (!drawing || !tiles || !item) { say("no memory for the menu"); return -1; }
+        fresh = 0;
+        rows_at[0] = x->room[0].at;
+        rows_at[1] = rows_at[0] + one_;
+        const uint32_t size[2] = { (uint32_t)across * 128, (uint32_t)down * 128 }, none[2] = { 0, 0 };
+        return put(INSIDE(rows), rows_at, 16) || put(INSIDE(across), size, 8) || put(INSIDE(count), none, 8) || put4(INSIDE(fresh), 0) || put4(INSIDE(flushed), 0);
+    }
     if (menu_memory(x)) return -1;
     uint64_t room = room_of(x), lo = ~0ull, hi = 0;
     grain = room >= 2048 * KB ? 1024 : room >= 1280 * KB ? 512 : 256;

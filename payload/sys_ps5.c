@@ -410,7 +410,7 @@ int sys_pause(int pid, int on) {
 const int SYS_MAP_ANON = 0x1000;
 
 uint64_t sys_symbol(int pid, const char *name) {
-    static const char *const libs[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libScePad.sprx", "libSceVideoOut.sprx", "libSceAgc.sprx", "libSceLibcInternal.sprx" };
+    static const char *const libs[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libScePad.sprx", "libSceVideoOut.sprx", "libSceAgc.sprx", "libSceGnmDriver.sprx", "libSceGnmDriverForNeoMode.sprx", "libSceLibcInternal.sprx" };
     uint64_t at = 0;
     for (size_t i = 0; i < sizeof libs / sizeof *libs && !at; i++) {
         uint32_t h = 0;

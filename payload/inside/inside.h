@@ -48,4 +48,11 @@ typedef struct {
     volatile uint32_t kept;     /* counts up as long as a memps looks after all this */
     volatile uint32_t menu;     /* memps: show it, and keep the controller for it */
     char     name[16];          /* what the system shall call the memory */
+
+    /* A game for the PS4 that waits for the graphics chip itself and then only says which screen to show, and whose
+     * screens are plain rows of points: here the processor puts the menu in, and nothing else is needed. */
+    uint64_t submit;            /* the module: for sceVideoOutSubmitFlip, which is flip_real then */
+    uint64_t rows[2];           /* the menu as it is, one picture after the other; which one: flushed & 1 */
+    uint32_t row;               /* bytes from one row of the screen to the next. 0: not such a game */
+    uint32_t left, top, across, down; /* where it goes, and how big it is, in points */
 } inside_t;

@@ -169,7 +169,29 @@ API int sceKernelMapDirectMemory(void **v, size_t n, int rights, int b, int64_t 
 API int sceKernelReleaseDirectMemory(int64_t at, size_t n) { (void)at; direct += (int64_t)n; return 0; }
 API int sceKernelAvailableFlexibleMemorySize(size_t *n) { *n = 1 << 20; return 0; }
 API int sceKernelMapNamedFlexibleMemory(void **v, size_t n, int rights, int b, const char *name) { (void)v; (void)n; (void)rights; (void)b; (void)name; return (int)0x80020016; }
+/* As a PS4 game does it with PS4=1: two screens of plain rows, blue first, which the chip is told of in its own numbers.
+ * The game waits for the chip itself and then only says which one to show. */
+typedef struct { uint32_t at, pitch, slice, view, info, attrib, size, more[4]; } target_t;
+static volatile target_t targets[3];
+static volatile int last_shown;
+API int sceVideoOutSubmitFlip(int video, int i, uint32_t mode, int64_t a) { (void)mode; (void)a; last_shown = video == 7 ? i : -1; return 0; }
+static int (*volatile submitted)(int, int, uint32_t, int64_t);
+static void ps4(void) {
+    const size_t n = 1920 * 1080 * 4;
+    uint8_t *m = mmap((void *)0x212c14000, 2 * n + 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    uint32_t *fresh_one = malloc(n);
+    if (m == MAP_FAILED || !fresh_one) return;
+    for (int i = 0; i < 2; i++) { targets[i].at = (uint32_t)((uint64_t)(uintptr_t)(m + (size_t)i * 0x7ee000) >> 8); targets[i].pitch = 0xff000ef; targets[i].slice = 0x7e8f; targets[i].info = 0x2a828; targets[i].attrib = 0x108; targets[i].size = 1080 << 16 | 1920; }
+    for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) fresh_one[y * 1920 + x] = 0xff000000u | (x / 8) << 16 | (y / 5) << 8;
+    submitted = sceVideoOutSubmitFlip;
+    for (int i = 0;; i ^= 1) {
+        memcpy(m + (size_t)i * 0x7ee000, fresh_one, n);
+        submitted(7, i, 1, 0);
+        usleep(16000);
+    }
+}
 static void *picture(void *a) {
+    if (getenv("PS4")) { finished = NULL; ps4(); return NULL; }
     if (getenv("DIRECT_KB")) direct = atoll(getenv("DIRECT_KB")) * 1024;
     if (getenv("SCREEN")) { sw = 3840; sh = 2160; }
     (void)a;

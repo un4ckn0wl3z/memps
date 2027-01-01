@@ -398,7 +398,9 @@ As trainers on a PC have it: **L1 and the touchpad** open a menu drawn over the 
 
 On the Trainer page it is one button, **Menu in the game**, and a look at the picture once for each game.
 
-**Which games?** Nothing in it is made for one game: memps looks for everything anew each time. It needs a PS5 game that shows its pictures by `sceAgcDcbSetFlip`, in screens of four bytes a point that aren't compressed, from 1280 × 720 to 3840 × 2160. Where that isn't so, memps says it and draws nothing. In a game with HDR the colours of the menu are wrong for now. PS4 games work in another way and have no menu yet. Tried in one game so far.
+**Which games?** Nothing in it is made for one game: memps looks for everything anew each time. It needs a PS5 game that shows its pictures by `sceAgcDcbSetFlip`, in screens of four bytes a point that aren't compressed, from 1280 × 720 to 3840 × 2160. Where that isn't so, memps says it and draws nothing. In a game with HDR the colours of the menu are wrong for now. Tried in one PS5 game so far.
+
+**PS4 games**, as played on a PS5, show their pictures in another way. New, and not tried on a console yet: games that wait for the graphics chip themselves and then call `sceVideoOutSubmitFlip`, with screens that are plain rows of points, such as Hotline Miami. There the processor puts the menu into the finished picture, and no memory of the graphics chip is needed. Most big PS4 games use `sceGnmSubmitAndFlipCommandBuffers` and screens in tiles. They have no menu yet; the Log says so, and what it found.
 
 <details><summary>How it works</summary>
 
@@ -451,6 +453,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
 - **The menu over the game** is new in 0.12. It has been used in one PS5 game on 14.42, in memps and as a trainer: no flicker, no picture left out, and the same pictures a second as before. That game had 1 MB left for it, and it took 0.9. Other games aren't tried yet; the Log says how much one has. A wrong command can hang the graphics chip, and the game or the console with it. Save first.
+- **The menu over PS4 games** is new in 0.14 and not tried on a console yet, and only for the kind of game that is named above. Save first.
 - **Places** is new in 0.13. With the game's own function it works in one PS5 game on 14.42, over long ways too, in a trainer, and after starting the game anew. Writing the numbers back isn't tried on a console yet. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
