@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
@@ -390,6 +391,41 @@ int sys_pause(int pid, int on) {
     int rc = kill(pid, on ? SIGSTOP : SIGCONT);
     if (!on) app_continue(pid);
     if (rc == 0) paused_pid = on ? pid : 0;
+    pthread_mutex_unlock(&identity);
+    return rc;
+}
+
+/* ---------- code of our own in the game, see overlay.c ---------- */
+
+const int SYS_MAP_ANON = 0x1000;
+
+uint64_t sys_symbol(int pid, const char *name) {
+    static const char *const libs[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libScePad.sprx", "libSceVideoOut.sprx", "libSceLibcInternal.sprx" };
+    uint64_t at = 0;
+    for (size_t i = 0; i < sizeof libs / sizeof *libs && !at; i++) {
+        uint32_t h = 0;
+        pthread_mutex_lock(&identity);
+        if (kernel_dynlib_handle(pid, libs[i], &h) == 0) at = (uint64_t)kernel_dynlib_dlsym(pid, h, name);
+        pthread_mutex_unlock(&identity);
+    }
+    return at >> 47 ? 0 : at;
+}
+
+/* A game may not ask for memory that runs, so the kernel's note about this piece of memory is changed. The list
+ * of these notes is the game's own and changes while it runs; so it is stopped for that moment, by a signal and
+ * not as a debugger. */
+int sys_runnable(int pid, uint64_t a, size_t len) {
+    const int rw = PROT_READ | PROT_WRITE;
+    int rc = -1;
+    pthread_mutex_lock(&identity);
+    int was = paused_pid == pid;
+    if (was || kill(pid, SIGSTOP) == 0) {
+        if (!was) usleep(20 * 1000);
+        int p = kernel_get_vmem_protection(pid, (intptr_t)a, len);
+        if (p > 0 && (p & rw) == rw && kernel_mprotect(pid, (intptr_t)a, len, p | PROT_EXEC) == 0 && kernel_get_vmem_protection(pid, (intptr_t)a, len) == (p | PROT_EXEC)) rc = 0;
+        else app_log("overlay: the memory at %llx can't be made to run (it is %d)", (unsigned long long)a, p);
+        if (!was) kill(pid, SIGCONT);
+    }
     pthread_mutex_unlock(&identity);
     return rc;
 }

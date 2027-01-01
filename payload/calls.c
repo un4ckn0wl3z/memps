@@ -85,64 +85,107 @@ static void uses(void *me, uint64_t a, const uint8_t *b, size_t n, size_t own, s
 
 static size_t write_data(int pid, uint64_t a, const void *b, size_t n) { size_t w = sys_write(pid, a, b, n); return w == n ? w : sys_write_fixed(pid, a, b, n); }
 
-/* Sets ring and slots. */
-static int find_room(int pid, uint64_t a, char *err, size_t cap) {
+/* The last page of the variables of the module with a in it, into b. From *top to *end nothing is used by its code.
+ * *exact: the module itself says so; otherwise the last thing used may be the beginning of something longer. */
+static int tail(int pid, uint64_t a, uint8_t *b, uint64_t *top, uint64_t *end, int *exact, char *err, size_t cap) {
+    static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
     static int      was;         /* the search through the code is only done once for a game */
     static uint64_t was_end, was_last;
     int n = 0, nm = 0;
     mod_t *mods = mod_list(pid, &nm);
     const mod_t *m = mods ? mod_in(mods, nm, a) : NULL;
     map_t *maps = sys_maps(pid, &n);
-    uint64_t end = 0, top;
-    uint8_t *b = malloc(SYS_PAGE);
-    int rc = -1, exact = 0;
-    snprintf(err, cap, "this game leaves no free memory next to its variables, so calls can't be written down");
-    if (!m || m->system || !maps || !b) goto out;
+    int rc = -1;
+    *end = 0;
+    *exact = 0;
+    snprintf(err, cap, "this game leaves no free memory next to its variables");
+    pthread_mutex_lock(&once);
+    if (!m || m->system || !maps) goto out;
     if ((m->base + m->size) % SYS_PAGE) { /* it says itself where it ends */
-        exact = 1;
-        top = m->base + m->size;
-        end = (top + SYS_PAGE - 1) / SYS_PAGE * SYS_PAGE;
+        *exact = 1;
+        *top = m->base + m->size;
+        *end = (*top + SYS_PAGE - 1) / SYS_PAGE * SYS_PAGE;
         int ok = 0;
-        for (int i = 0; i < n; i++) ok |= maps[i].start < end && maps[i].end >= end && maps[i].prot & MAP_W;
+        for (int i = 0; i < n; i++) ok |= maps[i].start < *end && maps[i].end >= *end && maps[i].prot & MAP_W;
         if (!ok) goto out;
     } else {
         for (int i = 0; i < n; i++) if (maps[i].prot & MAP_W && !(maps[i].prot & MAP_X) && maps[i].end > m->base && maps[i].start < m->base + m->size) {
             uint64_t e = maps[i].end < m->base + m->size ? maps[i].end : m->base + m->size;
-            if (e > end) end = e;
+            if (e > *end) *end = e;
         }
-        if (!end) goto out;
-        top = end - SYS_PAGE;
+        if (!*end) goto out;
+        *top = *end - SYS_PAGE;
     }
-    if (sys_read(pid, end - SYS_PAGE, b, SYS_PAGE) != SYS_PAGE) goto out;
-    for (int k = MOST; k >= 4; k /= 2) { /* one from before: the same place again */
-        size_t size = HEAD + (size_t)k * ENTRY;
-        if (size < SYS_PAGE && !memcmp(b + SYS_PAGE - size + 16, MARK, sizeof MARK)) { ring = end - size; slots = k; rc = 0; goto out; }
-    }
-    if (was != pid || was_end != end) {
+    if (sys_read(pid, *end - SYS_PAGE, b, SYS_PAGE) != SYS_PAGE) goto out;
+    if (was != pid || was_end != *end) {
         used_t u[SWEEPERS];
         void *me[SWEEPERS];
         atomic_int no = 0;
         atomic_ullong d, t;
-        for (int i = 0; i < SWEEPERS; i++) { u[i] = (used_t){ end - SYS_PAGE, end, 0 }; me[i] = &u[i]; }
+        for (int i = 0; i < SWEEPERS; i++) { u[i] = (used_t){ *end - SYS_PAGE, *end, 0 }; me[i] = &u[i]; }
         const char *bad = code_sweep(pid, 1, uses, me, &no, &d, &t);
         if (bad) { snprintf(err, cap, "%s", bad); goto out; }
         was = pid;
-        was_end = end;
+        was_end = *end;
         was_last = 0;
         for (int i = 0; i < SWEEPERS; i++) if (u[i].last > was_last) was_last = u[i].last;
-        app_log("calls: the game's variables are used up to %llx, the page ends at %llx", (unsigned long long)was_last, (unsigned long long)end);
+        app_log("room: the game's variables are used up to %llx, the page ends at %llx", (unsigned long long)was_last, (unsigned long long)*end);
     }
-    if (was_last + 64 > top) top = was_last + 64;
-    size_t z = 0;
-    while (z < SYS_PAGE && !b[SYS_PAGE - 1 - z]) z++;
-    if (end - z > top) top = end - z;
-    size_t free_bytes = exact ? end - top : (end - top) / 4 * 3; /* the last one used may be the beginning of something longer */
-    for (int k = MOST; k >= 4 && rc; k /= 2) if (HEAD + (size_t)k * ENTRY <= free_bytes) { slots = k; ring = end - HEAD - (uint64_t)k * ENTRY; rc = 0; }
+    if (was_last + 64 > *top) *top = was_last + 64;
+    rc = 0;
 out:
-    free(b);
+    pthread_mutex_unlock(&once);
     free(maps);
     free(mods);
     return rc;
+}
+/* How many bytes before `end` are zero and may be taken. */
+static size_t zeros(const uint8_t *b, uint64_t top, uint64_t end, uint64_t page_end, int exact) {
+    size_t z = 0, at = (size_t)(SYS_PAGE - (page_end - end));
+    while (z < at && !b[at - 1 - z]) z++;
+    if (end - z > top) top = end - z;
+    return end <= top ? 0 : exact ? end - top : (end - top) / 4 * 3;
+}
+/* A ring of an earlier time in this page: how many entries, or 0. */
+static int ring_in(const uint8_t *b) {
+    for (int k = MOST; k >= 4; k /= 2) {
+        size_t size = HEAD + (size_t)k * ENTRY;
+        if (size < SYS_PAGE && !memcmp(b + SYS_PAGE - size + 16, MARK, sizeof MARK)) return k;
+    }
+    return 0;
+}
+
+/* Sets ring and slots. */
+static int find_room(int pid, uint64_t a, char *err, size_t cap) {
+    uint8_t *b = malloc(SYS_PAGE);
+    uint64_t top, end;
+    int exact, k, rc = -1;
+    if (b && tail(pid, a, b, &top, &end, &exact, err, cap) == 0) {
+        snprintf(err, cap, "this game leaves no free memory next to its variables, so calls can't be written down");
+        size_t free_bytes = zeros(b, top, end, end, exact);
+        if ((k = ring_in(b))) { slots = k; ring = end - HEAD - (uint64_t)k * ENTRY; rc = 0; } /* the same place again */
+        for (k = MOST; k >= 4 && rc; k /= 2) if (HEAD + (size_t)k * ENTRY <= free_bytes) { slots = k; ring = end - HEAD - (uint64_t)k * ENTRY; rc = 0; }
+    }
+    free(b);
+    return rc;
+}
+
+/* A smaller place of the same kind for overlay.c, as far from the end as it goes, so that the ring still finds room
+ * behind it. One that begins with this mark is taken again. */
+uint64_t calls_box(int pid, uint64_t a, size_t size, const char mark[16], char *err, size_t cap) {
+    uint8_t *b = malloc(SYS_PAGE);
+    uint64_t top, end, at = 0;
+    int exact;
+    if (b && tail(pid, a, b, &top, &end, &exact, err, cap) == 0) {
+        for (size_t i = 0; !at && i + size <= SYS_PAGE; i += 64) if (!memcmp(b + i, mark, 16)) at = end - SYS_PAGE + i;
+        int k = ring_in(b);
+        uint64_t to = k ? end - HEAD - (uint64_t)k * ENTRY : end;
+        size_t room = zeros(b, top, to, end, exact), most = HEAD + MOST * ENTRY + size + 64;
+        if (!at && room >= size + 64) at = (to - (!k && room > most ? most : room) + 63) & ~63ull;
+        if (!at) snprintf(err, cap, "this game leaves no free memory next to its variables");
+    }
+    free(b);
+    return at;
 }
 
 /* ---------- the code ---------- */

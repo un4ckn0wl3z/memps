@@ -37,7 +37,7 @@ typedef struct { int level; char pad[52]; player_t *player; } world_t;
 
 /* A payload has no image that the system knows of, so this tells memps what is static here:
  * one pointer, that leads to the player over a second one. */
-static struct { char mark[16]; void *start, *end; world_t *volatile world; } image __attribute__((aligned(16))) = { "\1memps:image", 0, 0, 0 };
+static struct { char mark[16]; void *start, *end; world_t *volatile world; uint64_t spare; } image __attribute__((aligned(16))) = { "\1memps:image", 0, 0, 0, 0 };
 #define world  (image.world)
 #define player (world->player)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -80,6 +80,21 @@ static void fresh(void) {
     if (!world) return;
     player = p;
     if (old) { memset(old, 0, sizeof *old); free((char *)old - (1 << 15)); }
+}
+
+/* A game asks for the controller all the time, over a pointer that the system fills in. memps' code for the menu over
+ * the game gets in there. */
+#ifdef PS5
+int scePadReadState(int handle, void *data);
+#else
+__attribute__((visibility("default"))) int scePadReadState(int handle, void *data) { (void)handle; memset(data, 0, 120); *(uint32_t *)data = 0x4000 | 0x400; return 0; } /* Cross and L1 */
+#endif
+static int (*volatile ask)(int, void *) = scePadReadState;
+static void *pad(void *a) {
+    static uint8_t data[1024];
+    (void)a;
+    for (;;) { ask(-1, data); usleep(8000); }
+    return NULL;
 }
 
 static void *tick(void *a) { /* stamina comes back by itself */
@@ -157,6 +172,7 @@ int main(void) {
     hello();
     pthread_t t;
     pthread_create(&t, NULL, tick, NULL);
+    pthread_create(&t, NULL, pad, NULL);
     for (;;) {
         int fd = accept(ls, NULL, NULL);
         if (fd < 0) { usleep(200 * 1000); continue; }

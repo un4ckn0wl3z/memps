@@ -158,6 +158,7 @@ static int current(void) {
 /* With the lock held. */
 static void let_go(void) {
     if (game.pid) app_log(sys_alive(game.pid) ? "%s is let go" : "%s has ended", *game.title_id ? game.title_id : game.name);
+    overlay_end();
     record_end();
     calls_end();
     buddy_end();
@@ -706,6 +707,13 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/overlay")) {
+        size_t n = 0;
+        char *b = overlay_json(&n);
+        if (b) reply(q, 200, "application/json", b, n); else reply_text(q, 500, "no memory");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/buddy")) {
         size_t n;
         char *b = buddy_json(&n);
@@ -799,6 +807,8 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
         if (!strncmp(p, "/api/cheats/", 12)) { cheats(q, p + 12); return; }
+        if (!strcmp(p, "/api/overlay/start")) { char err[200]; if (overlay_start(current(), err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/overlay/stop")) { overlay_stop(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/buddy/", 11)) { buddy(q, p + 11); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
         if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }

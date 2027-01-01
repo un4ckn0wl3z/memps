@@ -14,3 +14,5 @@ typedef struct { uint64_t a; int len; uint8_t was[PIECE_LONG], now[PIECE_LONG]; 
  * is the place itself, or -1. At most `most` of them; one
  * behind the last function may be `longest` bytes long. */
 int hook_plan(int pid, uint64_t a, const char *how, const uint8_t *own, int nown, int keep, const asm_t *code, int ncode, int raw, int (*taken)(uint64_t from, uint64_t to), piece_t *out, int most, int longest, char *err, size_t cap);
+/* Room for so many bytes behind the last function of the game, or 0. */
+uint64_t hook_room(int pid, int need, int (*taken)(uint64_t from, uint64_t to));

@@ -7,3 +7,4 @@ payload/build-*/
 payload/trainer-host
 !kb/lab/minigame.elf
 kb/scripts/native
+payload/inside/inside.so

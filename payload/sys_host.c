@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <elf.h>
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -175,3 +176,43 @@ static size_t put_fixed(int pid, uint64_t addr, const void *buf, size_t len) {
     return n;
 }
 int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }
+
+/* ---------- code of our own in the game ---------- */
+
+const int SYS_MAP_ANON = 0x20;
+
+/* From the program itself and its libraries. */
+uint64_t sys_symbol(int pid, const char *name) {
+    char p[64], l[4400], last[4400] = "";
+    uint64_t at = 0;
+    snprintf(p, sizeof p, "/proc/%d/maps", pid);
+    FILE *m = fopen(p, "r");
+    while (m && !at && fgets(l, sizeof l, m)) {
+        unsigned long base;
+        l[strcspn(l, "\n")] = 0;
+        char *path = strchr(l, '/');
+        if (!path || !strcmp(path, last) || sscanf(l, "%lx", &base) != 1) continue;
+        snprintf(last, sizeof last, "%s", path);
+        FILE *f = fopen(path, "rb");
+        Elf64_Ehdr e;
+        if (f && fread(&e, sizeof e, 1, f) == 1 && !memcmp(e.e_ident, ELFMAG, 4)) {
+            for (int i = 0; i < e.e_shnum && !at; i++) {
+                Elf64_Shdr s, t;
+                if (fseek(f, (long)e.e_shoff + i * (long)sizeof s, SEEK_SET) || fread(&s, sizeof s, 1, f) != 1 || s.sh_type != SHT_DYNSYM) continue;
+                if (fseek(f, (long)e.e_shoff + s.sh_link * (long)sizeof t, SEEK_SET) || fread(&t, sizeof t, 1, f) != 1) continue;
+                Elf64_Sym *y = malloc(s.sh_size);
+                char *names = malloc(t.sh_size + 1);
+                if (y && names && !fseek(f, (long)s.sh_offset, SEEK_SET) && fread(y, 1, s.sh_size, f) == s.sh_size && !fseek(f, (long)t.sh_offset, SEEK_SET) && fread(names, 1, t.sh_size, f) == t.sh_size) {
+                    names[t.sh_size] = 0;
+                    for (size_t k = 0; k < s.sh_size / sizeof *y && !at; k++) if (y[k].st_value && ELF64_ST_TYPE(y[k].st_info) == STT_FUNC && y[k].st_name < t.sh_size && !strcmp(names + y[k].st_name, name)) at = (e.e_type == ET_DYN ? base : 0) + y[k].st_value;
+                }
+                free(y);
+                free(names);
+            }
+        }
+        if (f) fclose(f);
+    }
+    if (m) fclose(m);
+    return at;
+}
+int sys_runnable(int pid, uint64_t a, size_t len) { (void)pid; (void)a; (void)len; return 1; }

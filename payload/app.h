@@ -61,6 +61,9 @@ mod_t *sys_mods(int pid, int *n);          /* what is loaded, the game itself as
 void   sys_version(const char *title_id, char out[17]);     /* "01.05", or "" */
 int    sys_pause(int pid, int on);         /* 0, or -1 */
 long long sys_free_bytes(const char *path);
+extern const int SYS_MAP_ANON;             /* the flag of the game's own mmap */
+uint64_t sys_symbol(int pid, const char *name); /* a function of the system's libraries in the game, or 0 */
+int    sys_runnable(int pid, uint64_t a, size_t len); /* memory that the game was given may also be run. 0, -1, or 1: the game can ask for it itself */
 
 /* ---- settings.c: kept in /data/memps/settings.txt ---- */
 void   settings_load(void);
@@ -169,6 +172,14 @@ void   calls_end(void);                              /* waits for it, takes the 
 char  *calls_json(int n, uint64_t only, size_t *len);
 int    calls_told(uint64_t f, int arg, uint64_t *out, int max); /* the last numbers in one argument (0, 1 xmm; 4 to 9 rdi to r9), when f is what was looked at */
 
+uint64_t calls_box(int pid, uint64_t a, size_t size, const char mark[16], char *err, size_t cap); /* free memory next to the game's variables */
+
+/* ---- overlay.c: code of our own that lives in the game ---- */
+int    overlay_start(int pid, char *err, size_t cap);
+void   overlay_stop(void);                           /* only says so */
+void   overlay_end(void);                            /* and waits for it */
+char  *overlay_json(size_t *len);
+
 /* ---- buddy_game.c: which code changes a kept value ---- */
 int    buddy_start(int pid, int id, char *err, size_t cap);
 void   buddy_cancel(void);
@@ -247,4 +258,4 @@ char  *table_json(size_t *len);
 size_t json_str(char *out, size_t cap, const char *s);
 
 /* ---- page.S ---- */
-extern const char page_start[], page_end[], trainer_page[], trainer_page_end[], trainer_elf[], trainer_elf_end[];
+extern const char page_start[], page_end[], trainer_page[], trainer_page_end[], trainer_elf[], trainer_elf_end[], inside_elf[], inside_elf_end[], gate_code[], gate_code_end[], gate_fill[];

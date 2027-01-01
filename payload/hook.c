@@ -338,6 +338,15 @@ static int behind(int pid, const mod_t *in, int need, int (*taken)(uint64_t, uin
     return found;
 }
 
+uint64_t hook_room(int pid, int need, int (*taken)(uint64_t, uint64_t)) {
+    int n = 0;
+    mod_t *m = mod_list(pid, &n);
+    gap_t g = { 0 };
+    for (int i = 0; m && i < n && !g.a; i++) if (!strcmp(m[i].name, "eboot.bin")) behind(pid, &m[i], need, taken, &g);
+    free(m);
+    return g.a;
+}
+
 /* Does an instruction begin at i? What looks like a jump may be the inside of something else. Decoding falls
  * into step after a few instructions wherever one begins, so begin at 16 places before it; if only one of them
  * gets to i, say yes. */

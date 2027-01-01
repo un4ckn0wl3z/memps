@@ -33,9 +33,11 @@ jobs:
           sudo /usr/bin/python3 tests/e2e.py
           python3 tests/asm.py
           sudo /usr/bin/python3 tests/buddy.py
+          sudo /usr/bin/python3 tests/overlay.py
           python3 -m venv /tmp/kb && /tmp/kb/bin/pip install -q -r kb/requirements.txt && /tmp/kb/bin/python tests/kb.py
           sudo HOST_FLAGS="-fsanitize=address,undefined -Wno-format-overflow" /usr/bin/python3 tests/e2e.py
           sudo /usr/bin/python3 tests/buddy.py
+          sudo /usr/bin/python3 tests/overlay.py
       - name: PS5
         run: |
           git clone -q https://github.com/ps5-payload-dev/sdk /tmp/sdk && git -C /tmp/sdk checkout -q "$SDK_COMMIT"

@@ -45,7 +45,7 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
 </head>
 <body>
 <header><h1>memps</h1><div id="game" class="d">No game chosen</div>
-<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="cheb" title="Cheat files: .json, .shn, .mc4">Cheats</button><button id="codeb" hidden>Code</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
+<button id="pause" hidden>Pause game</button><button id="leave" hidden>Other game</button><button id="cheb" title="Cheat files: .json, .shn, .mc4">Cheats</button><button id="codeb" hidden>Code</button><button id="insb" hidden title="memps' own code inside the game. An experiment">In the game</button><a class="btn" id="trb" href="/trainer" title="Only the switches, made for a phone">Trainer</a><button id="setb">Settings</button><button id="logb">Log</button></header>
 <main>
 <div id="anew" role="alert" hidden><b>Close the game and start it anew.</b> Who writes has stopped it as a debugger. It may freeze, load nothing more, or behave oddly from now on. What was found stays right.</div>
 <div id="say" hidden><span class="grow"></span><button class="s" id="sayx">Close</button></div>
@@ -130,6 +130,10 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
   <p class="d">Numbers are in hex. Read along follows pointers inside the game: a register that holds something else can crash it.</p></details>
   <div class="row"><button class="p" id="calg">Start</button><span id="calm" class="d" role="status"></span></div></form>
  <div style="overflow-x:auto"><table id="calt"><thead><tr><th>Called from</th><th>Times</th><th>Last with</th></tr></thead><tbody></tbody></table></div></section>
+<section id="ins" class="wide" hidden><div class="row"><h2 class="grow">In the game <span class="d">experiment</span></h2><button class="s" id="insx">Close</button></div>
+ <p class="d">Puts a small piece of memps into the game itself: the first step to a menu drawn over the game. There is no menu yet. It shows whether our code runs in there and sees the controller. No HEN is needed for it, no file, and the game isn't stopped as by a debugger.</p>
+ <div class="alert"><b>Save first.</b> The game may crash. Keep it in the foreground, not in the console's own menu, while it is put in.</div>
+ <div class="row"><button class="p" id="insg">Put it in</button><span id="insm" class="grow" role="status"></span></div><p id="insi" hidden></p></section>
 <section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
  <div style="overflow-x:auto"><table id="pl"><thead><tr><th>On</th><th>Name</th><th>Place</th><th>Before</th><th>With the change</th><th></th></tr></thead><tbody></tbody></table></div>
  <p class="d">Nothing here is switched on by itself. All of it is undone when you choose another game or stop memps.</p></section>
@@ -198,11 +202,12 @@ async function show(st) {
   $('game').textContent = !on ? 'No game chosen' : (st.title_id ? st.title_id + ' · ' : '') + st.name + (st.alive ? st.paused ? ' · paused' : '' : ' · not running any more') + (on && st.alive && st.code !== 'unknown' ? ' · code: ' + st.code : '');
   $('game').title = st.code === 'readable' ? 'The game\'s own code can be read, so it isn\'t execute-only.' : st.code === 'locked' ? 'The game\'s own code is execute-only. Its data can be changed as usual.' : '';
   $('codeb').hidden = !(on && st.alive && st.code !== 'unknown'); if ($('codeb').hidden || cv && cv.pid !== st.pid) { $('code').hidden = true; cv = null; cPast = []; fFrom = 0; $('fm').textContent = ''; $('fn').hidden = true; $('fl').tBodies[0].replaceChildren(); }
+  $('insb').hidden = !on || !st.alive;
   $('game').className = on && !st.alive ? 'b' : on ? '' : 'd';
   $('pick').hidden = on; $('scan').hidden = $('tab').hidden = !on; $('pause').hidden = !on || !st.alive; $('leave').hidden = !on;
   $('pause').textContent = st.paused ? 'Let it run' : 'Pause game';
   if (!on && !$('che').hidden) await cheatsNow();
-  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('bud').hidden = $('ov').hidden = $('cal').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
+  if (!on) $('mem').hidden = $('wat').hidden = $('chg').hidden = $('wy').hidden = $('bud').hidden = $('ov').hidden = $('cal').hidden = $('ins').hidden = true; else if (st.alive) { await changes(); if (!$('wat').hidden && watching) await writers(); }
   $('type').disabled = $('al').disabled = sc.there || sc.busy;
   if (sc.there) { $('type').value = sc.type; $('al').checked = sc.aligned; }
   if (!sc.busy) ops();
@@ -214,7 +219,7 @@ async function show(st) {
   const key = st.pid + '|' + sc.scans + '|' + sc.count + '|' + sc.busy;
   if (key !== seen) { if (!sc.busy) from = 0; seen = key; }
   if (!on && near) closeNear();
-  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('bud').hidden) await budNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
+  if (on) { if (!sc.busy) await results(); await kept(); if (!$('mem').hidden) await hex(); if (!$('wy').hidden) await waysNow(); if (!$('bud').hidden) await budNow(); if (!$('ins').hidden) await insNow(); if (st.recording && !ovWas) $('ov').hidden = false; ovWas = st.recording; if (!$('ov').hidden) await ovNow(); if (st.calls && st.calls !== calWas) $('cal').hidden = false; if (!$('cal').hidden) await callsNow(); else calWas = st.calls; if (!$('che').hidden) await cheatsNow(); if (!$('share').hidden && shKey !== shareKey()) await shareList(true); }
 }
 
 const picked = {}; /* types chosen in the results, by address */
@@ -793,6 +798,15 @@ $('ovg').onclick = act(async () => {
   await api('/api/record/start', { values: l.map(r => r.type + ' ' + (r.way || r.a).replace(/ /g, '') + ' ' + (r.label || '').replace(/[;\r\n]/g, ' ')).join('\n'), seconds: $('ovs').value }); await ovNow();
 });
 $('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' }); await ovNow(); });
+
+/* memps' own code inside the game */
+async function insNow() {
+  const o = await api('/api/overlay'), on = o.state === 'on'; $('insg').textContent = o.state === 'off' ? 'Put it in' : 'Take it out'; $('insg').className = o.state === 'off' ? 'p' : ''; $('insg').disabled = o.state === 'stopping'; $('insg').dataset.do = o.state === 'off' ? 'start' : 'stop';
+  $('insm').textContent = o.said ? o.said[0].toUpperCase() + o.said.slice(1) + (o.state === 'starting' ? '…' : '.') : ''; $('insi').hidden = !on;
+  if (on) $('insi').replaceChildren(o.beats ? 'Our thread came by ' + o.beats + ' times in the last second, and the game asked for the controller ' + o.pads + ' times.' : 'The game stands still just now.', el('br'), 'Held now: ', el('b', {}, o.buttons.join(' + ') || 'nothing'));
+}
+$('insb').onclick = act(async () => { $('ins').hidden = !$('ins').hidden; if (!$('ins').hidden) { await insNow(); $('ins').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('insx').onclick = () => $('ins').hidden = true;
+$('insg').onclick = act(async () => { await api('/api/overlay/' + $('insg').dataset.do, {}); await insNow(); });
 
 /* Which functions change a kept value */
 let budKey = '', budAll = false; const budHow = new Map();
