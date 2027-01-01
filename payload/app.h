@@ -179,6 +179,8 @@ int    overlay_start(int pid, char *err, size_t cap);
 void   overlay_stop(void);                           /* only says so */
 void   overlay_end(void);                            /* and waits for it */
 char  *overlay_json(size_t *len);
+char  *overlay_picture(int deep, size_t *len);      /* a BMP of what the game shows; free it; NULL: nothing to see */
+int    overlay_box(int on, char *err, size_t cap);   /* a coloured box over the game */
 
 /* ---- buddy_game.c: which code changes a kept value ---- */
 int    buddy_start(int pid, int id, char *err, size_t cap);

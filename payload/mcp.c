@@ -137,7 +137,7 @@ static const tool_t TOOLS[] = {
     { "logged_calls", 0, 0, ONCE, "/api/calls", "", "What was written down: callers, by where each call goes back to (the call is right before it), with the last call of each, and the last rows: [back to, ms, registers in the order of fields]. asked: it still waits for the user to press Start.",
       { { "rows", "n", "integer", 0, "How many of the last rows; 100 if left out, up to 1000" }, { "only_caller", "only", "string", 0, "Only rows that go back to this address (back_to, in hex)" } } },
     { "list_cheats", 0, 0, ONCE, "/api/cheats", "", "The cheats that the user has opened from files of other tools, with the places they change. Where someone else's cheat for the same game goes shows which code matters. why: the reason that one can't be switched on; on: it is on now. Only the user switches them.", { { 0 } } },
-    { "inside", 0, 0, ONCE, "/api/overlay", "", "Whether memps' own code runs in the game, which a menu over the game will need. beats: how often its thread came by in the last second; pads: how often the game asked for the controller; buttons: held now. Only the user puts it in and takes it out.", { { 0 } } },
+    { "inside", 0, 0, ONCE, "/api/overlay", "", "Whether memps' own code runs in the game, which a menu over the game will need. beats: how often its thread came by in the last second; pads: how often the game asked for the controller; buttons: held now; frames: pictures the game finished in the last second; screens: how many it draws into in turn; drawn: pictures our box went into. Only the user puts it in and takes it out.", { { 0 } } },
     { "log", 0, 0, ONCE, "/api/log", "", "What memps has done, with errors.", { { 0 } } },
 };
 #define NTOOLS ((int)(sizeof TOOLS / sizeof *TOOLS))

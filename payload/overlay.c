@@ -31,7 +31,7 @@
 enum { PLAIN = 1, GLOB_DAT = 6, JUMP_SLOT = 7, RELATIVE = 8 };
 #define SLOTS 4
 #define SHARED 0x1000 /* bytes at the start of our memory for inside_t, before the module */
-static const char MARK[16] = "memps:inside:1";
+static const char MARK[16] = "memps:inside:2";
 
 typedef struct {
     char     mark[16];
@@ -39,6 +39,7 @@ typedef struct {
     uint64_t next;                   /* where the game goes on */
     uint64_t fn, arg[6], result;
     uint64_t gate, real, slot[SLOTS];
+    uint64_t flip, flip_real, flip_slot[SLOTS]; /* where the game says that a picture is finished: straight into the module */
     uint64_t mem, size;              /* what the game was given */
     uint64_t scrap, end;
 } box_t;
@@ -48,7 +49,9 @@ enum { OFF, STARTING, ON, STOPPING };
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER, one = PTHREAD_MUTEX_INITIALIZER; /* one: starting and ending */
 static pthread_t  worker;
 static int        started, pid;
-static atomic_int stop, is, beats, pads, buttons; /* the two in the middle: in a second */
+static atomic_int stop, is, beats, pads, buttons, frames, shown, box_on, drawn, left_out; /* beats, pads and frames: in a second */
+static uint64_t   screen[SCREENS];
+static int        screens, wide, high;
 static char       said[300], through[40];
 static uint64_t   box_at, memory;
 
@@ -99,6 +102,102 @@ static int find_slots(uint64_t fn, uint64_t *out) {
     free(m);
     free(mods);
     return n;
+}
+
+/* ---------- the game's screens ---------- */
+
+/* A game draws into one of two or three screens while another is shown. It has told the system where they are in a
+ * list: for each an address, and three numbers that are 0 when the picture isn't compressed. That list is still there.
+ * A screen is made of tiles of 128 x 128 points and 64 KB, in rows, and the next one mostly follows right behind. */
+static const struct { int w, h; } SIZES[] = { { 3840, 2160 }, { 3200, 1800 }, { 2880, 1620 }, { 2560, 1440 }, { 1920, 1080 }, { 1280, 720 } };
+static uint64_t bytes_of(int w, int h) { return (uint64_t)((w + 127) / 128) * (uint64_t)((h + 127) / 128) << 16; }
+static int like_screen(const uint64_t e[4]) { return e[0] >> 32 && !(e[0] >> 47) && !(e[0] & 0xffff) && !e[1] && !e[2] && !e[3]; }
+
+static void find_screens(void) {
+    enum { STEP = 1 << 20, MORE = SCREENS * 32 };
+    int nm = 0, na = 0, found = 0;
+    mod_t *mods = mod_list(pid, &nm);
+    map_t *m = sys_maps(pid, &na);
+    uint8_t *b = malloc(STEP + MORE), *ok = malloc((STEP + MORE) / SYS_PAGE + 2), c;
+    screens = wide = high = 0;
+    for (int i = 0; mods && m && b && ok && i < nm; i++) {
+        if (strcmp(mods[i].name, "eboot.bin")) continue;
+        for (int k = 0; k < na; k++) {
+            uint64_t lo = m[k].start > mods[i].base ? m[k].start : mods[i].base, hi = m[k].end < mods[i].base + mods[i].size ? m[k].end : mods[i].base + mods[i].size;
+            if (!(m[k].prot & MAP_W) || m[k].prot & MAP_X) continue;
+            for (uint64_t a = lo; a < hi && !atomic_load(&stop); a += STEP) {
+                size_t len = hi - a < STEP + MORE ? (size_t)(hi - a) : STEP + MORE;
+                mem_read(pid, a, b, len, ok);
+                for (size_t q = 0; q + 64 <= len && q < STEP; q += 8) {
+                    uint64_t e[4], at[SCREENS];
+                    int n = 0, size = -1;
+                    while (n < SCREENS && q + (size_t)n * 32 + 32 <= len) { memcpy(e, b + q + n * 32, 32); if (!like_screen(e)) break; at[n++] = e[0]; }
+                    if (n < 2) continue;
+                    uint64_t d = at[1] > at[0] ? at[1] - at[0] : at[0] - at[1];
+                    for (size_t z = 0; z < sizeof SIZES / sizeof *SIZES && size < 0; z++) { uint64_t y = bytes_of(SIZES[z].w, SIZES[z].h); if (d == y || d == ((y + 0x1fffff) & ~0x1fffffull)) size = (int)z; }
+                    for (int z = 0; z < n && size >= 0; z++) if (get(at[z], &c, 1) || get(at[z] + bytes_of(SIZES[size].w, SIZES[size].h) - 1, &c, 1)) size = -1;
+                    if (size < 0) continue;
+                    if (!found++) { memcpy(screen, at, sizeof at); screens = n; wide = SIZES[size].w; high = SIZES[size].h; }
+                    app_log("overlay: %d screens of %d x %d at %llx, from a list at %llx", n, SIZES[size].w, SIZES[size].h, (unsigned long long)at[0], (unsigned long long)(a + q));
+                }
+            }
+        }
+    }
+    if (!found) app_log("overlay: no list of screens was found, so nothing can be shown or drawn");
+    free(ok);
+    free(b);
+    free(m);
+    free(mods);
+}
+
+/* Where a point lies in its tile: each bit of the place is made of these bits of x and y ("64KB_R_X", as the chip
+ * has it for four bytes a point). The lowest two are within the point. */
+static uint32_t in_tile(uint32_t x, uint32_t y) {
+    static const uint8_t X[] = { 0, 0, 1, 2, 0, 0, 0, 4, 8, 16, 64, 32, 0, 16, 0, 64 }, Y[] = { 0, 0, 0, 0, 1, 2, 4, 0, 8, 16, 32, 64, 8, 0, 64, 0 };
+    uint32_t at = 0;
+    for (int i = 2; i < 16; i++) at |= (uint32_t)(!!(x & X[i]) ^ !!(y & Y[i])) << i;
+    return at;
+}
+
+/* What the game has shown last, every fourth point each way, as a BMP. Only reads. deep: 10 bits a colour (HDR). */
+char *overlay_picture(int deep, size_t *len) {
+    pthread_mutex_lock(&lock);
+    int w = wide, h = high, i = atomic_load(&shown), p = pid, yes = atomic_load(&is) == ON && screens > 0;
+    uint64_t at = yes ? screen[i < screens ? i : 0] : 0;
+    pthread_mutex_unlock(&lock);
+    if (!yes) return NULL;
+    int ow = w / 4, oh = h / 4, row = (ow * 3 + 3) & ~3, across = (w + 127) / 128;
+    size_t size = 54 + (size_t)row * (size_t)oh;
+    uint8_t *out = calloc(1, size), *tile = malloc(0x10000);
+    if (!out || !tile) { free(out); free(tile); return NULL; }
+    const uint32_t head[] = { (uint32_t)size, 0, 54, 40, (uint32_t)ow, (uint32_t)-oh, 1 | 24 << 16, 0, (uint32_t)(row * oh), 2835, 2835 };
+    memcpy(out, "BM", 2);
+    memcpy(out + 2, head, sizeof head);
+    for (int ty = 0; ty < (h + 127) / 128; ty++) for (int tx = 0; tx < across; tx++) {
+        if (sys_read(p, at + ((uint64_t)(ty * across + tx) << 16), tile, 0x10000) != 0x10000) continue;
+        for (int y = 0; y < 128 && ty * 128 + y < h; y += 4) for (int x = 0; x < 128 && tx * 128 + x < w; x += 4) {
+            uint32_t v;
+            memcpy(&v, tile + in_tile((uint32_t)x, (uint32_t)y), 4);
+            uint8_t *o = out + 54 + (ty * 128 + y) / 4 * row + (tx * 128 + x) / 4 * 3;
+            if (deep) { o[2] = (uint8_t)(v >> 2); o[1] = (uint8_t)(v >> 12); o[0] = (uint8_t)(v >> 22); } else { o[2] = (uint8_t)v; o[1] = (uint8_t)(v >> 8); o[0] = (uint8_t)(v >> 16); }
+        }
+    }
+    free(tile);
+    *len = size;
+    return (char *)out;
+}
+
+/* A box in every picture from now on, or no longer. */
+int overlay_box(int on, char *err, size_t cap) {
+    int rc = -1;
+    pthread_mutex_lock(&lock);
+    if (atomic_load(&is) != ON) snprintf(err, cap, "put it in first");
+    else if (on && !screens) snprintf(err, cap, "the game's screens weren't found, see the Log");
+    else if (on && !atomic_load(&frames)) snprintf(err, cap, "the game's pictures don't come by here; it may show them in another way");
+    else if (put4(INSIDE(box), on ? 1 : 0)) snprintf(err, cap, "the game's memory can't be written to");
+    else { rc = 0; atomic_store(&box_on, on); app_log("overlay: box %s", on ? "on" : "off"); }
+    pthread_mutex_unlock(&lock);
+    return rc;
 }
 
 /* ---------- errands ---------- */
@@ -176,6 +275,11 @@ static int undo(box_t *x) {
     uint32_t s = INSIDE_NEW;
     int stuck = 0;
     if (!box_at || !x->real || !sys_alive(pid)) return 0;
+    if (memory) put4(INSIDE(box), 0);
+    for (int i = 0; i < SLOTS; i++) {
+        uint64_t v = 0;
+        if (x->flip_slot[i] && !get(x->flip_slot[i], &v, 8) && v == x->flip && sys_write_fixed(pid, x->flip_slot[i], &x->flip_real, 8) != 8) say("the pointer at %llx couldn't be put back", (unsigned long long)x->flip_slot[i]);
+    }
     put(BOX(next), &x->real, 8);
     for (int i = 0; i < SLOTS; i++) {
         uint64_t v = 0;
@@ -188,6 +292,32 @@ static int undo(box_t *x) {
     }
     usleep(100 * 1000);
     return stuck;
+}
+
+/* The way of each finished picture goes through the module, too. Without it the rest still works. */
+static void begin_picture(box_t *x, const inside_t *now) {
+    inside_t s = { 0 };
+    int n = 0, across;
+    say("looking for the game's screens");
+    find_screens();
+    x->flip_real = sys_symbol(pid, "sceAgcDcbSetFlip");
+    s.nop = sys_symbol(pid, "sceAgcCbNop");
+    s.event = sys_symbol(pid, "sceAgcDcbEventWrite");
+    s.acquire = sys_symbol(pid, "sceAgcDcbAcquireMem");
+    if (x->flip_real) n = find_slots(x->flip_real, x->flip_slot);
+    if (!n || !s.nop || !s.event || !s.acquire) { app_log("overlay: the game doesn't show its pictures by sceAgcDcbSetFlip, or not in a way that is known here"); memset(x->flip_slot, 0, sizeof x->flip_slot); return; }
+    across = (wide + 127) / 128;
+    memcpy(s.screen, screen, sizeof s.screen);
+    s.screens = (uint32_t)screens;
+    s.screen_bytes = bytes_of(wide, high);
+    s.colour = 0xff20a0ff; /* orange; the lowest byte is red */
+    if (screens) for (; s.stripes < 2; s.stripes++) { s.stripe[s.stripes].at = (uint32_t)(((int)s.stripes + 1) * across + 1) << 16; s.stripe[s.stripes].bytes = 4 << 16; } /* 512 x 256 points */
+    const size_t from = offsetof(inside_t, screen);
+    if (put(INSIDE(flip_real), &x->flip_real, 8) || put(memory + from, (uint8_t *)&s + from, sizeof s - from)) { app_log("overlay: the module couldn't be told of the screens"); return; }
+    x->flip = now->flip;
+    if (put(BOX(flip), &x->flip, (2 + SLOTS) * 8)) return; /* so that a later memps can put it back */
+    app_log("overlay: pictures, %d pointers, the first at %llx", n, (unsigned long long)x->flip_slot[0]);
+    for (int i = 0; i < n; i++) if (sys_write_fixed(pid, x->flip_slot[i], &x->flip, 8) != 8) app_log("overlay: a pointer couldn't be led to the module");
 }
 
 static int begin(box_t *x) {
@@ -233,6 +363,7 @@ static int begin(box_t *x) {
     }
     memcpy(x->mark, MARK, 16);
     memcpy(x->slot, slot, sizeof slot);
+    memset(x->flip_slot, 0, sizeof x->flip_slot);
     x->state = x->count = 0;
     x->next = x->real = real;
     x->end = 1;
@@ -282,6 +413,7 @@ static int begin(box_t *x) {
     for (int i = 0; i < 100 && !get(memory, &shared, sizeof shared) && !shared.beats; i++) usleep(20 * 1000);
     if (!shared.beats || !shared.pad) { say("the module's thread doesn't run"); return -1; }
     if (put(BOX(next), &shared.pad, 8)) { say("the controller couldn't be led through the module"); return -1; }
+    begin_picture(x, &shared);
     return 0;
 }
 
@@ -300,10 +432,14 @@ static void *run(void *a) {
             usleep(50 * 1000);
             if (get(memory, &s, sizeof s)) break;
             atomic_store(&buttons, (int)s.buttons);
+            atomic_store(&shown, (int)s.index);
+            atomic_store(&drawn, (int)s.drawn);
+            atomic_store(&left_out, (int)s.left_out);
             int64_t n = now_ms();
             if (n - t < 1000) continue;
             atomic_store(&beats, (int)((int64_t)(s.beats - was.beats) * 1000 / (n - t)));
             atomic_store(&pads, (int)((int64_t)(s.pads - was.pads) * 1000 / (n - t)));
+            atomic_store(&frames, (int)((int64_t)(s.frames - was.frames) * 1000 / (n - t)));
             was = s;
             t = n;
         }
@@ -318,6 +454,10 @@ static void *run(void *a) {
     atomic_store(&beats, 0);
     atomic_store(&pads, 0);
     atomic_store(&buttons, 0);
+    atomic_store(&frames, 0);
+    atomic_store(&box_on, 0);
+    atomic_store(&drawn, 0);
+    atomic_store(&left_out, 0);
     atomic_store(&is, OFF);
     return NULL;
 }
@@ -332,6 +472,7 @@ int overlay_start(int p, char *err, size_t cap) {
         if (started) pthread_join(worker, NULL);
         pid = p;
         box_at = memory = 0;
+        screens = wide = high = 0;
         atomic_store(&stop, 0);
         atomic_store(&is, STARTING);
         started = pthread_create(&worker, NULL, run, NULL) == 0;
@@ -360,7 +501,8 @@ char *overlay_json(size_t *len) {
     uint32_t b = (uint32_t)atomic_load(&buttons);
     pthread_mutex_lock(&lock);
     json_str(s, sizeof s, said);
-    int n = snprintf(out, 2048, "{\"state\":\"%s\",\"said\":\"%s\",\"through\":\"%s\",\"beats\":%d,\"pads\":%d,\"memory\":\"%llx\",\"buttons\":[", words[atomic_load(&is)], s, through, atomic_load(&beats), atomic_load(&pads), (unsigned long long)memory), k = 0;
+    int n = snprintf(out, 2048, "{\"state\":\"%s\",\"said\":\"%s\",\"through\":\"%s\",\"beats\":%d,\"pads\":%d,\"memory\":\"%llx\",\"frames\":%d,\"screens\":%d,\"width\":%d,\"height\":%d,\"box\":%s,\"drawn\":%d,\"left_out\":%d,\"buttons\":[", words[atomic_load(&is)], s, through, atomic_load(&beats), atomic_load(&pads), (unsigned long long)memory,
+                     atomic_load(&frames), screens, wide, high, atomic_load(&box_on) ? "true" : "false", atomic_load(&drawn), atomic_load(&left_out)), k = 0;
     pthread_mutex_unlock(&lock);
     for (size_t i = 0; i < sizeof B / sizeof *B; i++) if (b & B[i].bit) n += snprintf(out + n, 2048 - (size_t)n, "%s\"%s\"", k++ ? "," : "", B[i].name);
     n += snprintf(out + n, 2048 - (size_t)n, "]}");

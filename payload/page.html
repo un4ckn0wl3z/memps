@@ -131,9 +131,11 @@ pre{margin:10px 0 0;overflow:auto;line-height:1.55}pre .z{color:#5b6473}pre .h{c
   <div class="row"><button class="p" id="calg">Start</button><span id="calm" class="d" role="status"></span></div></form>
  <div style="overflow-x:auto"><table id="calt"><thead><tr><th>Called from</th><th>Times</th><th>Last with</th></tr></thead><tbody></tbody></table></div></section>
 <section id="ins" class="wide" hidden><div class="row"><h2 class="grow">In the game <span class="d">experiment</span></h2><button class="s" id="insx">Close</button></div>
- <p class="d">Puts a small piece of memps into the game itself: the first step to a menu drawn over the game. There is no menu yet. It shows whether our code runs in there and sees the controller. No HEN is needed for it, no file, and the game isn't stopped as by a debugger.</p>
+ <p class="d">Puts a small piece of memps into the game itself: the first step to a menu drawn over the game. There is no menu yet, only a coloured box to try it. No HEN is needed for it, no file, and the game isn't stopped as by a debugger.</p>
  <div class="alert"><b>Save first.</b> The game may crash. Keep it in the foreground, not in the console's own menu, while it is put in.</div>
- <div class="row"><button class="p" id="insg">Put it in</button><span id="insm" class="grow" role="status"></span></div><p id="insi" hidden></p></section>
+ <div class="row"><button class="p" id="insg">Put it in</button><span id="insm" class="grow" role="status"></span></div><p id="insi" hidden></p>
+ <div id="insp" hidden><p id="inss"></p><div class="row" style="flex-wrap:wrap"><button id="insf">Show the picture</button><label><input type="checkbox" id="insd"> HDR (10 bit)</label><button id="insk" disabled>Draw a box</button><span id="insn" class="d" role="status"></span></div>
+  <p class="d">First look at the picture: it only reads. If it is the game's, whole and sharp, memps knows where the screen is, and the box can be drawn. If it is scrambled, don't draw.</p><img id="insq" alt="What the game shows" hidden style="width:100%;border-radius:8px;margin-top:8px"></div></section>
 <section id="chg" class="wide" hidden><div class="row"><h2 class="grow">Changes to the code</h2></div>
  <div style="overflow-x:auto"><table id="pl"><thead><tr><th>On</th><th>Name</th><th>Place</th><th>Before</th><th>With the change</th><th></th></tr></thead><tbody></tbody></table></div>
  <p class="d">Nothing here is switched on by itself. All of it is undone when you choose another game or stop memps.</p></section>
@@ -802,9 +804,16 @@ $('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' })
 /* memps' own code inside the game */
 async function insNow() {
   const o = await api('/api/overlay'), on = o.state === 'on'; $('insg').textContent = o.state === 'off' ? 'Put it in' : 'Take it out'; $('insg').className = o.state === 'off' ? 'p' : ''; $('insg').disabled = o.state === 'stopping'; $('insg').dataset.do = o.state === 'off' ? 'start' : 'stop';
-  $('insm').textContent = o.said ? o.said[0].toUpperCase() + o.said.slice(1) + (o.state === 'starting' ? '…' : '.') : ''; $('insi').hidden = !on;
+  $('insm').textContent = o.said ? o.said[0].toUpperCase() + o.said.slice(1) + (o.state === 'starting' ? '…' : '.') : ''; $('insi').hidden = $('insp').hidden = !on; if (!on) { $('insq').hidden = true; $('insk').disabled = true; }
   if (on) $('insi').replaceChildren(o.beats ? 'Our thread came by ' + o.beats + ' times in the last second, and the game asked for the controller ' + o.pads + ' times.' : 'The game stands still just now.', el('br'), 'Held now: ', el('b', {}, o.buttons.join(' + ') || 'nothing'));
+  if (!on) return;
+  $('inss').textContent = (o.screens ? o.screens + ' screens of ' + o.width + ' × ' + o.height + '. ' : 'The game\'s screens weren\'t found; the Log says more. ') + (o.frames ? 'The game finished ' + o.frames + ' pictures in the last second.' : 'No picture has come by yet.');
+  $('insf').disabled = !o.screens; $('insk').textContent = o.box ? 'Take the box away' : 'Draw a box'; $('insk').dataset.on = o.box ? 0 : 1; if (o.box) $('insk').disabled = false;
+  $('insn').textContent = o.drawn || o.left_out ? 'In ' + N.format(o.drawn) + ' pictures' + (o.left_out ? ', left out of ' + N.format(o.left_out) : '') + '.' : '';
 }
+const insShot = act(async () => { const a = await fetch('/api/overlay/picture?deep=' + ($('insd').checked ? 1 : 0)); if (!a.ok) throw Error(await a.text()); URL.revokeObjectURL($('insq').src); $('insq').src = URL.createObjectURL(await a.blob()); $('insq').hidden = false; $('insk').disabled = false; });
+$('insf').onclick = insShot; $('insd').onchange = e => { if (!$('insq').hidden) insShot(e); };
+$('insk').onclick = act(async () => { await api('/api/overlay/box', { on: $('insk').dataset.on }); await insNow(); });
 $('insb').onclick = act(async () => { $('ins').hidden = !$('ins').hidden; if (!$('ins').hidden) { await insNow(); $('ins').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('insx').onclick = () => $('ins').hidden = true;
 $('insg').onclick = act(async () => { await api('/api/overlay/' + $('insg').dataset.do, {}); await insNow(); });
 

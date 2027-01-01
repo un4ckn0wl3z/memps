@@ -91,11 +91,47 @@ __attribute__((visibility("default"))) int scePadReadState(int handle, void *dat
 #endif
 static int (*volatile ask)(int, void *) = scePadReadState;
 static void *pad(void *a) {
-    static uint8_t data[1024];
     (void)a;
+    uint8_t *data = calloc(1, 1024);
     for (;;) { ask(-1, data); usleep(8000); }
     return NULL;
 }
+
+#ifndef PS5
+/* A graphics chip that only knows how to fill, and two screens of 1920 x 1080 in tiles, as a PS5 game has them. */
+#include <sys/mman.h>
+#define API __attribute__((visibility("default")))
+typedef struct { uint32_t *begin, *end, *up, *down; } list_t;
+#define SCREEN (15 * 9 * 65536)
+static volatile struct { uint8_t *at; uint64_t no[3]; } shown[3]; /* the third stays empty: the end of the list */
+API void sceAgcCbNop(list_t *l, uint32_t n) { *l->up = 0xc0001000u | (n - 2) << 16; l->up += n; }
+API void sceAgcDcbEventWrite(list_t *l, uint32_t what, uint64_t a) { (void)a; l->up[0] = 0xc0004600u; l->up[1] = what; l->up += 2; }
+API void sceAgcDcbAcquireMem(list_t *l, uint32_t a, uint32_t b, uint32_t c, uint64_t at, uint64_t n, uint32_t d) { (void)a; (void)b; (void)c; (void)at; (void)n; (void)d; memset(l->up, 0, 32); l->up[0] = 0xc0065800u; l->up += 8; }
+API void *sceAgcDcbSetFlip(list_t *l, uint32_t video, int i, uint32_t mode, int64_t a) { (void)video; (void)mode; (void)a; *l->up++ = 0xc0001000u; *l->up++ = (uint32_t)i; return l->up; }
+static void *(*volatile finished)(list_t *, uint32_t, int, uint32_t, int64_t) = sceAgcDcbSetFlip;
+/* x / 8 in red, y / 5 in green */
+static void paint(uint8_t *s) {
+    for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) {
+        uint32_t u = x & 127, v = y & 127, in = (u & 3) << 2 | (v & 7) << 4 | (u >> 2 & 1) << 7 | ((u ^ v) >> 3 & 3) << 8 | (u >> 6 ^ (v >> 5 & 1)) << 10 | ((u >> 5 & 1) ^ v >> 6) << 11 | (v >> 3 & 1) << 12 | (u >> 4 & 1) << 13 | (v >> 6) << 14 | (u >> 6) << 15;
+        uint32_t c = 0xff000000u | (y / 5) << 8 | x / 8;
+        memcpy(s + ((uint64_t)(y / 128 * 15 + x / 128) << 16) + in, &c, 4);
+    }
+}
+static void *picture(void *a) {
+    (void)a;
+    uint32_t *words = calloc(4096, 4);
+    uint8_t *m = mmap(NULL, 2 * SCREEN + 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    m = (uint8_t *)(((uintptr_t)m + 65535) & ~(uintptr_t)65535);
+    for (int i = 0; i < 2; i++) paint(shown[i].at = m + i * SCREEN);
+    for (int i = 0;; i ^= 1) {
+        list_t l = { words, words + 4096, words, words + 4096 };
+        finished(&l, 1, i, 1, 0);
+        for (uint32_t *p = words; p < l.up; p += (p[0] >> 16 & 0x3fff) + 2) if ((p[0] >> 8 & 0xff) == 0x50) { uint32_t *o = (uint32_t *)((uintptr_t)p[5] << 32 | p[4]); for (uint32_t k = 0; k < p[6] / 4; k++) o[k] = p[2]; }
+        usleep(16000);
+    }
+    return NULL;
+}
+#endif
 
 static void *tick(void *a) { /* stamina comes back by itself */
     (void)a;
@@ -173,6 +209,9 @@ int main(void) {
     pthread_t t;
     pthread_create(&t, NULL, tick, NULL);
     pthread_create(&t, NULL, pad, NULL);
+#ifndef PS5
+    pthread_create(&t, NULL, picture, NULL);
+#endif
     for (;;) {
         int fd = accept(ls, NULL, NULL);
         if (fd < 0) { usleep(200 * 1000); continue; }

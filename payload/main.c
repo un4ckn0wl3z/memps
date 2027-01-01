@@ -707,6 +707,13 @@ static void route(req_t *q) {
         free(b);
         return;
     }
+    if (get && !strcmp(p, "/api/overlay/picture")) {
+        size_t n = 0;
+        char *b = overlay_picture(form_int(q->query, "deep", 0), &n);
+        if (b) reply(q, 200, "image/bmp", b, n); else reply_text(q, 404, "the game's screens weren't found");
+        free(b);
+        return;
+    }
     if (get && !strcmp(p, "/api/overlay")) {
         size_t n = 0;
         char *b = overlay_json(&n);
@@ -808,6 +815,7 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
         if (!strncmp(p, "/api/cheats/", 12)) { cheats(q, p + 12); return; }
         if (!strcmp(p, "/api/overlay/start")) { char err[200]; if (overlay_start(current(), err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/overlay/box")) { char err[200]; if (overlay_box(form_int(q->body, "on", 0), err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/overlay/stop")) { overlay_stop(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/buddy/", 11)) { buddy(q, p + 11); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }

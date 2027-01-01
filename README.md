@@ -372,12 +372,14 @@ A trainer is a program with all rights on the console, like any payload. Take on
 
 ## In the game (experiment)
 
-The first step to a menu drawn over the game, as trainers on a PC have. **There is no menu yet**: this only shows whether memps' own code can live in your game and see the controller. It needs no HEN, no plugin and no file, and doesn't attach as a debugger.
+The first steps to a menu drawn over the game, as trainers on a PC have. **There is no menu yet**, only memps' own code in your game, which sees the controller and can draw a coloured box. It needs no HEN, no plugin and no file, and doesn't attach as a debugger.
 
 1. Save, and stay in the game, not in the console's own menu.
 2. Choose the game in memps, press **In the game** at the top, then **Put it in**.
 3. It should say that our thread came by about 60 times a second. Hold a button: its name appears.
-4. **Take it out** puts everything back. So does choosing another game or stopping memps.
+4. **Show the picture** gets what the game shows from its screen. It only reads. If it is whole and sharp, memps has the right place.
+5. **Draw a box** puts an orange box into the upper left of each picture. Only press it when the picture was right.
+6. **Take it out** puts everything back. So does choosing another game or stopping memps.
 
 <details><summary>How it works</summary>
 
@@ -385,6 +387,7 @@ The first step to a menu drawn over the game, as trainers on a PC have. **There 
 - Through them the game's own thread does errands for memps: call this function with these arguments. So the game itself asks for 64 KB of memory.
 - memps puts a module into it ([inside](payload/inside/inside.c)) as a loader would, with the system's functions looked up in the game's own libraries, and tells the kernel that this memory may be run. For that the game is stopped for some 20 ms by a signal.
 - The module starts a thread, and from then on sees the controller before the game does.
+- The game's import of sceAgcDcbSetFlip leads through the module as well, so it comes by when a picture is finished but not shown yet. The box is two fill commands for the graphics chip, put behind the game's own. So it is in each picture from the start and doesn't flicker. This needs a PS5 game with pictures of four bytes a point that aren't compressed.
 
 The idea of a game doing errands without a debugger comes from nexHEN's entry stub; the code is memps' own. [Lesson 6](kb/06-inside.md) of the course builds it from nothing (in Thai).
 
@@ -427,7 +430,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
-- **In the game** is new in 0.12 and not tried on a console yet. It may crash the game. Save first.
+- **In the game** works in one PS5 game on 14.42, with our code running and seeing the controller. The picture and the box are not tried on a console yet: a wrong command can hang the graphics chip, and the game or the console with it. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
