@@ -862,3 +862,25 @@ char *table_json(size_t *len) {
     *len = at;
     return out;
 }
+
+int table_items(menu_item_t *out, int max) {
+    int n = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count && n < max; i++) {
+        row_t *r = &rows[i];
+        uint8_t b[VAL_MAX];
+        char v[VAL_MAX * 3 + 8] = "", w[VAL_MAX * 3 + 8] = "";
+        int there = r->addr && sys_read(r->pid, r->addr, b, (size_t)r->len) == (size_t)r->len;
+        if (there) val_print(r->type, b, r->len, v, sizeof v);
+        if (r->has_v) val_print(r->type, r->v.b, r->len, w, sizeof w);
+        menu_item_t *m = &out[n++];
+        *m = (menu_item_t){ .page = MENU_VALUE, .id = r->id, .on = r->hold, .able = r->hold || r->has_v || there };
+        snprintf(m->name, sizeof m->name, "%s", *r->label ? r->label : "No name");
+        if (!there) snprintf(m->note, sizeof m->note, "Not there now");
+        else if (r->hold) snprintf(m->note, sizeof m->note, "Held at %.90s", w);
+        else if (r->has_v) snprintf(m->note, sizeof m->note, "Now %.40s, would be held at %.40s", v, w);
+        else snprintf(m->note, sizeof m->note, "Now %.50s, would be held there", v);
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}

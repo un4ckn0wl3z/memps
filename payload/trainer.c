@@ -1,7 +1,7 @@
 /* What makes trainer.elf out of memps. The page of memps fills in the place `trainer_blob` in a finished
  * file: lines, each a kind and then a form as the API takes it.
  *
- *     info title_id=...&name=...&module=...&version=...&game=...&note=...
+ *     info title_id=...&name=...&module=...&version=...&game=...&note=...&menu=1
  *     sig / value / patch / cheat   what is sent to /api/table/sig, /api/table/import, /api/patch/import and
  *                                   /api/cheats/add
  *
@@ -24,6 +24,8 @@ static char *text, title[12], module[40] = "eboot.bin", name[64], version[17], g
 static struct { const char *line; int id; char v[200]; } item[ITEMS]; /* values: which row it is now, and the user's own number */
 static int   items;
 static trainer_ask ask;
+static int   menu;            /* with the menu in the game, which is put there without being asked for */
+static atomic_int no_menu;
 
 static int hexed(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
 static void field(const char *form, const char *key, char *out, size_t cap) {
@@ -83,13 +85,34 @@ static void fill(int pid) {
     if (*is && *version && strcmp(is, version)) free(send_form("/api/table/anew", "id=0", &s)); /* looks for the places by signatures */
 }
 
+/* Once a second. A game that has just started neither asks for the controller nor has any screens yet, so it is
+ * tried again. Whoever made this has seen that the picture is right, but only for his version of the game: for
+ * another one the page asks. */
+static void menu_round(int fresh) {
+    static int wait, in, tries, done;
+    int see, m, s;
+    if (fresh) { wait = 10; in = tries = done = 0; atomic_store(&no_menu, 0); return; }
+    if (!menu || done || atomic_load(&no_menu) || strcmp(table_version(), version)) return;
+    int is = overlay_is(&see, &m);
+    if (is == 2) {
+        if (m) { done = 1; if (m == 3) app_log("trainer: the menu can't be used here"); }
+        else if (see) free(send_form("/api/overlay/menu", "do=ready", &s));
+        else if (++in > 8) { in = 0; wait = 10; free(send_form("/api/overlay/stop", "", &s)); } /* no screens yet: looks for them anew */
+    } else if (is == 0 && --wait <= 0) {
+        in = 0;
+        wait = 10;
+        if (++tries > 30) { done = 1; app_log("trainer: no menu: this game shows its pictures in another way"); }
+        else free(send_form("/api/overlay/start", "", &s));
+    }
+}
+
 static void *follow(void *arg) {
     (void)arg;
     for (int pid = 0;; sleep(1)) {
-        if (pid && sys_alive(pid)) continue;
+        if (pid && sys_alive(pid)) { menu_round(0); continue; }
         int s;
         if (pid) { app_log("trainer: the game has ended"); free(send_form("/api/attach", "pid=0", &s)); }
-        if ((pid = wanted())) { sleep(1); fill(pid); }
+        if ((pid = wanted())) { sleep(1); fill(pid); menu_round(1); }
     }
     return NULL;
 }
@@ -111,6 +134,9 @@ int trainer_run(trainer_ask how) {
         field(text + 5, "version", version, sizeof version);
         field(text + 5, "game", game, sizeof game);
         field(text + 5, "note", note, sizeof note);
+        char m[4];
+        field(text + 5, "menu", m, sizeof m);
+        menu = *m == '1';
         if (end) *end = '\n';
     }
     if (!*title && !*name) return -1;
@@ -126,17 +152,19 @@ void trainer_number(int id, const char *v) {
     pthread_mutex_unlock(&lock);
 }
 
+void trainer_no_menu(void) { atomic_store(&no_menu, 1); }
 const char *trainer_game(void) { return *game ? game : *title ? title : name; }
 size_t trainer_json(char *out, size_t cap) {
     char g[700], w[200], o[2700];
     json_str(g, sizeof g, trainer_game());
     json_str(w, sizeof w, *title ? title : name);
     json_str(o, sizeof o, note);
-    return (size_t)snprintf(out, cap, "{\"trainer\":true,\"game\":\"%s\",\"wants\":\"%s\",\"made_for\":\"%s\",\"note\":\"%s\",\"version\":\"" APP_VERSION "\"}", g, w, version, o);
+    return (size_t)snprintf(out, cap, "{\"trainer\":true,\"menu\":%s,\"game\":\"%s\",\"wants\":\"%s\",\"made_for\":\"%s\",\"note\":\"%s\",\"version\":\"" APP_VERSION "\"}", menu ? "true" : "false", g, w, version, o);
 }
 #else
 int  trainer_run(trainer_ask how) { (void)how; return 0; }
 void trainer_number(int id, const char *v) { (void)id; (void)v; }
+void trainer_no_menu(void) {}
 const char *trainer_game(void) { return ""; }
-size_t trainer_json(char *out, size_t cap) { return (size_t)snprintf(out, cap, "{\"trainer\":false,\"version\":\"" APP_VERSION "\"}"); }
+size_t trainer_json(char *out, size_t cap) { return (size_t)snprintf(out, cap, "{\"trainer\":false,\"menu\":true,\"version\":\"" APP_VERSION "\"}"); }
 #endif

@@ -29,4 +29,16 @@ typedef struct {
     volatile uint32_t box;      /* draw them */
     uint64_t nop, event, acquire; /* sceAgcCbNop, sceAgcDcbEventWrite, sceAgcDcbAcquireMem */
     volatile uint32_t drawn, left_out;
+
+    /* The menu: a picture in whole tiles, a row of them after the other, in memory that the graphics chip can read.
+     * memps writes it from outside; the module gets it out of the processor's cache, then it may be shown. */
+    uint64_t sheet;
+    uint32_t across, down;      /* tiles */
+    uint32_t place[STRIPES];    /* where each row of tiles goes in the screen */
+    volatile uint32_t fresh;    /* memps: counts up when some tiles are new */
+    volatile uint32_t flushed;  /* the module: up to here they are ready */
+    volatile uint8_t  dirty[256]; /* memps: which */
+    volatile uint32_t kept;     /* counts up as long as a memps looks after all this */
+    volatile uint32_t menu;     /* memps: show it, and keep the controller for it */
+    char     name[16];          /* what the system shall call the memory */
 } inside_t;

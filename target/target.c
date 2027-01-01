@@ -87,13 +87,21 @@ static void fresh(void) {
 #ifdef PS5
 int scePadReadState(int handle, void *data);
 #else
-__attribute__((visibility("default"))) int scePadReadState(int handle, void *data) { (void)handle; memset(data, 0, 120); *(uint32_t *)data = 0x4000 | 0x400; return 0; } /* Cross and L1 */
+static volatile uint32_t held = 0x4000 | 0x400, got, stick; /* Cross and L1; what the game was told */
+__attribute__((visibility("default"))) int scePadReadState(int handle, void *data) { (void)handle; memset(data, 0, 120); *(uint32_t *)data = held; memset((char *)data + 4, 0x40, 4); return 0; }
 #endif
 static int (*volatile ask)(int, void *) = scePadReadState;
 static void *pad(void *a) {
     (void)a;
     uint8_t *data = calloc(1, 1024);
-    for (;;) { ask(-1, data); usleep(8000); }
+    for (;;) {
+        ask(-1, data);
+#ifndef PS5
+        got = *(uint32_t *)data;
+        stick = data[4];
+#endif
+        usleep(8000);
+    }
     return NULL;
 }
 
@@ -122,11 +130,15 @@ static void *picture(void *a) {
     uint32_t *words = calloc(4096, 4);
     uint8_t *m = mmap(NULL, 2 * SCREEN + 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     m = (uint8_t *)(((uintptr_t)m + 65535) & ~(uintptr_t)65535);
-    for (int i = 0; i < 2; i++) paint(shown[i].at = m + i * SCREEN);
+    uint8_t *fresh_one = malloc(SCREEN);
+    memset(fresh_one, 0, SCREEN);
+    paint(fresh_one);
+    for (int i = 0; i < 2; i++) shown[i].at = m + i * SCREEN;
     for (int i = 0;; i ^= 1) {
+        memcpy(shown[i].at, fresh_one, SCREEN); /* a game draws each picture anew */
         list_t l = { words, words + 4096, words, words + 4096 };
         finished(&l, 1, i, 1, 0);
-        for (uint32_t *p = words; p < l.up; p += (p[0] >> 16 & 0x3fff) + 2) if ((p[0] >> 8 & 0xff) == 0x50) { uint32_t *o = (uint32_t *)((uintptr_t)p[5] << 32 | p[4]); for (uint32_t k = 0; k < p[6] / 4; k++) o[k] = p[2]; }
+        for (uint32_t *p = words; p < l.up; p += (p[0] >> 16 & 0x3fff) + 2) if ((p[0] >> 8 & 0xff) == 0x50) { uint32_t *o = (uint32_t *)((uintptr_t)p[5] << 32 | p[4]); const uint32_t *f = (const uint32_t *)((uintptr_t)p[3] << 32 | p[2]); int copy = (p[1] >> 29 & 3) == 3; for (uint32_t k = 0; k < p[6] / 4; k++) o[k] = copy ? f[k] : p[2]; }
         usleep(16000);
     }
     return NULL;
@@ -145,6 +157,13 @@ static void *tick(void *a) { /* stamina comes back by itself */
     return NULL;
 }
 
+#ifndef PS5
+static void send_json(int fd, const char *t) {
+    char h[200];
+    int m = snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", strlen(t));
+    if (send(fd, h, (size_t)m, 0) == m) send(fd, t, strlen(t), 0);
+}
+#endif
 static void answer(int fd) {
     char b[2048], out[600];
     ssize_t n = recv(fd, b, sizeof b - 1, 0);
@@ -160,6 +179,10 @@ static void answer(int fd) {
         if (!strncmp(b, "POST /do/shoot", 14)) p->able->shoot(p);
         if (!strncmp(b, "POST /do/level", 14)) p->level = p->level + 1;
         if (!strncmp(b, "POST /do/new", 12)) fresh();
+#ifndef PS5
+        if (!strncmp(b, "POST /pad/", 10)) held = (uint32_t)strtoul(b + 10, NULL, 16);
+        if (!strncmp(b, "POST /pad", 9)) { snprintf(out, sizeof out, "{\"got\":%u,\"stick\":%u}", got, stick); pthread_mutex_unlock(&lock); send_json(fd, out); return; }
+#endif
         p = player;
         char name[17] = "";
         for (int i = 0; i < 16 && p->name[i]; i++) name[i] = p->name[i] >= ' ' && p->name[i] != '"' && p->name[i] != '\\' && p->name[i] != '<' && p->name[i] > 0 ? p->name[i] : '?';

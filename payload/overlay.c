@@ -31,7 +31,7 @@
 enum { PLAIN = 1, GLOB_DAT = 6, JUMP_SLOT = 7, RELATIVE = 8 };
 #define SLOTS 4
 #define SHARED 0x1000 /* bytes at the start of our memory for inside_t, before the module */
-static const char MARK[16] = "memps:inside:2";
+static const char MARK[16] = "memps:inside:3";
 
 typedef struct {
     char     mark[16];
@@ -41,7 +41,8 @@ typedef struct {
     uint64_t gate, real, slot[SLOTS];
     uint64_t flip, flip_real, flip_slot[SLOTS]; /* where the game says that a picture is finished: straight into the module */
     uint64_t mem, size;              /* what the game was given */
-    uint64_t scrap, end;
+    uint64_t sheet, sheet_size;      /* and for the menu, where the graphics chip can read */
+    uint64_t scrap[2], end;
 } box_t;
 _Static_assert(offsetof(box_t, next) == 0x18 && offsetof(box_t, arg) == 0x28 && offsetof(box_t, result) == 0x58, "gate.S counts on it");
 
@@ -52,6 +53,9 @@ static int        started, pid;
 static atomic_int stop, is, beats, pads, buttons, frames, shown, box_on, drawn, left_out; /* beats, pads and frames: in a second */
 static uint64_t   screen[SCREENS];
 static int        screens, wide, high;
+enum { M_OFF, M_READY, M_OPEN, M_FAILED };
+static atomic_int menu_want, menu_is;
+static char       title[100];
 static char       said[300], through[40];
 static uint64_t   box_at, memory;
 
@@ -275,7 +279,7 @@ static int undo(box_t *x) {
     uint32_t s = INSIDE_NEW;
     int stuck = 0;
     if (!box_at || !x->real || !sys_alive(pid)) return 0;
-    if (memory) put4(INSIDE(box), 0);
+    if (memory) { put4(INSIDE(menu), 0); put4(INSIDE(box), 0); }
     for (int i = 0; i < SLOTS; i++) {
         uint64_t v = 0;
         if (x->flip_slot[i] && !get(x->flip_slot[i], &v, 8) && v == x->flip && sys_write_fixed(pid, x->flip_slot[i], &x->flip_real, 8) != 8) say("the pointer at %llx couldn't be put back", (unsigned long long)x->flip_slot[i]);
@@ -296,8 +300,8 @@ static int undo(box_t *x) {
 
 /* The way of each finished picture goes through the module, too. Without it the rest still works. */
 static void begin_picture(box_t *x, const inside_t *now) {
-    inside_t s = { 0 };
-    int n = 0, across;
+    inside_t s = { .name = "memps" };
+    int n = 0, row;
     say("looking for the game's screens");
     find_screens();
     x->flip_real = sys_symbol(pid, "sceAgcDcbSetFlip");
@@ -306,12 +310,12 @@ static void begin_picture(box_t *x, const inside_t *now) {
     s.acquire = sys_symbol(pid, "sceAgcDcbAcquireMem");
     if (x->flip_real) n = find_slots(x->flip_real, x->flip_slot);
     if (!n || !s.nop || !s.event || !s.acquire) { app_log("overlay: the game doesn't show its pictures by sceAgcDcbSetFlip, or not in a way that is known here"); memset(x->flip_slot, 0, sizeof x->flip_slot); return; }
-    across = (wide + 127) / 128;
+    row = (wide + 127) / 128;
     memcpy(s.screen, screen, sizeof s.screen);
     s.screens = (uint32_t)screens;
     s.screen_bytes = bytes_of(wide, high);
     s.colour = 0xff20a0ff; /* orange; the lowest byte is red */
-    if (screens) for (; s.stripes < 2; s.stripes++) { s.stripe[s.stripes].at = (uint32_t)(((int)s.stripes + 1) * across + 1) << 16; s.stripe[s.stripes].bytes = 4 << 16; } /* 512 x 256 points */
+    if (screens) for (; s.stripes < 2; s.stripes++) { s.stripe[s.stripes].at = (uint32_t)(((int)s.stripes + 1) * row + 1) << 16; s.stripe[s.stripes].bytes = 4 << 16; } /* 512 x 256 points */
     const size_t from = offsetof(inside_t, screen);
     if (put(INSIDE(flip_real), &x->flip_real, 8) || put(memory + from, (uint8_t *)&s + from, sizeof s - from)) { app_log("overlay: the module couldn't be told of the screens"); return; }
     x->flip = now->flip;
@@ -338,6 +342,13 @@ static int begin(box_t *x) {
         for (size_t i = 0; i < sizeof asks / sizeof *asks && !real; i++) if (sys_symbol(pid, asks[i]) == x->real) real = x->real;
         if (!real) { box_at = 0; say("what an earlier memps left in the game can't be read. Close the game and start it anew"); return -1; }
         memory = x->mem;
+        uint32_t s = 0, kept[2] = { 0 };
+        if (memory && !get(INSIDE(state), &s, 4) && s == INSIDE_RUNS) { /* does somebody look after it? */
+            get(INSIDE(kept), &kept[0], 4);
+            usleep(700 * 1000);
+            get(INSIDE(kept), &kept[1], 4);
+            if (kept[0] != kept[1]) { box_at = memory = 0; say("memps or a trainer is in this game already. Take it out there first"); return -1; }
+        }
         if (undo(x)) { x->mem = 0; say("what an earlier memps left in the game doesn't end; taking new memory"); }
     } else memset(x, 0, sizeof *x);
     memory = 0;
@@ -400,7 +411,7 @@ static int begin(box_t *x) {
     }
     memory = x->mem;
 
-    inside_t shared = { .magic = INSIDE_MAGIC, .pad_real = real };
+    inside_t shared = { .magic = INSIDE_MAGIC, .pad_real = real, .name = "memps" };
     bad = map_module(memory + SHARED, &image, &size, &entry, name, sizeof name);
     if (!bad && (put(memory, &shared, sizeof shared) || put(memory + SHARED, image, size))) bad = "the module couldn't be written into the game";
     uint8_t *check = malloc(size + 1);
@@ -417,6 +428,167 @@ static int begin(box_t *x) {
     return 0;
 }
 
+/* ---------- the menu ---------- */
+
+#define OPENS 0x100400u /* L1 and the touchpad */
+static uint32_t    *drawing;  /* as menu.cpp makes it, row by row */
+static uint8_t     *tiles;    /* as it is in the game */
+static int          across, down;
+static uint32_t     fresh;
+static menu_item_t *item;
+static int          items;
+#define ITEMS 1200
+
+/* Memory of the game's that the graphics chip can read as well, which has to be said when asking for it. */
+static int menu_memory(box_t *x) {
+    const size_t len = (size_t)(across * down) << 16;
+    const uint64_t both = 0x33; /* to read and write, for the processor and for the graphics chip */
+    uint64_t f, g, v = 0, at = 0;
+    if (x->sheet && x->sheet_size >= len) return 0;
+    if ((f = sys_symbol(pid, "sceKernelMapNamedFlexibleMemory"))) {
+        put(BOX(scrap), &at, 8);
+        if (call("asking for the menu's memory", f, (const uint64_t[6]){ BOX(scrap), len, both, 0, memory + offsetof(inside_t, name) }, 10, &v)) return -1;
+        if ((int)v || get(BOX(scrap), &at, 8)) at = 0;
+        app_log("overlay: %zu KB for the menu: %llx, answer %x", len >> 10, (unsigned long long)at, (unsigned)v);
+        uint64_t end = sys_symbol(pid, "sceKernelGetDirectMemorySize");
+        f = sys_symbol(pid, "sceKernelAllocateDirectMemory");
+        g = sys_symbol(pid, "sceKernelMapDirectMemory");
+        if (!at && end && f && g && !call("asking how much there is", end, (const uint64_t[6]){ 0 }, 10, &end)) for (int k = 0; k < 2 && !at; k++) { /* two kinds of it */
+            uint64_t from = 0;
+            put(BOX(scrap[1]), &from, 8);
+            if (call("asking for the menu's memory", f, (const uint64_t[6]){ 0, end, len, 0x10000, k ? 12 : 0, BOX(scrap[1]) }, 10, &v)) return -1;
+            app_log("overlay: another kind of memory, %d: answer %x", k, (unsigned)v);
+            if ((int)v || get(BOX(scrap[1]), &from, 8)) continue;
+            at = 0;
+            put(BOX(scrap), &at, 8);
+            if (call("asking to see it", g, (const uint64_t[6]){ BOX(scrap), len, both, 0, from, 0x10000 }, 10, &v)) return -1;
+            if ((int)v || get(BOX(scrap), &at, 8)) at = 0;
+            app_log("overlay: it is at %llx, answer %x", (unsigned long long)at, (unsigned)v);
+        }
+    } else if ((f = sys_symbol(pid, "mmap"))) { /* only where there is no such thing, for the tests */
+        if (call("asking for the menu's memory", f, (const uint64_t[6]){ 0, len, 3, 2 | (uint64_t)SYS_MAP_ANON, (uint64_t)-1, 0 }, 10, &at)) return -1;
+    }
+    if (at < 0x10000 || at >> 47 || at % SYS_PAGE) { say("the game has no memory left for the menu"); return -1; }
+    if (call("filling it", x->gate + (uint64_t)(gate_fill - gate_code), (const uint64_t[6]){ at, len }, 10, &v)) return -1;
+    x->sheet = at;
+    x->sheet_size = len;
+    return put(BOX(sheet), &x->sheet, 16);
+}
+
+/* Brings over what is different from the last time. */
+static int menu_send(const box_t *x) {
+    static uint32_t col[128], line[128];
+    static uint8_t t[0x10000];
+    uint8_t dirty[sizeof ((inside_t *)0)->dirty] = { 0 };
+    int w = across * 128, some = 0;
+    if (!col[1]) for (uint32_t i = 0; i < 128; i++) { col[i] = in_tile(i, 0) / 4; line[i] = in_tile(0, i) / 4; }
+    for (int ty = 0; ty < down; ty++) for (int tx = 0; tx < across; tx++) {
+        int i = ty * across + tx;
+        uint8_t *old = tiles + ((size_t)i << 16);
+        for (int y = 0; y < 128; y++) { const uint32_t *from = drawing + (ty * 128 + y) * w + tx * 128; uint32_t *to = (uint32_t *)(void *)t, l = line[y]; for (int k = 0; k < 128; k++) to[col[k] ^ l] = from[k]; }
+        for (size_t k = 0; k < sizeof t; k += 4096) {
+            if (fresh && !memcmp(old + k, t + k, 4096)) continue;
+            memcpy(old + k, t + k, 4096);
+            if (sys_write_much(pid, x->sheet + ((uint64_t)i << 16) + k, t + k, 4096) != 4096) return -1;
+            dirty[i] = 1;
+            some = 1;
+        }
+    }
+    if (!some) return 0;
+    /* The module may be at work on the last ones; then theirs stay marked. */
+    uint32_t done = 0;
+    for (int i = 0; i < 50 && !get(INSIDE(flushed), &done, 4) && done != fresh; i++) usleep(2000);
+    return put(INSIDE(dirty), dirty, (size_t)(across * down)) || put4(INSIDE(fresh), ++fresh) ? -1 : 0;
+}
+
+static int menu_ready(box_t *x) {
+    across = (8 * high + 1080) / 2160 < 4 ? 4 : (8 * high + 1080) / 2160;
+    down = (9 * high + 1080) / 2160 < 5 ? 5 : (9 * high + 1080) / 2160;
+    int row = (wide + 127) / 128;
+    if (!screens || row < across + 2) return -1;
+    if (!drawing) drawing = malloc((size_t)(across * down) << 16);
+    if (!tiles) tiles = malloc((size_t)(across * down) << 16);
+    if (!item) item = malloc(ITEMS * sizeof *item);
+    if (!drawing || !tiles || !item) { say("no memory for the menu"); return -1; }
+    if (menu_memory(x)) return -1;
+    struct { uint64_t sheet; uint32_t across, down, place[STRIPES]; } s = { .sheet = x->sheet, .across = (uint32_t)across, .down = (uint32_t)down };
+    for (int i = 0; i < down; i++) s.place[i] = (uint32_t)((i + 1) * row + 1) << 16;
+    _Static_assert(offsetof(inside_t, fresh) - offsetof(inside_t, sheet) == sizeof s, "as in inside.h");
+    fresh = 0;
+    return put(INSIDE(sheet), &s, sizeof s);
+}
+
+static void menu_press(const menu_item_t *m, char *err, size_t cap) {
+    *err = 0;
+    if (m->page == MENU_CHANGE) patch_on(m->id, !m->on, err, cap);
+    else if (m->page == MENU_CHEAT) cheats_press(m->id, err, cap);
+    else if (table_keep(m->id, !m->on, "", err, cap) && !m->on && table_hold(m->id, 1) == 0) *err = 0;
+    if (*err) app_log("menu: %s: %s", m->name, err); else app_log("menu: %s, %s", m->name, m->button ? "done" : m->on ? "off" : "on");
+}
+static void menu_items(void) {
+    items = patch_items(item, ITEMS);
+    items += table_items(item + items, ITEMS - items);
+    items += cheats_items(item + items, ITEMS - items);
+}
+
+/* Once in each round. Returns how long to rest after it, in ms. */
+static int menu_step(box_t *x, uint32_t held) {
+    static int64_t last, looked, until, moved;
+    static uint32_t was;
+    static char err[200];
+    int want = atomic_load(&menu_want), now = atomic_load(&menu_is);
+    int64_t t = now_ms();
+    if (now == M_OFF && want > M_OFF) {
+        now = menu_ready(x) ? M_FAILED : M_READY;
+        if (now == M_READY) { say("the menu is ready: L1 and the touchpad open it"); sys_notify("The menu is ready\nL1 + touchpad"); }
+        was = held;
+    }
+    if (now == M_FAILED) { atomic_store(&menu_is, want == M_OFF ? M_OFF : now); return 50; }
+    if (now == M_READY && want != M_OFF) {
+        int pressed = (held & OPENS) == OPENS && (was & OPENS) != OPENS;
+        if (pressed || want == M_OPEN) {
+            menu_items();
+            menu_fresh();
+            last = looked = moved = t;
+            until = 0;
+            *err = 0;
+            menu_draw(drawing, across * 128, down * 128, held, 0, title, "", item, items);
+            menu_draw(drawing, across * 128, down * 128, held, 0, title, "", item, items); /* it only knows its sizes after the first */
+            uint32_t done = 0;
+            int bad = menu_send(x);
+            for (int i = 0; !bad && i < 100 && (get(INSIDE(flushed), &done, 4) || done != fresh); i++) usleep(2000);
+            if (bad || done != fresh || put4(INSIDE(menu), 1)) { say("the menu couldn't be brought into the game"); now = M_FAILED; } else { now = M_OPEN; atomic_store(&menu_want, M_OPEN); app_log("menu: open"); }
+        }
+    } else if (now == M_OPEN) {
+        int close = want != M_OPEN;
+        if (t - looked >= 500) { menu_items(); looked = t; moved = t; }
+        if (held != was || held) moved = t;
+        if (!close && t - moved < 200) {
+            int hit = menu_draw(drawing, across * 128, down * 128, held, (float)(t - last) / 1000, title, t < until ? err : "", item, items);
+            if (hit == -2) close = 1;
+            else if (hit >= 0 && hit < items) { menu_press(&item[hit], err, sizeof err); until = *err ? now_ms() + 5000 : 0; menu_items(); looked = moved = now_ms(); }
+            if (!close && menu_send(x)) { say("the menu couldn't be brought into the game"); now = M_FAILED; put4(INSIDE(menu), 0); }
+        }
+        last = t;
+        if (close) { put4(INSIDE(menu), 0); now = M_READY; app_log("menu: closed"); if (want == M_OPEN) atomic_store(&menu_want, M_READY); }
+    }
+    if (want == M_OFF && now == M_READY) now = M_OFF;
+    was = held;
+    atomic_store(&menu_is, now);
+    return now == M_OPEN ? 8 : now == M_READY ? 16 : 50;
+}
+
+int overlay_menu(const char *what, char *err, size_t cap) {
+    int want = !strcmp(what, "open") ? M_OPEN : !strcmp(what, "off") ? M_OFF : M_READY, rc = -1;
+    pthread_mutex_lock(&lock);
+    if (atomic_load(&is) != ON) snprintf(err, cap, "put it in first");
+    else if (want && (!screens || !atomic_load(&frames))) snprintf(err, cap, "the game's screens weren't found, or its pictures don't come by here; see the Log");
+    else if (want && menu_font_end - menu_font < 100) snprintf(err, cap, "this build has no menu");
+    else { rc = 0; atomic_store(&menu_want, want); }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
 static void *run(void *a) {
     box_t x;
     (void)a;
@@ -424,18 +596,21 @@ static void *run(void *a) {
     if (begin(&x) == 0) {
         atomic_store(&is, ON);
         say("our code runs in the game");
-        sys_notify("memps is in the game");
+        if (!TRAINER) sys_notify("memps is in the game");
         inside_t s, was;
-        int64_t t = now_ms();
-        int ok = !get(memory, &was, sizeof was);
+        int64_t t = now_ms(), told = 0;
+        uint32_t kept = 0;
+        int ok = !get(memory, &was, offsetof(inside_t, place)), rest = 50;
         while (ok && !atomic_load(&stop) && sys_alive(pid)) {
-            usleep(50 * 1000);
-            if (get(memory, &s, sizeof s)) break;
+            usleep((unsigned)rest * 1000);
+            if (get(memory, &s, offsetof(inside_t, place))) break;
             atomic_store(&buttons, (int)s.buttons);
             atomic_store(&shown, (int)s.index);
             atomic_store(&drawn, (int)s.drawn);
             atomic_store(&left_out, (int)s.left_out);
+            rest = menu_step(&x, s.buttons);
             int64_t n = now_ms();
+            if (n - told >= 200) { told = n; if (put4(INSIDE(kept), ++kept)) break; }
             if (n - t < 1000) continue;
             atomic_store(&beats, (int)((int64_t)(s.beats - was.beats) * 1000 / (n - t)));
             atomic_store(&pads, (int)((int64_t)(s.pads - was.pads) * 1000 / (n - t)));
@@ -458,11 +633,13 @@ static void *run(void *a) {
     atomic_store(&box_on, 0);
     atomic_store(&drawn, 0);
     atomic_store(&left_out, 0);
+    atomic_store(&menu_want, M_OFF);
+    atomic_store(&menu_is, M_OFF);
     atomic_store(&is, OFF);
     return NULL;
 }
 
-int overlay_start(int p, char *err, size_t cap) {
+int overlay_start(int p, const char *name, char *err, size_t cap) {
     int rc = -1;
     pthread_mutex_lock(&one);
     if (!p || !sys_alive(p)) snprintf(err, cap, "choose a game first");
@@ -473,6 +650,10 @@ int overlay_start(int p, char *err, size_t cap) {
         pid = p;
         box_at = memory = 0;
         screens = wide = high = 0;
+        snprintf(title, sizeof title, "%s", name);
+        if (TRAINER) menu_brand("Trainer");
+        atomic_store(&menu_want, M_OFF);
+        atomic_store(&menu_is, M_OFF);
         atomic_store(&stop, 0);
         atomic_store(&is, STARTING);
         started = pthread_create(&worker, NULL, run, NULL) == 0;
@@ -493,6 +674,8 @@ void overlay_end(void) {
     pthread_mutex_unlock(&one);
 }
 
+int overlay_is(int *see, int *menu) { *see = screens && atomic_load(&frames); *menu = atomic_load(&menu_is); return atomic_load(&is); }
+
 char *overlay_json(size_t *len) {
     static const char *const words[] = { "off", "starting", "on", "stopping" };
     static const struct { uint32_t bit; const char *name; } B[] = { { 2, "L3" }, { 4, "R3" }, { 8, "Options" }, { 0x10, "Up" }, { 0x20, "Right" }, { 0x40, "Down" }, { 0x80, "Left" }, { 0x100, "L2" }, { 0x200, "R2" }, { 0x400, "L1" }, { 0x800, "R1" }, { 0x1000, "Triangle" }, { 0x2000, "Circle" }, { 0x4000, "Cross" }, { 0x8000, "Square" }, { 0x100000, "Touchpad" } };
@@ -501,8 +684,8 @@ char *overlay_json(size_t *len) {
     uint32_t b = (uint32_t)atomic_load(&buttons);
     pthread_mutex_lock(&lock);
     json_str(s, sizeof s, said);
-    int n = snprintf(out, 2048, "{\"state\":\"%s\",\"said\":\"%s\",\"through\":\"%s\",\"beats\":%d,\"pads\":%d,\"memory\":\"%llx\",\"frames\":%d,\"screens\":%d,\"width\":%d,\"height\":%d,\"box\":%s,\"drawn\":%d,\"left_out\":%d,\"buttons\":[", words[atomic_load(&is)], s, through, atomic_load(&beats), atomic_load(&pads), (unsigned long long)memory,
-                     atomic_load(&frames), screens, wide, high, atomic_load(&box_on) ? "true" : "false", atomic_load(&drawn), atomic_load(&left_out)), k = 0;
+    int n = snprintf(out, 2048, "{\"state\":\"%s\",\"said\":\"%s\",\"through\":\"%s\",\"beats\":%d,\"pads\":%d,\"memory\":\"%llx\",\"frames\":%d,\"screens\":%d,\"width\":%d,\"height\":%d,\"box\":%s,\"drawn\":%d,\"left_out\":%d,\"menu\":\"%s\",\"buttons\":[", words[atomic_load(&is)], s, through, atomic_load(&beats), atomic_load(&pads), (unsigned long long)memory,
+                     atomic_load(&frames), screens, wide, high, atomic_load(&box_on) ? "true" : "false", atomic_load(&drawn), atomic_load(&left_out), (const char *const[]){ "off", "ready", "open", "failed" }[atomic_load(&menu_is)]), k = 0;
     pthread_mutex_unlock(&lock);
     for (size_t i = 0; i < sizeof B / sizeof *B; i++) if (b & B[i].bit) n += snprintf(out + n, 2048 - (size_t)n, "%s\"%s\"", k++ ? "," : "", B[i].name);
     n += snprintf(out + n, 2048 - (size_t)n, "]}");

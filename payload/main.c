@@ -141,6 +141,13 @@ size_t json_str(char *out, size_t cap, const char *s) {
     return o;
 }
 
+void text_cut(char *out, size_t cap, const char *s) {
+    size_t n = strlen(s);
+    if (n >= cap) { n = cap - 1; while (n && ((unsigned char)s[n] & 0xc0) == 0x80) n--; }
+    memmove(out, s, n);
+    out[n] = 0;
+}
+
 /* ---------- the API ---------- */
 
 static int form_int(const char *s, const char *name, int none) {
@@ -673,12 +680,22 @@ static void mcp(req_t *q) {
     free(b);
 }
 
+static int overlay_go(char *err, size_t cap) {
+    char t[100];
+    const char *v = table_version();
+    pthread_mutex_lock(&lock);
+    int pid = game.pid;
+    snprintf(t, sizeof t, "%.70s  %s", TRAINER ? trainer_game() : *game.title_id ? game.title_id : game.name, v ? v : "");
+    pthread_mutex_unlock(&lock);
+    return overlay_start(pid, t, err, cap);
+}
+
 static void route(req_t *q) {
     int get = !strcmp(q->method, "GET") || !strcmp(q->method, "HEAD"), post = !strcmp(q->method, "POST");
     const char *p = q->path;
     if (!host_ok(q->head)) { reply_text(q, 403, "open this page by the console's IP address"); return; }
     if (TRAINER && !q->inside) { /* only what its page needs */
-        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit" };
+        static const char *const ok[] = { "/", "/api/trainer", "/api/state", "/api/table", "/api/patches", "/api/cheats", "/api/cheats/on", "/api/log", "/api/patch/on", "/api/table/keep", "/api/quit", "/api/overlay", "/api/overlay/start", "/api/overlay/stop", "/api/overlay/menu", "/api/overlay/picture" };
         int may = 0;
         for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) may |= !strcmp(p, ok[i]);
         if (!may) { reply_text(q, 404, "not found"); return; }
@@ -814,9 +831,10 @@ static void route(req_t *q) {
         if (!strcmp(p, "/api/code/find")) { code_find(q); return; }
         if (!strcmp(p, "/api/watch")) { watch(q); return; }
         if (!strncmp(p, "/api/cheats/", 12)) { cheats(q, p + 12); return; }
-        if (!strcmp(p, "/api/overlay/start")) { char err[200]; if (overlay_start(current(), err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/overlay/start")) { char err[200]; if (overlay_go(err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
         if (!strcmp(p, "/api/overlay/box")) { char err[200]; if (overlay_box(form_int(q->body, "on", 0), err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
-        if (!strcmp(p, "/api/overlay/stop")) { overlay_stop(); reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/overlay/menu")) { char err[200], w[12] = ""; form(q->body, "do", w, sizeof w); if (overlay_menu(w, err, sizeof err)) reply_text(q, 400, err); else reply_text(q, 200, "ok"); return; }
+        if (!strcmp(p, "/api/overlay/stop")) { if (!q->inside) trainer_no_menu(); overlay_stop(); reply_text(q, 200, "ok"); return; }
         if (!strncmp(p, "/api/buddy/", 11)) { buddy(q, p + 11); return; }
         if (!strncmp(p, "/api/calls/", 11)) { calls(q, p + 11); return; }
         if (!strncmp(p, "/api/record/", 12)) { record(q, p + 12); return; }

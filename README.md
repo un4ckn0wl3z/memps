@@ -362,6 +362,7 @@ When everything is found, playing needs only switches.
 
 **As a payload of its own:** under **Share**, tick what belongs in it, write the game and a note, and press **Make a trainer**. The browser puts it together out of memps itself; nothing is sent anywhere. Send the file as you sent memps, before the game or after it, and open port **9780**.
 
+- **Make a trainer with a menu** makes the same, and puts a [menu into the game](#a-menu-over-the-game-experiment) by itself once the game runs, usually within half a minute. A notice says when it is ready, then L1 and the touchpad open it; no phone is needed. The page on port 9780 is there as well. Try the menu in your game first. In another version of the game it asks on that page before it draws.
 - It doesn't need memps, and can run beside it.
 - It waits for that game, by title ID, and starts with everything off. The same when the game is started anew; only the numbers you have typed stay, until the trainer is stopped.
 - For another version of the game, values are looked for by their signatures. A change to the code is only offered where the old bytes are found.
@@ -370,26 +371,32 @@ When everything is found, playing needs only switches.
 
 A trainer is a program with all rights on the console, like any payload. Take one only from someone you trust. The JSON file from **Export** does the same in memps and can be read before it is used.
 
-## In the game (experiment)
+## A menu over the game (experiment)
 
-The first steps to a menu drawn over the game, as trainers on a PC have. **There is no menu yet**, only memps' own code in your game, which sees the controller and can draw a coloured box. It needs no HEN, no plugin and no file, and doesn't attach as a debugger.
+<img src="docs/images/menu.png" alt="The menu: pages for changes, values and cheats, and a switch in each row" width="420">
+
+As trainers on a PC have it: **L1 and the touchpad** open a menu drawn over the game, with a switch for each change, value and cheat that memps has for it. It needs no HEN, no plugin and no file, and doesn't attach as a debugger. A trainer can have it, too.
 
 1. Save, and stay in the game, not in the console's own menu.
 2. Choose the game in memps, press **In the game** at the top, then **Put it in**.
-3. It should say that our thread came by about 60 times a second. Hold a button: its name appears.
-4. **Show the picture** gets what the game shows from its screen. It only reads. If it is whole and sharp, memps has the right place.
-5. **Draw a box** puts an orange box into the upper left of each picture. Only press it when the picture was right.
-6. **Take it out** puts everything back. So does choosing another game or stopping memps.
+3. **Show the picture** gets what the game shows from its screen. It only reads. If it is whole and sharp, memps has the right place. If it is scrambled, go no further.
+4. **Use the menu**. Now L1 and the touchpad open it. Up and down choose, Cross switches, L1 and R1 turn the page, Circle closes. The game gets no buttons meanwhile, but it goes on, so open the game's pause menu first if something can hurt you.
+5. **Take it out** puts everything back. So does choosing another game or stopping memps.
+
+On the Trainer page it is one button, **Menu in the game**, and a look at the picture once for each game.
+
+**Which games?** Nothing in it is made for one game: memps looks for everything anew each time. It needs a PS5 game that shows its pictures by `sceAgcDcbSetFlip`, in screens of four bytes a point that aren't compressed, from 1280 × 720 to 3840 × 2160. Where that isn't so, memps says it and draws nothing. In a game with HDR the colours of the menu are wrong for now. PS4 games work in another way and have no menu yet. Tried in one game so far.
 
 <details><summary>How it works</summary>
 
 - The game asks for the controller all the time through a pointer in its data. That pointer is led to about 150 bytes behind the game's last function ([gate.S](payload/gate.S)), which go on to the real one.
-- Through them the game's own thread does errands for memps: call this function with these arguments. So the game itself asks for 64 KB of memory.
+- Through them the game's own thread does errands for memps: call this function with these arguments. So the game itself asks for memory.
 - memps puts a module into it ([inside](payload/inside/inside.c)) as a loader would, with the system's functions looked up in the game's own libraries, and tells the kernel that this memory may be run. For that the game is stopped for some 20 ms by a signal.
-- The module starts a thread, and from then on sees the controller before the game does.
-- The game's import of sceAgcDcbSetFlip leads through the module as well, so it comes by when a picture is finished but not shown yet. The box is two fill commands for the graphics chip, put behind the game's own. So it is in each picture from the start and doesn't flicker. This needs a PS5 game with pictures of four bytes a point that aren't compressed.
+- From then on the module sees the controller before the game does, and comes by when a picture is finished but not shown yet.
+- The menu itself runs in memps, not in the game: Dear ImGui, drawn by the processor ([menu.cpp](payload/menu.cpp)), put into the order of the screen's tiles, and written into memory that the game was given. What has changed goes over, nothing else.
+- The module only adds one copy command for each row of tiles to the game's own commands for the graphics chip, before the one that shows the picture. So the menu is in each picture from the start and doesn't flicker, and no shader is needed.
 
-The idea of a game doing errands without a debugger comes from nexHEN's entry stub; the code is memps' own. [Lesson 6](kb/06-inside.md) of the course builds it from nothing (in Thai).
+The idea of a game doing errands without a debugger comes from nexHEN's entry stub; the code is memps' own. [Lesson 6](kb/06-inside.md) of the course builds the first part from nothing (in Thai).
 
 </details>
 
@@ -430,7 +437,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - A change to code counts for everyone who uses that code, enemies as well, and it isn't found again after an update of the game. memps doesn't switch it on then, since the old bytes aren't there.
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
-- **In the game** works in one PS5 game on 14.42, with our code running and seeing the controller. The picture and the box are not tried on a console yet: a wrong command can hang the graphics chip, and the game or the console with it. Save first.
+- **The menu over the game** is new in 0.12. In one PS5 game on 14.42 our code runs, sees the controller, and a coloured box was drawn into 1,389 pictures without one left out. The menu itself is not tried on a console yet: a wrong command can hang the graphics chip, and the game or the console with it. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. Trainers were tried there with the practice target only, not with a real game.
@@ -451,7 +458,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 ## Build
 
 ```bash
-git clone --recursive https://github.com/un4ckn0wl3z/memps   # --recursive: Zydis
+git clone --recursive https://github.com/un4ckn0wl3z/memps   # --recursive: Zydis, Dear ImGui
 export PS5_PAYLOAD_SDK=/path/to/sdk   # dfcd88c or later, for firmware 14.42
 make -C payload && make -C target
 python3 tests/e2e.py                  # on Linux, needs numpy
@@ -463,4 +470,6 @@ python3 tests/e2e.py                  # on Linux, needs numpy
 
 - [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk) by John Törnblom
 - [Zydis](https://github.com/zyantific/zydis) by Florian Bernd and Joel Höner (MIT), which turns code into instructions
+- [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut (MIT), the menu over the game
+- [Sarabun](https://github.com/cadsondemak/Sarabun) by Cadson Demak (SIL OFL 1.1), its letters, Latin and Thai
 - [ps5debug-NG](https://github.com/Pharaoh2k/ps5debug-NG): its notes on what firmware 14 protects. For breakpoints and more, use that one.

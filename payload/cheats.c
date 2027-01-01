@@ -522,3 +522,33 @@ char *cheats_file(int d, const char *name, size_t *len) {
     *len = b ? (size_t)s.st_size : 0;
     return b;
 }
+
+/* ---------- for the menu over the game ---------- */
+
+int cheats_items(menu_item_t *out, int max) {
+    int n = 0;
+    char said[300];
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count && n < max; i++) {
+        const cheat_t *x = c[i], *first = needed(x);
+        if (first && first->on) first = NULL;
+        const char *why = x->on ? NULL : fits(x, said, sizeof said);
+        menu_item_t *m = &out[n++];
+        *m = (menu_item_t){ .page = MENU_CHEAT, .id = x->id, .on = x->on, .able = x->on || !why || first, .button = x->button };
+        text_cut(m->name, sizeof m->name, x->name);
+        if (x->on) { } else if (first) snprintf(m->note, sizeof m->note, "Switches on %.90s, too", first->name);
+        else if (why) snprintf(m->note, sizeof m->note, "%.118s", why);
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
+int cheats_press(int id, char *err, size_t cap) {
+    int on = -1, first = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count; i++) if (c[i]->id == id) { const cheat_t *f = needed(c[i]); on = c[i]->on; if (!on && f && !f->on) first = f->id; }
+    pthread_mutex_unlock(&lock);
+    if (on < 0) { snprintf(err, cap, "it isn't in the list any more"); return -1; }
+    if (first && cheats_on(first, 1, err, cap) < 0) return -1;
+    return cheats_on(id, !on, err, cap);
+}

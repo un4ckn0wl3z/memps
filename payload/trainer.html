@@ -31,6 +31,8 @@ footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
 <div id="say" role="alert" hidden></div>
 <div id="procs"></div>
 <ul id="l" hidden></ul>
+<section id="in" hidden><button id="ing">Menu in the game</button> <span id="inm" class="d" role="status"></span>
+<div id="inq" hidden><p>Is this your game, whole and sharp?</p><img id="inp" alt="What the game shows" style="width:100%;border-radius:10px"><p><button id="iny">Yes, use the menu</button> <button id="inn">No</button></p></div></section>
 <p id="note" class="d" hidden></p>
 <p class="d" id="hint" hidden>Save your game before you switch something on. Everything is off again when the game is started anew. For games you play alone.</p>
 <footer><a class="b" id="back" href="/" hidden>Back to memps</a><button id="quit" hidden>Stop the trainer</button><span class="d" id="ver"></span></footer>
@@ -80,12 +82,28 @@ function value(r) {
   };
   return li;
 }
+/* The menu over the game. It needs one look at the picture, once for each game. */
+const fit = s => 'menu ' + (s.title_id || s.name); let sure = {}, asked = false;
+const known = s => { try { return sure[fit(s)] || localStorage.getItem(fit(s)); } catch { return sure[fit(s)]; } };
+async function inside(s) {
+  const o = await api('/api/overlay'), off = o.state === 'off', seen = o.state === 'on' && o.screens && o.frames;
+  $('ing').textContent = off ? 'Menu in the game' : 'No menu in the game'; $('ing').disabled = o.state === 'stopping'; $('ing').dataset.do = off ? 'start' : 'stop';
+  $('inm').textContent = o.menu === 'ready' || o.menu === 'open' ? 'L1 and the touchpad open it. Up and down choose, Cross switches, Circle closes.' : o.state === 'starting' ? o.said + '…' : off ? (/^(stopped|taken out again|the game has ended|)$/.test(o.said) ? '' : o.said + '.') : o.menu === 'failed' ? o.said + '.' : o.screens ? '' : 'This game\'s screens weren\'t found, so there can be no menu.';
+  if (!seen || o.menu !== 'off') { asked = false; $('inq').hidden = true; return; }
+  if (known(s)) { await api('/api/overlay/menu', { do: 'ready' }); return; }
+  if (asked) return;
+  asked = true; const a = await fetch('/api/overlay/picture'); if (!a.ok) return;
+  URL.revokeObjectURL($('inp').src); $('inp').src = URL.createObjectURL(await a.blob()); $('inq').hidden = false;
+  $('iny').onclick = act(async () => { sure[fit(s)] = 1; try { localStorage.setItem(fit(s), 1); } catch { } $('inq').hidden = true; await api('/api/overlay/menu', { do: 'ready' }); });
+}
+$('ing').onclick = act(() => api('/api/overlay/' + $('ing').dataset.do, {}));
+$('inn').onclick = act(async () => { $('inq').hidden = true; await api('/api/overlay/stop', {}); });
 async function look() {
   const s = await api('/api/state'), on = s.pid && s.alive, wants = T.wants;
   $('st').className = on ? 'on' : 'd';
   $('game').textContent = T.trainer ? T.game : on ? s.name || s.title_id : 'Trainer';
   $('st').lastElementChild.textContent = on ? (T.trainer ? 'The game is running' : s.title_id || 'Running') : T.trainer ? 'Waiting for ' + (wants === T.game ? 'the game' : wants) + '. Start it, and the switches appear here.' : 'Start a game, then choose it.';
-  $('hint').hidden = !on;
+  $('hint').hidden = !on; $('in').hidden = !on || !T.menu; if (on && T.menu) await inside(s);
   if (!on) {
     $('l').hidden = true; shown = '';
     if (!T.trainer) { const l = await api('/api/procs'); $('procs').replaceChildren(...l.map(p => el('button', { onclick: act(() => api('/api/attach', { pid: p.pid })) }, (p.name || 'Unknown') + (p.title_id ? ' · ' + p.title_id : '')))); }

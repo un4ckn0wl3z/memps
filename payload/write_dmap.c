@@ -78,5 +78,23 @@ static size_t put(int pid, uint64_t addr, const uint8_t *buf, size_t len, const 
     }
     return done;
 }
+/* Much at once, into memory of our own in the game: each page is found anew, but what is there isn't compared. Less
+ * than 8 KB in one go: from there on the kernel hands the pages over in another way, which this can't be used for. */
+size_t write_dmap_much(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) {
+    size_t done = 0;
+    uint64_t d = 0, cr3, phys = 0, left = 0;
+    *why = "no way found";
+    if (!dmap_find() || !(cr3 = tables_of(pid, &d)) || d != dmap) return 0;
+    while (done < len) {
+        uint64_t a = addr + done;
+        if (pages_find(entry_read, cr3, a, &phys, &left) != PAGES_OK) { *why = "a page isn't there"; break; }
+        uint64_t n = 0x4000 - (a & 0x3fff);
+        if (n > left) n = left;
+        if (n > len - done) n = len - done;
+        for (uint64_t k = 0; k < n; k += 4096) if (kernel_copyin(buf + done + k, dmap + phys + k, n - k < 4096 ? n - k : 4096) != 0) { *why = "the kernel refused"; return done + k; }
+        done += n;
+    }
+    return done;
+}
 size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 0); }
 size_t write_dmap_fixed(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why) { return put(pid, addr, buf, len, why, 1); }

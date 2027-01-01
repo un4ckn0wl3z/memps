@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include "menu.h"
 
 #ifndef APP_VERSION /* the Makefile takes it from ../VERSION */
 #define APP_VERSION "dev"
@@ -45,6 +46,7 @@ int    sys_alive(int pid);
 map_t *sys_maps(int pid, int *n);          /* sorted by address; free it; NULL on failure */
 size_t sys_read(int pid, uint64_t addr, void *buf, size_t len);        /* bytes read before the first page that isn't there */
 size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len);
+size_t sys_write_much(int pid, uint64_t addr, const void *buf, size_t len); /* the same for a lot of plain data at once */
 size_t sys_write_fixed(int pid, uint64_t addr, const void *buf, size_t len); /* code and constants */
 /* How it is written: see settings.c. */
 enum { W_AUTO, W_DMAP, W_PTRACE, W_MDBG, W_COUNT };
@@ -157,6 +159,7 @@ int    patch_name(int id, const char *name, char *err, size_t cap);
 int    patch_edit(int id, const char *bytes, char *err, size_t cap); /* other bytes in its place; stays on or off */
 int    patch_del(int id, char *err, size_t cap);
 char  *patch_json(size_t *len);
+int    patch_items(menu_item_t *out, int max);       /* what the menu over the game shows of them */
 char  *functions_json(uint64_t a, size_t *len, const char **err); /* the functions of an object, or of a table */
 
 int    patch_taken(uint64_t from, uint64_t to);      /* has the list something there, on or off? */
@@ -175,12 +178,14 @@ int    calls_told(uint64_t f, int arg, uint64_t *out, int max); /* the last numb
 uint64_t calls_box(int pid, uint64_t a, size_t size, const char mark[16], char *err, size_t cap); /* free memory next to the game's variables */
 
 /* ---- overlay.c: code of our own that lives in the game ---- */
-int    overlay_start(int pid, char *err, size_t cap);
+int    overlay_start(int pid, const char *title, char *err, size_t cap);
 void   overlay_stop(void);                           /* only says so */
 void   overlay_end(void);                            /* and waits for it */
 char  *overlay_json(size_t *len);
+int    overlay_is(int *screens, int *menu);          /* 0 out, 1 on its way in, 2 in, 3 on its way out. screens: pictures come by; menu: 0 none, 1 ready, 2 open, 3 failed */
 char  *overlay_picture(int deep, size_t *len);      /* a BMP of what the game shows; free it; NULL: nothing to see */
 int    overlay_box(int on, char *err, size_t cap);   /* a coloured box over the game */
+int    overlay_menu(const char *what, char *err, size_t cap); /* ready, open, close, off */
 
 /* ---- buddy_game.c: which code changes a kept value ---- */
 int    buddy_start(int pid, int id, char *err, size_t cap);
@@ -197,6 +202,8 @@ int    cheats_add(const char *const v[8], const char *lines, int last, char *err
 int    cheats_on(int id, int on, char *err, size_t cap);
 int    cheats_del(const char *file, char *err, size_t cap);
 char  *cheats_json(int all, size_t *len);
+int    cheats_items(menu_item_t *out, int max);
+int    cheats_press(int id, char *err, size_t cap);   /* the other way round, with the one it needs */
 char  *cheats_files(size_t *len);                    /* for this game, in the folders of other tools */
 size_t cheats_sources(char out[4096]);               /* repositories on GitHub, a line each; the browser asks them */
 int    cheats_sources_set(const char *list);         /* NULL: the usual ones */
@@ -255,9 +262,11 @@ int    table_label(int id, const char *label);
 int    table_del(int id);
 void   table_clear(void);
 char  *table_json(size_t *len);
+int    table_items(menu_item_t *out, int max);
 
 /* ---- main.c ---- */
 size_t json_str(char *out, size_t cap, const char *s);
+void   text_cut(char *out, size_t cap, const char *s); /* no half letters at the end */
 
 /* ---- page.S ---- */
-extern const char page_start[], page_end[], trainer_page[], trainer_page_end[], trainer_elf[], trainer_elf_end[], inside_elf[], inside_elf_end[], gate_code[], gate_code_end[], gate_fill[];
+extern const char page_start[], page_end[], trainer_page[], trainer_page_end[], trainer_elf[], trainer_elf_end[], inside_elf[], inside_elf_end[], gate_code[], gate_code_end[], gate_fill[], menu_font[], menu_font_end[];

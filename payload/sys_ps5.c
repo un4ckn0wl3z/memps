@@ -343,6 +343,16 @@ size_t sys_write(int pid, uint64_t addr, const void *buf, size_t len) {
     return n;
 }
 
+/* By DMAP, whatever is chosen: it is only for memory of our own, and the others would take far too long. */
+size_t sys_write_much(int pid, uint64_t addr, const void *buf, size_t len) {
+    const char *why = "";
+    pthread_mutex_lock(&identity);
+    size_t n = write_dmap_much(pid, addr, buf, len, &why);
+    pthread_mutex_unlock(&identity);
+    if (n != len) app_log("write: %zu of %zu bytes at %llx: %s", n, len, (unsigned long long)addr, why);
+    return n;
+}
+
 void sys_write_together(int on) {
     pthread_mutex_lock(&identity);
     together = on;

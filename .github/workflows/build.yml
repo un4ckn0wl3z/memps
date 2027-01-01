@@ -44,7 +44,7 @@ jobs:
           make -s -C /tmp/sdk DESTDIR=/tmp/ps5 LLVM_CONFIG=/usr/bin/llvm-config-18 install
           export PS5_PAYLOAD_SDK=/tmp/ps5 LLVM_CONFIG=/usr/bin/llvm-config-18
           make -s -C payload && make -s -C target
-          mkdir dist && cp payload/memps.elf target/memps-target.elf dist/ && cp payload/zydis/LICENSE dist/LICENSE-Zydis.txt && cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+          mkdir dist && cp payload/memps.elf target/memps-target.elf dist/ && cp payload/zydis/LICENSE dist/LICENSE-Zydis.txt && cp payload/imgui/LICENSE.txt dist/LICENSE-ImGui.txt && cp payload/font/OFL.txt dist/LICENSE-Sarabun.txt && cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v5
         with: { name: memps, path: dist }
   release:

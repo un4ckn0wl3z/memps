@@ -15,6 +15,7 @@ extern pthread_mutex_t identity;
 enum { MDBG_READ = 0x12, MDBG_WRITE = 0x13 };
 size_t mdbg(unsigned long op, int pid, uint64_t addr, void *buf, size_t len, int *error);
 size_t write_mdbg(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
+size_t write_dmap_much(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
 size_t write_ptrace(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
 size_t write_dmap(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why);
 size_t write_dmap_fixed(int pid, uint64_t addr, const uint8_t *buf, size_t len, const char **why); /* code and constants */

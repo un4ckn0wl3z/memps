@@ -539,3 +539,17 @@ char *functions_json(uint64_t a, size_t *len, const char **err) {
     *len = at;
     return out;
 }
+
+int patch_items(menu_item_t *out, int max) {
+    int n = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count && n < max; i++) {
+        menu_item_t *m = &out[n++];
+        int s = state(&p[i]);
+        *m = (menu_item_t){ .page = MENU_CHANGE, .id = p[i].id, .on = s == ON, .able = s == ON || s == OFF };
+        text_cut(m->name, sizeof m->name, *p[i].name ? p[i].name : "No name");
+        snprintf(m->note, sizeof m->note, "%s", s == OTHER ? "Something else is at this place" : s == AWAY ? "This place isn't there now" : "");
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}

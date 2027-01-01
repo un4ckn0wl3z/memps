@@ -61,9 +61,13 @@ gate_code_end:
     .globl inside_elf, inside_elf_end
     .balign 16
 inside_elf:
-#if !TRAINER
     .incbin "inside/inside.so"
-#endif
 inside_elf_end:
+    .byte 0
+    .globl menu_font, menu_font_end
+    .balign 16
+menu_font:
+    .incbin "font/menu.ttf"
+menu_font_end:
     .byte 0
     .section .note.GNU-stack,"",%progbits

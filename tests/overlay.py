@@ -5,7 +5,7 @@ def check(name, ok, more=""):
     print("ok  " if ok else "FAIL", name, "" if ok else more, flush=True)
     if not ok: fails.append(name)
 def http(port, path, form=None):
-    try: s, t = 200, urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", None if form is None else urllib.parse.urlencode(form).encode(), {"X-Memps": "1"}), timeout=30).read().decode()
+    try: s, t = 200, urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", None if form is None else urllib.parse.urlencode(form).encode(), {"X-Memps": "1"}), timeout=30).read().decode(errors="replace")
     except urllib.error.HTTPError as e: s, t = e.code, e.read().decode()
     try: return s, json.loads(t)
     except ValueError: return s, t
@@ -30,10 +30,28 @@ try:
     x = until(lambda x: x["frames"] > 20); check("sees the pictures", x["screens"] == 2 and (x["width"], x["height"]) == (1920, 1080) and 30 < x["frames"] < 80 and not x["box"], x)
     def shot():
         r = urllib.request.urlopen("http://127.0.0.1:9778/api/overlay/picture"); b = r.read(); return lambda X, Y: tuple(b[54 + (Y // 4) * 1440 + (X // 4) * 3:][:3][::-1]), b[:2], len(b)
-    at_, magic, size = shot(); good = lambda X, Y: at_(X, Y) == (X // 4 * 4 // 8, Y // 4 * 4 // 5, 0); check("the picture, put together from its tiles", magic == b"BM" and size == 54 + 1440 * 270 and all(good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28)), (at_(0, 0), at_(400, 300), at_(1900, 1000)))
-    check("a box", M("/api/overlay/box", on=1)[0] == 200); x = until(lambda x: x["drawn"] > 20); at_ = shot()[0]; inside = lambda X, Y: 128 <= X < 640 and 128 <= Y < 384
-    check("the box is where it should be, and nowhere else", x["left_out"] == 0 and x["box"] and all((at_(X, Y) == (255, 160, 32)) if inside(X, Y) else good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28)), (x, at_(130, 130), at_(700, 130)))
+    def seen(f): # the game may be drawing into this very screen while it is read
+        global at_
+        for _ in range(12):
+            at_ = shot()[0]
+            if f(): return True
+        return False
+    at_, magic, size = shot(); good = lambda X, Y: at_(X, Y) == (X // 4 * 4 // 8, Y // 4 * 4 // 5, 0); check("the picture, put together from its tiles", magic == b"BM" and size == 54 + 1440 * 270 and seen(lambda: all(good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28))), (at_(0, 0), at_(400, 300), at_(1900, 1000)))
+    check("a box", M("/api/overlay/box", on=1)[0] == 200); x = until(lambda x: x["drawn"] > 20); inside = lambda X, Y: 128 <= X < 640 and 128 <= Y < 384
+    check("the box is where it should be, and nowhere else", x["left_out"] == 0 and x["box"] and seen(lambda: all((at_(X, Y) == (255, 160, 32)) if inside(X, Y) else good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28))), (x, at_(130, 130), at_(700, 130)))
     M("/api/overlay/box", on=0); time.sleep(.2); d = M("/api/overlay")[1]["drawn"]; time.sleep(.2); check("no box any more", M("/api/overlay")[1]["drawn"] == d)
+    # ---- the menu ----
+    pad = lambda b=None: http(9779, "/pad" if b is None else f"/pad/{b:x}", {})[1]
+    def press(b): pad(b); time.sleep(.12); pad(0); time.sleep(.12)
+    sh = {l.split()[2]: int(l.split()[0], 16) for l in subprocess.run(["nm", ROOT + "/target/target-host"], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
+    M("/api/patch/code", a="eboot.bin+%X" % sh["hurt"], how="ret", name="No damage", off=1); M("/api/patch/code", a="eboot.bin+%X" % sh["shoot"], how="ret", name="Endless ammo", off=1); M("/api/table/add", a="[eboot.bin+%X]+34" % (sh["image"] + 32), type="i32", label="Level up")
+    pad(0); check("the menu: made ready", M("/api/overlay/menu", do="ready")[0] == 200); x = until(lambda x: x["menu"] != "off"); check("the menu: is ready", x["menu"] == "ready", x); pad(0x80000); time.sleep(.1); check("the game gets its buttons", pad()["got"] == 0x80000 and pad()["stick"] == 0x40, pad())
+    press(0x100400); x = until(lambda x: x["menu"] == "open", 5); check("the menu: L1 and the touchpad open it", x["menu"] == "open", x); time.sleep(.3); menu = lambda X, Y: 128 <= X < 640 and 128 <= Y < 768
+    check("the menu is in the picture, whole", seen(lambda: sum(at_(X, Y) == (15, 18, 23) for X in range(132, 640, 8) for Y in range(132, 768, 8)) > 3000 and all(good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28) if not menu(X, Y)) and any(at_(X, Y) == (255, 174, 51) for X in range(132, 640, 4) for Y in range(132, 300, 4))), [at_(X, 200) for X in range(100, 700, 40)])
+    pad(0x40); time.sleep(.05); check("the game gets nothing meanwhile", pad() == {"got": 0, "stick": 0x80}, pad()); time.sleep(.1); pad(0); time.sleep(.15)
+    st = lambda: {p["name"]: p["state"] for p in M("/api/patches")[1]}; press(0x4000); time.sleep(.2); check("down and Cross: the second one is on", st() == {"No damage": "off", "Endless ammo": "on"}, st()); press(0x4000); time.sleep(.2); check("and off", set(st().values()) == {"off"}, st())
+    press(0x800); press(0x4000); time.sleep(.2); check("the next page: holds the value", M("/api/table")[1]["rows"][0]["hold"], M("/api/table")[1]["rows"]); press(0x4000); pad(0x2000); time.sleep(.2); check("Circle closes it, and isn't for the game", M("/api/overlay")[1]["menu"] == "ready" and pad()["got"] == 0, pad()); pad(0); time.sleep(.1); pad(0x2000); time.sleep(.1); check("the next one is", pad()["got"] == 0x2000, pad()); pad(0); time.sleep(.1)
+    check("no menu in the picture any more", seen(lambda: all(good(X, Y) for X in range(0, 1920, 36) for Y in range(0, 1080, 28)))); [M("/api/patch/del", id=p["id"]) for p in M("/api/patches")[1]]; M("/api/table/del", id=M("/api/table")[1]["rows"][0]["id"]); pad(0x100400); M("/api/overlay/menu", do="off"); time.sleep(.3); pad(0x4400); time.sleep(.1)
     check("the game goes on", http(9779, "/do/shoot", {})[1]["ammo"] == 23); at = x["memory"]
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "inside", "arguments": {}}}).encode()
     a = json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9778/mcp", body, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})).read()); check("mcp: may look", '"on"' in a["result"]["content"][0]["text"], a)
@@ -46,6 +64,21 @@ try:
     m.kill(); m.wait(); time.sleep(.5); check("the game outlives memps", g.poll() is None and http(9779, "/state")[0] == 200 and threads(g.pid) == n + 1)
     m = begin(); M("/api/attach", pid=g.pid); M("/api/overlay/start"); x = until(lambda x: x["state"] in ("on", "off") and (x["beats"] or x["state"] == "off")); check("a new memps takes over", x["state"] == "on" and x["memory"] == at and threads(g.pid) == n + 1, (x, threads(g.pid)))
     M("/api/attach", pid=0); time.sleep(.3); check("leaves with the game let go", threads(g.pid) == n and M("/api/overlay")[1]["state"] == "off"); M("/api/attach", pid=g.pid)
+    # ---- a trainer has the menu, too, and only one of them is in a game at a time ----
+    import gzip, struct
+    elf = bytearray(gzip.decompress(urllib.request.urlopen("http://127.0.0.1:9778/trainer.elf").read())); o = elf.find(b"MEMPS-TRAINER-DATA-1"); f = lambda **k: urllib.parse.urlencode(k)
+    hurt = M("/api/code?a=eboot.bin%%2B%X&n=1" % sh["hurt"])[1]["rows"][0]["b"].replace(" ", ""); t = ("info " + f(title_id="CUSA99999", name="target-host", module="eboot.bin", version="01.00", game="Practice", note="", menu=1) + "\npatch " + f(how="code", at="eboot.bin+%X" % sh["hurt"], was=hurt, bytes="c3" + "90" * (len(hurt) // 2 - 1), name="No damage") + "\n").encode()
+    elf[o + 20:o + 24 + len(t)] = struct.pack("<I", len(t)) + t; open("/tmp/memps-trainer-test", "wb").write(elf); os.chmod("/tmp/memps-trainer-test", 0o755); tr = subprocess.Popen(["/tmp/memps-trainer-test"], stdout=log, stderr=subprocess.STDOUT); time.sleep(.9); R = lambda path, **k: http(9780, path, k or ({} if path.endswith(("start", "stop")) else None))
+    def both(f, get, secs=15):
+        end = time.time() + secs
+        while time.time() < end and not f(get()): time.sleep(.05)
+        return get()
+    x = both(lambda l: l, lambda: R("/api/patches")[1]); check("trainer: has its change", x and x[0]["state"] == "off", x); x = both(lambda x: x["menu"] == "ready", lambda: R("/api/overlay")[1], 30); check("trainer: the menu is ready without being asked", x["menu"] == "ready", x); check("trainer: is in the game", x["state"] == "on" and x["screens"] == 2, x)
+    M("/api/overlay/start"); x = until(lambda x: x["state"] == "off"); check("memps keeps out meanwhile", "already" in x["said"] and R("/api/overlay")[1]["state"] == "on", x)
+    pad(0); time.sleep(.1); press(0x100400); x = both(lambda x: x["menu"] == "open", lambda: R("/api/overlay")[1], 5); check("trainer: the menu opens", x["menu"] == "open", x); press(0x4000); time.sleep(.2); check("trainer: switched on from the game", R("/api/patches")[1][0]["state"] == "on", R("/api/patches")); check("trainer: the page needs nothing else", R("/api/overlay/picture")[0] == 200 and R("/api/overlay/box", on=1)[0] == 404)
+    pad(0x2000); time.sleep(.2); pad(0); R("/api/overlay/stop"); both(lambda x: x["state"] == "off", lambda: R("/api/overlay")[1]); time.sleep(13); check("trainer: taken out by hand, it stays out", R("/api/overlay")[1]["state"] == "off"); g.kill(); g.wait(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); time.sleep(.5); n = threads(g.pid)
+    x = both(lambda x: x["menu"] == "ready", lambda: R("/api/overlay")[1], 30); check("trainer: after the next start of the game it is there again", x["menu"] == "ready" and threads(g.pid) == n + 1, x); M("/api/attach", pid=g.pid)
+    R("/api/quit", x=1); tr.wait(10); time.sleep(.3); pad(0x4400); check("trainer: all back", threads(g.pid) == n and M("/api/code?a=eboot.bin%%2B%X&n=1" % sh["hurt"])[1]["rows"][0]["b"].replace(" ", "") == hurt)
     M("/api/overlay/start"); until(lambda x: x["state"] == "on"); g.kill(); g.wait(); x = until(lambda x: x["state"] == "off"); check("the game ends", x["said"] == "the game has ended", x)
     g = subprocess.Popen([ROOT + "/kb/lab/minigame.elf"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env={**os.environ, "TITLE_ID": "LABS00001"}); time.sleep(.3); M("/api/attach", pid=g.pid); M("/api/overlay/start"); x = until(lambda x: x["state"] == "off"); check("a game without a controller: says so", "no pointer" in x["said"] and g.poll() is None, x)
     M("/api/quit", x=1); m.wait(10); g.kill(); g = subprocess.Popen([ROOT + "/target/target-host"], env={**os.environ, "TITLE_ID": "CUSA99999"}); m = subprocess.Popen([ROOT + "/payload/memps-host"], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "ODD_END": "1"}); time.sleep(.7)
@@ -57,11 +90,20 @@ try:
             w = pw.chromium.launch().new_page(viewport={"width": 1100, "height": 900}, device_scale_factor=2); bad = []; w.on("pageerror", lambda e: bad.append(str(e))); w.goto("http://127.0.0.1:9778"); w.locator("#insb").click(); w.locator("#insg").click(); w.wait_for_selector("text=L1 + Cross"); w.wait_for_timeout(1300)
             check("page: shows it", w.locator("#insg").inner_text() == "Take it out" and "came by" in w.locator("#insi").inner_text(), w.locator("#ins").inner_text()); w.locator("#ins").screenshot(path=sys.argv[1] + "/inside.png")
             check("page: no box before the picture", w.locator("#insk").is_disabled()); w.locator("#insf").click(); w.wait_for_selector("#insq:visible"); w.locator("#insk").click(); w.wait_for_selector("text=Take the box away"); w.wait_for_timeout(700); w.locator("#insf").click(); w.wait_for_timeout(900); w.locator("#ins").screenshot(path=sys.argv[1] + "/inside.png"); check("page: the box", M("/api/overlay")[1]["box"] and "2 screens of 1920" in w.locator("#inss").inner_text()); w.locator("#insk").click(); w.wait_for_timeout(500); check("page: no box any more", not M("/api/overlay")[1]["box"])
+            M("/api/patch/code", a="eboot.bin+%X" % sh["hurt"], how="ret", name="ไม่โดนดาเมจ", off=1); [M("/api/table/add", a="[eboot.bin+%X]+%X" % (sh["image"] + 32, 52 + 4 * i), type="i32", label=f"Value {i}") for i in range(3)]
+            w.locator("#insu").click(); w.wait_for_selector("#inso:enabled"); w.locator("#inso").click(); w.wait_for_selector("text=Close it"); w.wait_for_timeout(500); w.locator("#insf").click(); w.wait_for_timeout(900); w.locator("#ins").screenshot(path=sys.argv[1] + "/inside.png"); check("page: the menu is open", M("/api/overlay")[1]["menu"] == "open"); w.locator("#inso").click(); w.wait_for_selector("text=Open it"); w.locator("#insu").click(); w.wait_for_selector("text=Use the menu")
             w.set_viewport_size({"width": 390, "height": 800}); w.wait_for_timeout(600); check("page: fits a phone", w.evaluate("document.documentElement.scrollWidth") <= 390 and not bad, bad); w.screenshot(path=sys.argv[1] + "/inside-phone.png")
             w.locator("#insg").click(); w.wait_for_selector("text=Taken out again")
+            w.evaluate("localStorage.clear()"); w.locator("#shb").click(); w.wait_for_selector("#shw:visible"); w.wait_for_timeout(500); w.screenshot(path=sys.argv[1] + "/share.png", full_page=True); said = []; w.on("dialog", lambda d: (said.append(d.message), d.accept()))
+            for b, name, has in (("#sht", "_trainer.elf", 0), ("#shw", "_menu.elf", 1)):
+                with w.expect_download() as d: w.click(b)
+                t = open(d.value.path(), "rb").read(); o = t.find(b"MEMPS-TRAINER-DATA-1"); check("page: makes " + name, d.value.suggested_filename.endswith(name) and (b"menu=1" in t[o:o + 400]) == bool(has), d.value.suggested_filename)
+            check("page: warns when the menu wasn't tried", len([x for x in said if "used in this game" in x]) == 1, said)
+            w.goto("http://127.0.0.1:9778/trainer"); w.locator("#ing").click(); w.wait_for_selector("#inq:visible"); w.wait_for_timeout(700); w.screenshot(path=sys.argv[1] + "/trainer-menu.png", full_page=True); w.locator("#iny").click(); w.wait_for_selector("text=L1 and the touchpad open it"); check("trainer page: the menu is ready", M("/api/overlay")[1]["menu"] == "ready" and not bad, bad)
+            w.locator("#ing").click(); w.wait_for_selector("#ing:has-text('Menu in the game')"); until(lambda x: x["state"] == "off"); w.wait_for_timeout(1200); w.locator("#ing").click(); until(lambda x: x["menu"] == "ready"); check("trainer page: doesn't ask twice", M("/api/overlay")[1]["menu"] == "ready" and not w.locator("#inq").is_visible())
     M("/api/quit", x=1); m.wait(10); check("memps ends", True)
 finally:
-    g.kill(); m.kill(); t = open("/tmp/overlay.log").read()
+    g.kill(); m.kill(); "tr" in globals() and tr.kill(); t = open("/tmp/overlay.log").read()
     if "Sanitizer" in t or "runtime error" in t: print(t[-5000:]); fails.append("sanitizer")
     if fails: print(t[-3000:])
 print(f"\n{len(fails)} failed"); sys.exit(bool(fails))
