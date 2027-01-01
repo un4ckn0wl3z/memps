@@ -396,7 +396,7 @@ On the Trainer page it is one button, **Menu in the game**, and a look at the pi
 - The menu itself runs in memps, not in the game: Dear ImGui, drawn by the processor ([menu.cpp](payload/menu.cpp)), and put into the order of the screen's tiles. A game has hardly any memory left that the graphics chip can read, so only the small pieces with something in them go there, 256 to 1024 bytes each, and only when they are new. All that is plain is a command to fill.
 - The module only adds these copy and fill commands to the game's own commands for the graphics chip, before the one that shows the picture. So the menu is in each picture from the start and doesn't flicker, and no shader is needed.
 
-The idea of a game doing errands without a debugger comes from nexHEN's entry stub; the code is memps' own. [Lesson 6](kb/06-inside.md) of the course builds the first part from nothing (in Thai).
+The idea of a game doing errands without a debugger comes from nexHEN's entry stub; the code is memps' own. [Lesson 6](kb/06-inside.md) of the course builds the first part from nothing, and [lesson 7](kb/07-drawing.md) the drawing, from a small ImGui to the commands for the graphics chip (in Thai).
 
 </details>
 
