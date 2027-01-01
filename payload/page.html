@@ -447,30 +447,30 @@ $('hs').onclick = act(() => api('/api/table/holdsaved', {})); $('lstop').onclick
 /* A file for others who play the same game: names, types, values and pointer ways, readable for people, too. */
 let ex = null;
 let shKey = '';
-const shareKey = () => JSON.stringify([S?.pid, rowsNow.filter(r => r.saved).map(r => [r.id, r.label, r.type, r.saved, r.all]), plKey, PLC?.recipe?.asked === false, PLC?.places.length]);
+const shareKey = () => JSON.stringify([S?.pid, rowsNow.filter(r => r.saved).map(r => [r.id, r.label, r.type, r.saved, r.all]), plKey, !!PLC?.recipe, PLC?.places.length]);
 async function shareList(again) { /* again: the values have changed meanwhile, or the game was started anew */
   shKey = shareKey();
   const off = new Set(again ? [...$('shl').querySelectorAll('input:not(:checked)')].map(i => i.dataset.n) : []), box = (value, n) => el('input', { type: 'checkbox', checked: !off.has(n), value, 'data-n': n });
-  ex = await api('/api/table/export'); ex.patches = await api('/api/patches'); const pr = PLC?.recipe && !PLC.recipe.asked;
-  $('shl').replaceChildren(...(pr ? [el('label', {}, box('places', 'places'), 'Places (only for a trainer' + (PLC.places.length ? ', with the ' + PLC.places.length + ' you saved' : '') + ')')] : []), ...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
+  ex = await api('/api/table/export'); ex.patches = await api('/api/patches'); PLC = await api('/api/places'); const pr = !!PLC.recipe;
+  $('shl').replaceChildren(...(pr ? [el('label', {}, box('places', 'places'), 'Places' + (PLC.places.length ? ' (how to save them, and the ' + PLC.places.length + ' you saved)' : ' (how to save them)'))] : []), ...ex.patches.map(p => el('label', {}, box('p' + p.id, 'p ' + p.at), (p.name || p.at) + ' (change to the code)')), ...ex.values.map(v => el('label', {}, box(v.id, 'v ' + v.name + ' ' + v.type), (v.name || v.ways[0]) + ' (' + v.type + (v.kept > 256 ? ', not narrowed down yet: start the game anew once or twice first' : v.ways.length > 1 ? ', ' + v.ways.length + ' ways' : '') + ')')));
   const any = ex.values.length + ex.patches.length + (pr ? 1 : 0); $('she').hidden = $('shd').hidden = $('sht').hidden = $('shw').hidden = !any;
   if (!again) $('shm').textContent = any ? 'The file holds the names, the values and the ways to them, and nothing about you or your console.' : 'Nothing is saved for this game yet, so there is nothing to export. You can import a file.';
 }
 $('shb').onclick = act(async () => { $('share').hidden = !$('share').hidden; if (!$('share').hidden) await shareList(); }); $('shx').onclick = () => $('share').hidden = true;
 /* What is ticked: values, changes, and the signatures that belong to the values. */
-async function ticked(places) { /* places go into a trainer only */
+async function ticked() {
   const on = new Set([...$('shl').querySelectorAll('input:checked')].map(i => i.value));
   ex = await api('/api/table/export'); const l = ex.values.filter(v => on.has('' + v.id)), pl = (await api('/api/patches')).filter(p => on.has('p' + p.id));
-  if (!l.length && !pl.length && !(places && on.has('places'))) throw new Error('Tick at least one value.');
+  if (!l.length && !pl.length && !on.has('places')) throw new Error('Tick at least one value.');
   const from = new Set(l.flatMap(v => v.ways.map(w => w.replace(/^\[*/, '').replace(/\].*/, '')))), sg = ex.signatures.filter(g => g.version === ex.version && from.has(g.at));
-  return { l, pl, sg };
+  return { l, pl, sg, pc: on.has('places') ? await api('/api/places') : null };
 }
 const fileName = end => ((ex.title_id || 'game') + '_' + ($('shg').value.trim() || 'values')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 80) + end;
 function download(name, parts, type) { const a = el('a', { download: name }); a.href = URL.createObjectURL(new Blob(parts, { type })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); }
 $('shd').onclick = act(async () => {
-  const { l, pl, sg } = await ticked();
+  const { l, pl, sg, pc } = await ticked();
   const f = { format: 'memps', format_version: 1, game: $('shg').value.trim(), title_id: ex.title_id, game_version: ex.version, note: $('shn').value.trim(), made_with: 'memps ' + S.version,
-    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now, ...(p.parts ? { parts: p.parts } : {}) })) } : {}) };
+    values: l.map(v => ({ name: v.name, type: v.type, ...(SIZE[v.type] ? {} : { len: v.len }), value: v.value, ...(l.some(o => o !== v && o.group && o.group === v.group) ? { group: v.group, shift: v.shift } : {}), ways: v.ways })), ...(pc?.recipe ? { places: { ...pc.recipe, saved: pc.places.map(q => ({ name: q.name, bytes: q.bytes })) } } : {}), ...(sg.length ? { signatures: sg.map(({ version, ...g }) => g) } : {}), ...(pl.length ? { patches: pl.map(p => ({ name: p.name, kind: p.kind, at: p.at, was: p.was, now: p.now, ...(p.parts ? { parts: p.parts } : {}) })) } : {}) };
   download(fileName('.memps.json'), [JSON.stringify(f, null, 2) + '\n'], 'application/json');
   $('shm').textContent = l.length + (l.length === 1 ? ' value' : ' values') + (sg.length ? ' with signatures for updates' : '') + (pl.length ? ' and ' + pl.length + (pl.length === 1 ? ' change' : ' changes') + ' to the code' : '') + ' exported.';
 });
@@ -488,15 +488,15 @@ const MENU = ' It has no page: the console\'s notices say how far the menu is. W
 /* Whether the menu was used in this game before, on this device. The Trainer page notes the same. */
 const menuKnown = (title, now) => { const k = 'menu ' + title; try { if (now) localStorage.setItem(k, 1); return !!localStorage.getItem(k); } catch { return !!now; } };
 const menuSure = title => menuKnown(title) || confirm('The menu hasn\'t been used in this game here. Better try it first under “In the game”: in some games it can\'t be drawn. Make it anyway?');
-const placeLines = (p, enc) => p?.recipe && !p.recipe.asked ? ['places ' + enc({ way: p.recipe.way, size: p.recipe.size, code: p.recipe.code, raw: 1, xyz: p.recipe.xyz, grid: p.recipe.grid, cell: p.recipe.cell, name: p.recipe.name, version: p.recipe.version }), ...p.places.map(q => 'place ' + enc({ name: q.name, bytes: q.bytes }))] : [];
+const placeLines = (p, enc) => p?.recipe ? ['places ' + enc({ way: p.recipe.way, size: p.recipe.size, code: p.recipe.code, raw: 1, xyz: p.recipe.xyz, grid: p.recipe.grid, cell: p.recipe.cell, name: p.recipe.name, version: p.recipe.version }), ...p.places.map(q => 'place ' + enc({ name: q.name, bytes: q.bytes }))] : [];
 const makeTrainer = menu => act(async () => {
   if (menu && !menuSure(ex.title_id || S.name)) return;
-  const { l, pl, sg } = await ticked(true), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
+  const { l, pl, sg, pc } = await ticked(), enc = o => new URLSearchParams(o).toString(), many = l.filter(v => v.kept > 256).length;
   if (many && !confirm((many === 1 ? 'One value has' : many + ' values have') + ' more than 256 ways left, so a trainer may not find ' + (many === 1 ? 'it' : 'them') + ' next time. Better start the game anew once or twice first and say where the value is. Make it anyway?')) return;
   const lines = ['info ' + enc({ title_id: ex.title_id, name: S.name.slice(0, 60), version: ex.version, game: $('shg').value.trim(), note: $('shn').value.trim(), ...(menu ? { menu: 1 } : {}) }),
     ...sg.map(g => 'sig ' + enc({ at: g.at, add: g.add, disp: g.disp, end: g.end, bytes: g.bytes, version: ex.version })),
     ...pl.map(p => 'patch ' + enc({ how: p.kind, at: p.at, was: p.was, bytes: p.now, parts: p.parts || '', name: p.name.slice(0, 60) })),
-    ...($('shl').querySelector('input[value=places]')?.checked ? placeLines(PLC, enc) : []),
+    ...placeLines(pc, enc),
     ...l.map(v => 'value ' + enc({ name: v.name, type: v.type, len: v.len, value: v.value ?? '', version: ex.version, ways: v.ways.slice(0, 64).join('\n') }))];
   await buildTrainer(lines, fileName(menu ? '_menu.elf' : '_trainer.elf'));
   $('shm').textContent = 'Send this file to the console as you did with memps' + (menu ? '' : ', and open port 9780 instead of 9778') + '. It waits for the game, finds everything by itself, and starts with all switched off. memps doesn\'t have to run.' + (menu ? MENU : '') + (l.some(v => v.value === null) ? (menu ? ' A value without a number is held at what it is at that moment.' : ' Values without a number get one there.') : '');
@@ -523,8 +523,10 @@ $('shf').onchange = act(async () => {
   for (const p of (Array.isArray(f.patches) ? f.patches : []).slice(0, 128)) {
     try { if (+await api('/api/patch/import', { how: s(p.kind), at: s(p.at), was: s(p.was), bytes: s(p.now), parts: s(p.parts), name: s(p.name).slice(0, 60) })) pn++; } catch (e) { bad.push((s(p?.name) || 'a change') + ': ' + e.message); }
   }
+  let pq = ''; const pf = f.places;
+  if (pf && typeof pf === 'object' && s(pf.way)) try { await api('/api/places/ask', { way: s(pf.way), size: +pf.size || 0, code: s(pf.code), raw: 1, xyz: pf.xyz ?? -1, grid: pf.grid ?? -1, cell: +pf.cell || 0, name: s(pf.name).replace(/^AI: /, '').slice(0, 60), version: s(pf.version).slice(0, 16), spots: (Array.isArray(pf.saved) ? pf.saved : []).slice(0, 64).map(q => s(q.bytes).replace(/[^0-9a-f]/gi, '') + ' ' + s(q.name).replace(/[\r\n]/g, ' ').slice(0, 40)).join('\n') }); pq = 'The file also has a way to save places and go back to them. Look at it under Places. It runs code in the game, so only use it if you trust who made it.'; } catch (e) { bad.push('places: ' + e.message); }
   await shareList();
-  $('shm').textContent = [(pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. ' + (moved ? 'memps now looks in the code where things are in yours; what it found is said below.' : 'It may lead to wrong places.') : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
+  $('shm').textContent = [pq, (pn ? pn + (pn === 1 ? ' change' : ' changes') + ' to the code imported, switched off. Such a change can do anything within the game, so only switch on what comes from someone you trust.\n' : '') + n + (n === 1 ? ' value' : ' values') + ' imported' + (had ? ', ' + had + ' there already' : '') + '. Nothing was changed in the game. Check that each number is right before you hold it.', gv && now.version && gv !== now.version ? 'The file is for game version ' + gv + ', yours is ' + now.version + '. ' + (moved ? 'memps now looks in the code where things are in yours; what it found is said below.' : 'It may lead to wrong places.') : '', s(f.note) && 'Note: ' + s(f.note).slice(0, 300), ...bad].filter(Boolean).join('\n');
 });
 /* ---------- code ---------- */
 let cv = null, cPast = [];
@@ -823,11 +825,11 @@ $('ovm').onclick = act(async () => { await api('/api/record/mark', { text: '' })
 let plcKey = '', plcAsked = '', PLC = null;
 const at3 = a => a ? a.map(n => N.format(Math.round(n * 10) / 10)).join(', ') : '';
 async function plcNow() {
-  PLC = await api('/api/places'); const r = PLC.recipe, ask = r?.asked ? r.way + r.code : '';
+  PLC = await api('/api/places'); const r = PLC.recipe, q = PLC.proposed, ask = q ? q.way + q.code : '';
   if (ask && ask !== plcAsked) { $('plc').hidden = false; $('plc').scrollIntoView({ behavior: 'smooth', block: 'start' }); } plcAsked = ask; if ($('plc').hidden) return;
-  $('plca').hidden = !r?.asked; $('plcr').hidden = !r || r.asked; $('plch').hidden = !!r;
-  if (r?.asked) { $('plca').querySelector('span').textContent = r.name.replace(/^AI: /, '') + '. Save the game before you use it.'; $('plcw').textContent = 'Saves ' + r.size + ' bytes at ' + r.way + '. ' + (r.code ? 'To go there the game\'s own thread runs: ' + r.code : 'To go there they are written back.'); return; }
-  if (!r) { const l = (await api('/api/table')).rows.filter(v => v.saved && v.type === 'f32'), k = JSON.stringify(l.map(v => [v.id, v.label])); if ($('plcv').dataset.k !== k) { $('plcv').dataset.k = k; $('plcv').replaceChildren(...l.map(v => el('option', { value: v.id }, v.label || v.way))); } $('plcg').disabled = !l.length; return; }
+  $('plca').hidden = !q; $('plcr').hidden = !r; $('plch').hidden = !!r || !!q;
+  if (q) { const ai = q.name.startsWith('AI: '); $('plca').querySelector('b').textContent = ai ? 'An AI proposes this.' : 'This came with the file.'; $('plca').querySelector('span').textContent = (q.name.replace(/^AI: /, '') || 'A way to save places') + '. Save the game before you use it.' + (r ? ' It takes the place of the one you have' + (q.way === r.way && q.size === r.size ? '; your places stay.' : ', and your places are gone then.') : '') + (ai ? '' : ' It can do anything within the game, so only use it if you trust who made it.'); $('plcw').textContent = 'Made for version ' + (q.version || 'unknown') + ' of the game. Saves ' + q.size + ' bytes at ' + q.way + '. ' + (q.code ? 'To go there the game\'s own thread runs: ' + q.code : 'To go there they are written back.'); }
+  if (!r) { if (q) return; const l = (await api('/api/table')).rows.filter(v => v.saved && v.type === 'f32'), k = JSON.stringify(l.map(v => [v.id, v.label])); if ($('plcv').dataset.k !== k) { $('plcv').dataset.k = k; $('plcv').replaceChildren(...l.map(v => el('option', { value: v.id }, v.label || v.way))); } $('plcg').disabled = !l.length; return; }
   $('plcs').disabled = !!PLC.why; $('plck').disabled = !PLC.back || !!PLC.why; $('plcm').textContent = PLC.why ? PLC.why[0].toUpperCase() + PLC.why.slice(1) + '.' : PLC.now ? 'You are at ' + at3(PLC.now) + '.' : '';
   const key = JSON.stringify([PLC.places.map(p => [p.id, p.name]), !!PLC.why]); $('plcl').hidden = !PLC.places.length; if (key === plcKey) return; plcKey = key;
   $('plcl').tBodies[0].replaceChildren(...PLC.places.map(p => el('tr', {}, el('td', {}, p.name), el('td', { className: 'm d' }, at3(p.at)), el('td', {}, el('div', { className: 'row' },
@@ -837,7 +839,7 @@ async function plcNow() {
 }
 $('plcb').onclick = act(async () => { $('plc').hidden = !$('plc').hidden; if (!$('plc').hidden) { await plcNow(); $('plc').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }); $('plcx').onclick = () => $('plc').hidden = true;
 $('plcs').onclick = act(() => api('/api/places/save', { name: '' })); $('plck').onclick = act(() => api('/api/places/back', {}));
-$('plcu').onclick = act(() => api('/api/places/use', {})); $('plcn').onclick = act(() => api('/api/places/forget', {}));
+$('plcu').onclick = act(() => api('/api/places/use', {})); $('plcn').onclick = act(() => api('/api/places/no', {}));
 $('plcf').onclick = act(async () => { if (confirm('Forget how places are saved in this game, and all its places?')) await api('/api/places/forget', {}); });
 $('plcg').onclick = act(() => api('/api/places/from', { id: $('plcv').value, which: $('plci').value }));
 

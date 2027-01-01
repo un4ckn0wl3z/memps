@@ -528,6 +528,7 @@ static void places(req_t *q, const char *what) {
     else if (!strcmp(what, "del")) { snprintf(err, sizeof err, "this place isn't there any more"); rc = places_del(id); }
     else if (!strcmp(what, "use")) { snprintf(err, sizeof err, "there is nothing to use"); rc = places_use(); }
     else if (!strcmp(what, "forget")) { places_forget(); rc = 0; }
+    else if (!strcmp(what, "no")) { places_no(); rc = 0; }
     else if (!strcmp(what, "from")) { /* three numbers, of which the row is the first, second or third */
         uint64_t a;
         path_t w;
@@ -537,9 +538,14 @@ static void places(req_t *q, const char *what) {
         if (table_where(id, &a, &w, &saved) == 0 && saved) {
             if (w.n) w.off[w.n - 1] -= k; else w.base -= (uint64_t)k;
             path_text(&w, way, sizeof way);
-            rc = places_recipe(way, 12, "", 0, 0, -1, 0, "", NULL, 0, err, sizeof err);
+            rc = places_recipe(way, 12, "", 0, 0, -1, 0, "", NULL, 0, NULL, err, sizeof err);
         }
-    } else if (!strcmp(what, "recipe") || !strcmp(what, "ask")) rc = places_recipe(way, form_int(q->body, "size", 0), code, form_int(q->body, "raw", 0), form_int(q->body, "xyz", -1), form_int(q->body, "grid", -1), form_int(q->body, "cell", 0), name, *ver ? ver : NULL, *what == 'a', err, sizeof err);
+    } else if (!strcmp(what, "recipe") || !strcmp(what, "ask")) {
+        char *spots = calloc(1, sizeof q->body);
+        if (spots) form(q->body, "spots", spots, sizeof q->body);
+        rc = places_recipe(way, form_int(q->body, "size", 0), code, form_int(q->body, "raw", 0), form_int(q->body, "xyz", -1), form_int(q->body, "grid", -1), form_int(q->body, "cell", 0), name, *ver ? ver : NULL, *what == 'a', spots, err, sizeof err);
+        free(spots);
+    }
     else snprintf(err, sizeof err, "not found");
     free(code);
     if (rc >= 0) reply_text(q, 200, !strcmp(what, "ask") ? "It is on memps' page now, under Places. Tell the user to save the game, to look at it there and to press Use it. Then he can save places and go back to them there, or in the menu over the game." : "ok"); else reply_text(q, 400, err);

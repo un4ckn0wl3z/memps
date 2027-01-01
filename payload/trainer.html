@@ -101,7 +101,7 @@ $('ing').onclick = act(() => api('/api/overlay/' + $('ing').dataset.do, {}));
 $('inn').onclick = act(async () => { $('inq').hidden = true; await api('/api/overlay/stop', {}); });
 /* Places to go back to */
 async function places() {
-  const p = await api('/api/places'), yes = p.recipe && !p.recipe.asked; $('pl').hidden = !yes; if (!yes) return false;
+  const p = await api('/api/places'), yes = !!p.recipe; $('pl').hidden = !yes; if (!yes) return false;
   $('pls').disabled = !!p.why; $('plk').disabled = !p.back || !!p.why; $('plm').textContent = p.why ? p.why + '.' : '';
   const k = JSON.stringify([p.places.map(q => [q.id, q.name]), !!p.why]); if ($('pll').dataset.k === k) return true; $('pll').dataset.k = k;
   $('pll').replaceChildren(...p.places.map(q => el('li', {}, el('div', {}, el('b', {}, q.name)), el('button', { disabled: !!p.why, onclick: act(() => api('/api/places/go', { id: q.id })) }, 'Go'), el('button', { 'aria-label': 'Delete ' + q.name, onclick: act(async () => { if (confirm('Delete ' + q.name + '?')) await api('/api/places/del', { id: q.id }); }) }, 'Delete'))));

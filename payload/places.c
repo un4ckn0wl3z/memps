@@ -20,7 +20,7 @@
 #define MANY 64
 typedef struct { int id; char name[48]; uint8_t b[PLACE_MAX]; } spot_t;
 typedef struct {
-    int     there, asked;       /* asked: by an AI, and the user hasn't said yes yet */
+    int     there;
     char    way[200], name[100], version[17];
     int     size, ncode;
     uint8_t code[PLACE_CODE];
@@ -28,7 +28,8 @@ typedef struct {
 } recipe_t;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER, going = PTHREAD_MUTEX_INITIALIZER;
-static recipe_t r;
+static recipe_t r, next;  /* next: proposed by an AI or out of somebody's file, and the user hasn't said yes yet. Not kept on the disk */
+static char    *next_spots; /* places that came with it: a line for each, its bytes and its name */
 static spot_t   spot[MANY];
 static int      count, last, pid, back_there;
 static uint8_t  back[PLACE_MAX];
@@ -56,7 +57,7 @@ static void store(void) { /* a trainer, too: what was saved in the menu should b
     FILE *f = fopen(f2, "w");
     if (!f) { app_log("places: %s can't be written", f2); return; }
     hex(h, r.code, r.ncode);
-    fprintf(f, "recipe\t%s\t%d\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n", r.way, r.size, *r.version ? r.version : "-", r.asked, r.xyz, r.grid, r.cell, *h ? h : "-", r.name);
+    fprintf(f, "recipe\t%s\t%d\t%s\t0\t%d\t%d\t%d\t%s\t%s\n", r.way, r.size, *r.version ? r.version : "-", r.xyz, r.grid, r.cell, *h ? h : "-", r.name);
     for (int i = 0; i < count; i++) { hex(h, spot[i].b, r.size); fprintf(f, "place\t%s\t%s\n", h, spot[i].name); }
     int bad = ferror(f);
     if (fclose(f) != 0 || bad || rename(f2, f1) != 0) { unlink(f2); app_log("places: could not be saved"); }
@@ -71,8 +72,8 @@ static void load(void) {
         char *v[10] = { l }, *s = l;
         int n = 1;
         while (n < 10 && (s = strchr(s, '\t'))) { *s++ = 0; v[n++] = s; }
-        if (n == 10 && !strcmp(v[0], "recipe")) {
-            recipe_t x = { .there = 1, .size = atoi(v[2]), .asked = atoi(v[4]), .xyz = atoi(v[5]), .grid = atoi(v[6]), .cell = atoi(v[7]) };
+        if (n == 10 && !strcmp(v[0], "recipe") && !atoi(v[4])) { /* beta.1 kept proposals, too */
+            recipe_t x = { .there = 1, .size = atoi(v[2]), .xyz = atoi(v[5]), .grid = atoi(v[6]), .cell = atoi(v[7]) };
             clean(x.way, sizeof x.way, v[1]);
             clean(x.name, sizeof x.name, v[9]);
             if (strcmp(v[3], "-")) snprintf(x.version, sizeof x.version, "%s", v[3]);
@@ -91,9 +92,12 @@ static void load(void) {
     free(l);
 }
 
+static void drop_next(void) { memset(&next, 0, sizeof next); free(next_spots); next_spots = NULL; }
+
 void places_open(int p, const char *title_id, const char *name, const char *ver) {
     pthread_mutex_lock(&lock);
     memset(&r, 0, sizeof r);
+    drop_next();
     count = back_there = 0;
     pid = p;
     snprintf(key, sizeof key, "%s", *title_id ? title_id : name);
@@ -107,6 +111,7 @@ void places_close(void) {
     pthread_mutex_lock(&going); /* somebody may be on his way */
     pthread_mutex_lock(&lock);
     memset(&r, 0, sizeof r);
+    drop_next();
     count = pid = back_there = 0;
     *key = 0;
     pthread_mutex_unlock(&lock);
@@ -119,7 +124,7 @@ void places_close(void) {
 static int now_at(uint64_t *at, uint8_t *b, char *err, size_t cap) {
     path_t w;
     if (!pid) { snprintf(err, cap, "choose a game first"); return -1; }
-    if (!r.there || r.asked) { snprintf(err, cap, "memps doesn't know yet how this game keeps where you are"); return -1; }
+    if (!r.there) { snprintf(err, cap, "memps doesn't know yet how this game keeps where you are"); return -1; }
     if (strcmp(r.version, version)) { snprintf(err, cap, "this was made for version %s of the game, and this is %s", *r.version ? r.version : "?", *version ? version : "?"); return -1; }
     int k = addr_parse(r.way, at, &w);
     if (k == 2) *at = ptr_walk(pid, &w);
@@ -139,9 +144,17 @@ static int xyz_of(const uint8_t *b, double out[3]) {
 
 /* ---------- what can be done ---------- */
 
-/* code: assembly or, with raw, bytes in hex. */
-int places_recipe(const char *way, int size, const char *code, int raw, int xyz, int grid, int cell, const char *name, const char *ver, int asked, char *err, size_t cap) {
-    recipe_t x = { .there = 1, .asked = asked, .size = size, .xyz = xyz, .grid = grid, .cell = cell };
+/* With the lock. The places stay if they are still of use: the same bytes of the same thing. */
+static void take(const recipe_t *x) {
+    if (r.size != x->size || strcmp(r.way, x->way)) count = back_there = 0;
+    r = *x;
+    store();
+    app_log("places: %s, %d bytes, %s", r.way, r.size, r.ncode ? "the game's own code goes there" : "written back");
+}
+
+/* code: assembly or, with raw, bytes in hex. asked: the user has to agree first; spots: what comes with it then. */
+int places_recipe(const char *way, int size, const char *code, int raw, int xyz, int grid, int cell, const char *name, const char *ver, int asked, const char *spots, char *err, size_t cap) {
+    recipe_t x = { .there = 1, .size = size, .xyz = xyz, .grid = grid, .cell = cell };
     uint64_t a;
     path_t w;
     pthread_mutex_lock(&lock);
@@ -163,19 +176,46 @@ int places_recipe(const char *way, int size, const char *code, int raw, int xyz,
     }
     pthread_mutex_lock(&lock);
     snprintf(x.version, sizeof x.version, "%s", ver ? ver : version);
-    if (asked && r.there && !r.asked) snprintf(err, cap, "the user has a way to save places already. Ask him to press Forget it under Places first");
-    else {
-        if (r.size != x.size || strcmp(r.way, x.way)) count = back_there = 0; /* what was saved means something else now */
-        r = x;
+    if (p != pid) snprintf(err, cap, "another game was chosen meanwhile");
+    else if (asked) { drop_next(); next = x; next_spots = spots && *spots ? strdup(spots) : NULL; rc = 0; }
+    else { take(&x); rc = 0; }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+static int place_add(const char *name, const uint8_t *b);
+int places_use(void) {
+    pthread_mutex_lock(&lock);
+    int rc = next.there ? 0 : -1;
+    if (!rc) {
+        uint8_t b[PLACE_MAX];
+        take(&next);
+        for (char *l = next_spots, *e; l && *l; l = e) {
+            char *t = strchr(l, ' ');
+            e = l + strcspn(l, "\n");
+            if (*e) *e++ = 0;
+            if (!t || t > e) continue;
+            *t++ = 0;
+            int there = unhex(l, b, PLACE_MAX) != r.size || !*t;
+            for (int i = 0; i < count && !there; i++) there = !strcmp(spot[i].name, t) && !memcmp(spot[i].b, b, (size_t)r.size);
+            if (!there && count < MANY) place_add(t, b);
+        }
         store();
-        app_log("places: %s, %d bytes, %s", r.way, r.size, r.ncode ? "the game's own code goes there" : "written back");
-        rc = 0;
+        drop_next();
     }
     pthread_mutex_unlock(&lock);
     return rc;
 }
-int places_use(void) { pthread_mutex_lock(&lock); int rc = r.there ? 0 : -1; r.asked = 0; if (!rc) store(); pthread_mutex_unlock(&lock); return rc; }
-void places_forget(void) { pthread_mutex_lock(&lock); memset(&r, 0, sizeof r); count = back_there = 0; store(); pthread_mutex_unlock(&lock); }
+void places_no(void) { pthread_mutex_lock(&lock); drop_next(); pthread_mutex_unlock(&lock); }
+void places_forget(void) { pthread_mutex_lock(&lock); drop_next(); memset(&r, 0, sizeof r); count = back_there = 0; store(); pthread_mutex_unlock(&lock); }
+
+static int place_add(const char *name, const uint8_t *b) {
+    spot_t *s = &spot[count++];
+    memset(s, 0, sizeof *s);
+    s->id = ++last;
+    memcpy(s->b, b, (size_t)r.size);
+    clean(s->name, sizeof s->name, name);
+    return s->id;
+}
 
 /* Its id, or -1. bytes: one from elsewhere, instead of where the player is now. */
 int places_save(const char *name, const char *bytes, char *err, size_t cap) {
@@ -186,12 +226,9 @@ int places_save(const char *name, const char *bytes, char *err, size_t cap) {
     if (count == MANY) snprintf(err, cap, "there are %d already; delete one first", MANY);
     else if (bytes && (!r.there || unhex(bytes, b, PLACE_MAX) != r.size)) snprintf(err, cap, "this place can't be read");
     else if (bytes || now_at(&at, b, err, cap) == 0) {
-        spot_t *s = &spot[count++];
-        memset(s, 0, sizeof *s);
-        id = s->id = ++last;
-        memcpy(s->b, b, (size_t)r.size);
-        if (*name) clean(s->name, sizeof s->name, name);
-        else for (int n = 1, again = 1; again; n++) { /* the first number that is free */
+        id = place_add(name, b);
+        spot_t *s = &spot[count - 1];
+        if (!*name) for (int n = 1, again = 1; again; n++) { /* the first number that is free */
             snprintf(s->name, sizeof s->name, "Place %d", n);
             again = 0;
             for (int i = 0; i < count - 1; i++) again |= !strcmp(spot[i].name, s->name);
@@ -254,7 +291,7 @@ int places_del(int id) {
 /* ---------- to look at ---------- */
 
 char *places_json(size_t *len) {
-    char *out = malloc(MANY * 900 + 4096), a[420], b[420], h[2 * PLACE_MAX + 1], err[200] = "";
+    char *out = malloc(MANY * 900 + 8192), a[420], b[420], h[2 * PLACE_MAX + 1], err[200] = "";
     uint8_t now[PLACE_MAX];
     uint64_t at;
     double v[3];
@@ -262,13 +299,17 @@ char *places_json(size_t *len) {
     pthread_mutex_lock(&lock);
     char *c = malloc(2 * PLACE_CODE + 1);
     if (!c) { pthread_mutex_unlock(&lock); free(out); return NULL; }
-    hex(c, r.code, r.ncode);
-    json_str(a, sizeof a, r.way);
-    json_str(b, sizeof b, r.name);
     int is = now_at(&at, now, err, sizeof err) == 0;
-    size_t n = (size_t)sprintf(out, "{\"recipe\":");
-    if (r.there) n += (size_t)sprintf(out + n, "{\"way\":\"%s\",\"size\":%d,\"code\":\"%s\",\"xyz\":%d,\"grid\":%d,\"cell\":%d,\"name\":\"%s\",\"version\":\"%s\",\"asked\":%s}", a, r.size, c, r.xyz, r.grid, r.cell, b, r.version, r.asked ? "true" : "false");
-    else n += (size_t)sprintf(out + n, "null");
+    size_t n = 0;
+    for (int k = 0; k < 2; k++) {
+        const recipe_t *q = k ? &next : &r;
+        n += (size_t)sprintf(out + n, k ? ",\"proposed\":" : "{\"recipe\":");
+        hex(c, q->code, q->ncode);
+        json_str(a, sizeof a, q->way);
+        json_str(b, sizeof b, q->name);
+        if (q->there) n += (size_t)sprintf(out + n, "{\"way\":\"%s\",\"size\":%d,\"code\":\"%s\",\"xyz\":%d,\"grid\":%d,\"cell\":%d,\"name\":\"%s\",\"version\":\"%s\"}", a, q->size, c, q->xyz, q->grid, q->cell, b, q->version);
+        else n += (size_t)sprintf(out + n, "null");
+    }
     json_str(a, sizeof a, err);
     n += (size_t)sprintf(out + n, ",\"why\":\"%s\",\"back\":%s,\"now\":", a, back_there ? "true" : "false");
     if (is && !xyz_of(now, v)) n += (size_t)sprintf(out + n, "[%.2f,%.2f,%.2f]", v[0], v[1], v[2]); else n += (size_t)sprintf(out + n, "null");
@@ -301,7 +342,7 @@ int places_items(menu_item_t *out, int max) {
     char err[100];
     int n = 0;
     pthread_mutex_lock(&lock);
-    if (r.there && !r.asked && max > MANY + 2) {
+    if (r.there && max > MANY + 2) {
         int is = now_at(&at, b, err, sizeof err) == 0;
         out[n++] = (menu_item_t){ .page = MENU_PLACE, .id = -1, .able = is && count < MANY, .button = 1, .name = "Save this place" };
         snprintf(out[n - 1].note, sizeof out->note, "%.110s", is ? "Where you stand now" : err);

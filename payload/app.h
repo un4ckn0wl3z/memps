@@ -194,8 +194,9 @@ int    overlay_run(const uint8_t *code, int n, const void *b, int n2, uint64_t f
 #define PLACE_CODE 768
 void   places_open(int pid, const char *title_id, const char *name, const char *version);
 void   places_close(void);
-int    places_recipe(const char *way, int size, const char *code, int raw, int xyz, int grid, int cell, const char *name, const char *version, int asked, char *err, size_t cap);
+int    places_recipe(const char *way, int size, const char *code, int raw, int xyz, int grid, int cell, const char *name, const char *version, int asked, const char *spots, char *err, size_t cap);
 int    places_use(void);
+void   places_no(void);                           /* not what is proposed */
 void   places_forget(void);
 int    places_save(const char *name, const char *bytes, char *err, size_t cap);
 int    places_go(int id, char *err, size_t cap); /* 0: back */
