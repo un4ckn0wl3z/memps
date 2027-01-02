@@ -28,8 +28,9 @@ pub fn run() {
 async fn script<T: DeserializeOwned>(body: String) -> Result<T, String> {
     #[derive(Deserialize)]
     struct Said<T> { ok: Option<T>, no: Option<String> }
-    let js = format!("try {{ return {{ ok: (() => {{ {body} }})() }}; }} catch (e) {{ return {{ no: '' + (e.message || e) }}; }}");
-    let v = document::eval(&js).await.map_err(|e| format!("{e:?}"))?;
+    // Dioxus gives up the answer as soon as the browser has thrown away `dioxus`, even if nobody has read it yet. So a few are kept.
+    let js = format!("(window.kept ||= []).push(dioxus); if (window.kept.length > 8) window.kept.shift(); try {{ return {{ ok: (() => {{ {body} }})() }}; }} catch (e) {{ return {{ no: '' + (e.message || e) }}; }}");
+    let v = match document::eval(&js).await { Ok(v) => v, Err(_) => document::eval(&js).await.map_err(|e| format!("The file couldn't be worked on ({e:?}). Try again."))? };
     let s: Said<T> = serde_json::from_value(v).map_err(|e| e.to_string())?;
     s.ok.ok_or(s.no.unwrap_or_default())
 }

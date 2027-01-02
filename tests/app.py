@@ -56,6 +56,8 @@ try {
   await click('Send to PS5'); out.ask = body(); await type('#ps5', '127.0.0.1', 'change'); await type('[aria-label=Port]', '1', 'change'); await click('Close settings'); await click('Send to PS5'); await till('a refusal', () => document.querySelector('.say.bad')); out.refused = document.querySelector('.say').innerText;
   await click('Settings'); await type('[aria-label=Port]', 'PORT', 'change'); await click('Close settings'); await click('Send to PS5'); await till('sent', () => body().includes('Sent.')); 
   await pick('main select', 1); await till('the other', () => body().includes('Old & gold')); out.old = document.querySelector('main').innerText; all('.kinds input')[1].click(); await nap(300); out.kind = document.querySelector('.kinds .on').innerText; await click('Create web trainer'); await till('a file', () => body().includes('Made CUSA99999_0.90'));
+  out.busy = ''; const junk = setInterval(() => { window.junk = Array.from({ length: 3000 }, () => new Array(300).fill({})); }, 1); /* answers must not get lost when the browser clears its memory */
+  for (let n = 0; n < 40; n++) { document.querySelector('#make').click(); await nap(40); const t = (await till('an answer', () => document.querySelector('.say'))).innerText; if (!t.includes('Made ')) out.busy += t; } clearInterval(junk); window.junk = 0;
   await click('Settings'); await type('#add', 'nobody/nothing', 'input'); await click('Add'); await till('no', () => body().includes('no public repository nobody/nothing')); await type('#add', 'https://github.com/me/own/tree/dev', 'input'); await click('Add'); await till('yes', () => body().includes('me/own@dev: 1 files')); out.more = all('.game').length; out.sources = all('.src').map(x => x.innerText);
   all('.src')[1].querySelector('button').click(); await nap(300); out.left = all('.src').length; await click('Back to the usual'); await till('calm', () => !document.querySelector('footer span').textContent); await nap(300); out.usual = all('.src').length; out.wide = document.documentElement.scrollWidth <= innerWidth;
 } catch (e) { out.error = '' + e; }
@@ -79,7 +81,7 @@ check("search", (g("ps5"), g("found")) == (1, 1) and "Nothing found" in g("none"
 check("a broken file is said", "complete JSON" in g("broken"), g("broken"))
 check("the cheats of a file", all(x in g("cheats") for x in ('Practice: the "Game" & <b>ไทย</b>', "CUSA99999 · version 01.00 · cheats by Someone", "Nothing hurts you", "Goes on together with “Master Code”", "1 that can't be used", "4 of 4")) and not g("bold"), g("cheats"))
 check("a master code goes along", (g("t0"), g("t1"), g("off"), g("t2"), g("t3"), g("t4")) == ("1111", "0000", True, "0110", "0000", "1001"), [g(f"t{i}") for i in range(5)])
-check("sending", "Write down the address" in g("ask") and "nothing takes files on port 1" in g("refused") and len(got) == 1, (g("refused"), len(got)))
+check("no answer gets lost", o.get("busy") == "", g("busy")[:200]); check("sending", "Write down the address" in g("ask") and "nothing takes files on port 1" in g("refused") and len(got) == 1, (g("refused"), len(got)))
 check("an old kind of file, another version", "Old & gold" in g("old") and "version 0.90 · cheats by A & B" in g("old"), g("old"))
 check("collections", (g("more"), g("left"), g("usual")) == (4, 3, 4) and "1 files" in g("sources")[-1], (g("more"), g("left"), g("usual"), g("sources")))
 def inside(b): i = b.index(MARK); n = struct.unpack_from("<I", b, i + 20)[0]; return b[i + 24:i + 24 + n].decode(), b[:i + 20] + bytes(4) + bytes(n) + b[i + 24 + n:]
