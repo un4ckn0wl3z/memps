@@ -229,9 +229,10 @@ API int sceGnmSubmitAndFlipCommandBuffers(uint32_t n, uint32_t **list, uint32_t 
 static int (*volatile sent)(uint32_t, uint32_t **, uint32_t *, uint32_t **, uint32_t *, int, int, uint32_t, int64_t);
 static void chip(int pro, int waits) {
     const size_t n = 1920 * 1152 * 4;
+    if (!pro) for (int i = 0; i < 2; i++) pro_at[i] += 0x8000; /* the plain one's tiles are half as big */
     uint32_t *fresh_one = calloc(1, n), *words = calloc(4096, 4);
     for (int i = 0; i < 2; i++) if (mmap((void *)pro_at[i], n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) return;
-    target_t t = { .pitch = 0xef000ef, .slice = 0x86ff, .info = pro ? 0x80008828 : 0x8828, .attrib = 0x14a };
+    target_t t = { .pitch = 0xef000ef, .slice = pro ? 0x86ff : 0x7f7f, .info = pro ? 0x80008828 : 0x8828, .attrib = 0x14a };
     for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) fresh_one[tile_at(x, y, pro) / 4] = 0xff000000u | (x / 8) << 16 | (y / 5) << 8;
     /* The Pro's are only in its commands; the other's are noted as well, but the wrong way round. */
     for (int i = 0; i < 2 && !pro; i++) { targets[i].pitch = t.pitch; targets[i].slice = t.slice; targets[i].info = t.info; targets[i].attrib = t.attrib; targets[i].at = (uint32_t)(pro_at[waits ? i : !i] >> 8); }

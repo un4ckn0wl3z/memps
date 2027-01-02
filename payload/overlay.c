@@ -192,6 +192,8 @@ static int like_look(const target_t *t, look_t *l) {
     l->order = t->info >> 31 ? NEO_TILES : PS4_TILES; /* the chip's "alternate" tiles */
     return 1;
 }
+/* Does it begin with a whole tile? */
+static int on_tile(uint64_t at, const look_t *l) { return l->rows || !(at & (l->order == NEO_TILES ? 0xffff : 0x7fff)); }
 static void find_targets(void) {
     enum { STEP = 1 << 20, FAR = 0x100, MORE = SCREENS * FAR };
     int nm = 0, na = 0, told = 0;
@@ -226,7 +228,7 @@ static void find_targets(void) {
                     for (; n < SCREENS && q + apart * (size_t)n + sizeof u <= len; n++) { memcpy(&u, b + q + apart * (size_t)n, sizeof u); if (u.at == t.at || memcmp(&u.pitch, &t.pitch, sizeof t - 4)) break; at[n] = (uint64_t)u.at << 8; }
                     look_t l;
                     int known = like_look(&t, &l), may = 1;
-                    for (int z = 0; z < n; z++) { may &= all_ours(m, na, at[z], at[z] + row * (uint64_t)h); if (known && !l.rows && at[z] & 0xffff) known = 0; }
+                    for (int z = 0; z < n; z++) { may &= all_ours(m, na, at[z], at[z] + row * (uint64_t)h); if (known && !on_tile(at[z], &l)) known = 0; }
                     if (told++ < 8) app_log("overlay: %d pictures of %d x %d at %llx, as the chip is told of them at %llx: order %u%s, kind %u.%u%s", n, w, h, (unsigned long long)at[0], (unsigned long long)(a + q), t.attrib & 31, t.info >> 31 ? " (Pro)" : "", t.info >> 2 & 31, t.info >> 11 & 3, may ? "" : ", not to be written to");
                     look_t *to = l.rows ? &plain : &tiled;
                     if (known && !to->n && (may || !l.rows)) { *to = l; to->n = n; to->may = may; memcpy(to->at, at, sizeof at); }
@@ -459,7 +461,7 @@ static void learnt(void) {
     for (; n < SCREENS && s.seen[n].times; n++) {
         memcpy(&t, s.seen[n].reg, sizeof t);
         if (!n) app_log("overlay: screen 0 is drawn into at %llx: %08x %08x %08x %08x", (unsigned long long)t.at << 8, t.pitch, t.slice, t.info, t.attrib);
-        if (!like_look(&t, &l) || (!l.rows && t.at & 0xff)) return;
+        if (!like_look(&t, &l) || !on_tile((uint64_t)t.at << 8, &l)) { app_log("overlay: that isn't an order that is known here"); return; }
         if (!n) first = l;
         else if (l.w != first.w || l.row != first.row || l.rows != first.rows || l.bgra != first.bgra || l.order != first.order) return;
         first.at[n] = (uint64_t)t.at << 8;
