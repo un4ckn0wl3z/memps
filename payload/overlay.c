@@ -254,13 +254,15 @@ static uint32_t in_tile(uint32_t x, uint32_t y) {
 
 /* The same for a PS4's screen, with x and y from its corner: the tile of 8 x 8 points, then the channel of the memory, then
  * the bank, which changes from one tile to the next. A Pro has twice the channels, half the banks, and tiles of
- * 128 x 128 points and 64 KB; the plain one's are only 64 points high, and 32 KB. */
+ * 128 x 128 points and 64 KB; the plain one's are only 64 points high, and 32 KB.
+ * The Pro's channels aren't those of AMD's tables: they were worked out from a picture of a game on a PS5, by which order
+ * makes the edges of all small tiles fit. */
 static uint32_t lies(uint32_t x, uint32_t y) {
     if (order == PS5_TILES) return in_tile(x, y);
 #define X(i) (x >> (i) & 1)
 #define Y(i) (y >> (i) & 1)
     uint32_t at = X(0) << 2 | X(1) << 3 | Y(0) << 4 | X(2) << 5 | Y(1) << 6 | Y(2) << 7;
-    if (order == NEO_TILES) return at | (X(4) ^ Y(3)) << 8 | (X(3) ^ Y(4)) << 9 | (X(5) ^ Y(6)) << 10 | (X(6) ^ Y(5)) << 11 | (X(7) ^ Y(6)) << 12 | (X(8) ^ Y(5) ^ Y(6)) << 13 | (X(9) ^ Y(4)) << 14 | Y(3) << 15;
+    if (order == NEO_TILES) return at | (X(3) ^ X(4) ^ Y(3)) << 8 | (X(4) ^ Y(4)) << 9 | (X(5) ^ Y(5)) << 10 | (X(6) ^ Y(5)) << 11 | (X(7) ^ Y(6)) << 12 | (X(8) ^ Y(5) ^ Y(6)) << 13 | (X(9) ^ Y(4)) << 14 | Y(3) << 15;
     return at | (X(3) ^ X(4) ^ Y(3)) << 8 | (X(4) ^ Y(4)) << 9 | (X(5) ^ Y(5)) << 10 | (X(6) ^ Y(6)) << 11 | (X(7) ^ Y(5) ^ Y(6)) << 12 | (X(8) ^ Y(4)) << 13 | (X(9) ^ Y(3)) << 14;
 #undef X
 #undef Y

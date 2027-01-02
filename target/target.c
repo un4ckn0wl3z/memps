@@ -197,7 +197,7 @@ static uint32_t tile_at(uint32_t x, uint32_t y, int pro) { /* step by step, as A
     const uint32_t mw = 8 * pipes * aspect, mh = 8 * tall * banks / aspect;
     uint32_t in = (x & 3) | (y & 1) << 2 | (x >> 2 & 1) << 3 | (y >> 1 & 3) << 4, a = x / 8, b = y / 8, p, k;
 #define B(v, i) ((v) >> (i) & 1)
-    if (pro) p = (B(a, 1) ^ B(b, 0)) | (B(a, 0) ^ B(b, 1)) << 1 | (B(a, 2) ^ B(b, 3)) << 2 | (B(a, 3) ^ B(b, 2)) << 3;
+    if (pro) p = (B(a, 0) ^ B(b, 0) ^ B(a, 1)) | (B(a, 1) ^ B(b, 1)) << 1 | (B(a, 2) ^ B(b, 2)) << 2 | (B(a, 3) ^ B(b, 2)) << 3; /* as seen on a PS5 */
     else p = (B(a, 0) ^ B(b, 0) ^ B(a, 1)) | (B(a, 1) ^ B(b, 1)) << 1 | (B(a, 2) ^ B(b, 2)) << 2;
     a = x / 8 / pipes; b = y / 8 / tall;
     if (pro) k = (B(a, 0) ^ B(b, 2)) | (B(a, 1) ^ B(b, 1) ^ B(b, 2)) << 1 | (B(a, 2) ^ B(b, 0)) << 2;

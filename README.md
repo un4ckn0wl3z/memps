@@ -403,7 +403,7 @@ On the Trainer page it is one button, **Menu in the game**, and a look at the pi
 **PS4 games**, as played on a PS5, show their pictures in other ways, and memps watches for a moment which one it is:
 
 - Games that wait for the graphics chip themselves and then call `sceVideoOutSubmitFlip`, such as Hotline Miami. There the processor puts the menu into the finished picture, in plain rows of points or in tiles. Plain rows work on a PS5 with 14.42.
-- Most big games: `sceGnmSubmitAndFlipCommandBuffers`, and all is left to the graphics chip. There memps sends its own commands along, between the game's last drawing and the one that shows the screen. The tiles of a PS4 and of a PS4 Pro are known. New, and not tried on a console yet.
+- Most big games: `sceGnmSubmitAndFlipCommandBuffers`, and all is left to the graphics chip. There memps sends its own commands along, between the game's last drawing and the one that shows the screen. The tiles of a PS4 and of a PS4 Pro are known. In one game in the Pro's mode, Call of Duty: Black Ops, this draws into every picture on a PS5 with 14.42. A game with the plain PS4's tiles isn't tried yet.
 
 Screens from 1280 × 720 to 3840 × 2160 with eight bits a colour. Where that isn't so, the Log says what it found, and nothing is drawn.
 
@@ -458,12 +458,12 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
 - **The menu over the game** is new in 0.12. It has been used in one PS5 game on 14.42, in memps and as a trainer: no flicker, no picture left out, and the same pictures a second as before. That game had 1 MB left for it, and it took 0.9. Other games aren't tried yet; the Log says how much one has. A wrong command can hang the graphics chip, and the game or the console with it. Save first.
-- **The menu over PS4 games** is new in 0.14. It works in Hotline Miami on a PS5 with 14.42. The way of the big games, over the graphics chip, isn't tried on a console yet, and a wrong command there can hang the game or the console. Save first.
+- **The menu over PS4 games** is new in 0.14. It works in Hotline Miami on a PS5 with 14.42. The way of the big games, over the graphics chip, was tried in one game only, and a wrong command there can hang the game or the console. Save first.
 - **Places** is new in 0.13. With the game's own function it works in one PS5 game on 14.42, over long ways too, in a trainer, and after starting the game anew. Writing the numbers back isn't tried on a console yet. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.
 - Tried on a PS5 with 14.42: hooks on the practice target and in one real game, and MCP. A trainer with a menu was used in that game, too. A trainer with a page was tried with the practice target only.
-- Tried on a console so far: firmware 14.42 with the practice target, one PS5 game and one PS4 game. Other firmwares are untested.
+- Tried on a console so far: firmware 14.42 with the practice target, one PS5 game and two PS4 games. Other firmwares are untested.
 
 ## Limits
 
