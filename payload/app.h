@@ -66,6 +66,7 @@ int    sys_pause(int pid, int on);         /* 0, or -1 */
 long long sys_free_bytes(const char *path);
 extern const int SYS_MAP_ANON;             /* the flag of the game's own mmap */
 uint64_t sys_symbol(int pid, const char *name); /* a function of the system's libraries in the game, or 0 */
+int      sys_symbols(int pid, const char *name, uint64_t *out, int max); /* all of that name, as two libraries may have one each */
 int    sys_runnable(int pid, uint64_t a, size_t len); /* memory that the game was given may also be run. 0, -1, or 1: the game can ask for it itself */
 
 /* ---- settings.c: kept in /data/memps/settings.txt ---- */

@@ -409,17 +409,20 @@ int sys_pause(int pid, int on) {
 
 const int SYS_MAP_ANON = 0x1000;
 
-uint64_t sys_symbol(int pid, const char *name) {
+int sys_symbols(int pid, const char *name, uint64_t *out, int max) {
     static const char *const libs[] = { "libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libScePad.sprx", "libSceVideoOut.sprx", "libSceAgc.sprx", "libSceGnmDriver.sprx", "libSceGnmDriverForNeoMode.sprx", "libSceLibcInternal.sprx" };
-    uint64_t at = 0;
-    for (size_t i = 0; i < sizeof libs / sizeof *libs && !at; i++) {
+    int n = 0;
+    for (size_t i = 0; i < sizeof libs / sizeof *libs && n < max; i++) {
         uint32_t h = 0;
+        uint64_t at = 0;
         pthread_mutex_lock(&identity);
         if (kernel_dynlib_handle(pid, libs[i], &h) == 0) at = (uint64_t)kernel_dynlib_dlsym(pid, h, name);
         pthread_mutex_unlock(&identity);
+        if (at && !(at >> 47)) out[n++] = at;
     }
-    return at >> 47 ? 0 : at;
+    return n;
 }
+uint64_t sys_symbol(int pid, const char *name) { uint64_t at; return sys_symbols(pid, name, &at, 1) ? at : 0; }
 
 /* A game may not ask for memory that runs, so the kernel's note about this piece of memory is changed. The list
  * of these notes is the game's own and changes while it runs; so it is stopped for that moment, by a signal and

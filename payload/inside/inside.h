@@ -12,13 +12,16 @@ typedef struct { uint64_t from; uint32_t to, what; } errand_t; /* from: an addre
 #define INSIDE_MAGIC 0x32656469736e69ull
 #define SCREENS 8
 #define STRIPES 16
+/* The ways: a PS5 game's command to show a screen; a PS4 game that waits for the graphics chip itself and then says which
+ * one; and one that sends its last commands and says it in one go, in two forms. */
+enum { BY_DCB, BY_SUBMIT, BY_GNM, BY_GNM_LOAD, WAYS };
 enum { INSIDE_NEW, INSIDE_RUNS, INSIDE_ENDED, INSIDE_FAILED };
 
 typedef struct {
     uint64_t magic;
     uint64_t pad_real;          /* memps: what the game called before */
     uint64_t pad;               /* the module: what it shall call instead */
-    uint64_t flip_real, flip;   /* the same for showing a finished picture */
+    uint64_t flip_real[WAYS], flip[WAYS]; /* the same for showing a finished picture, for each way a game may do it */
     volatile uint32_t stop;     /* memps: end */
     volatile uint32_t state;
     volatile uint32_t beats;    /* goes up as long as our thread runs */
@@ -28,6 +31,9 @@ typedef struct {
 
     volatile uint32_t frames;   /* pictures the game has finished */
     volatile uint32_t index;    /* which of its screens the last one is in */
+    volatile uint32_t came[WAYS]; /* and which way they came */
+    volatile uint32_t learn;    /* memps: look through the commands of so many pictures for what is drawn into last */
+    struct { uint32_t reg[6], times; } seen[SCREENS]; /* the module: the chip's registers for that, for each screen */
     /* memps: where the screens are, and what to fill in them before they are shown. Whole tiles only. */
     uint64_t screen[SCREENS], screen_bytes;
     uint32_t screens, colour;
@@ -49,10 +55,16 @@ typedef struct {
     volatile uint32_t menu;     /* memps: show it, and keep the controller for it */
     char     name[16];          /* what the system shall call the memory */
 
-    /* A game for the PS4 that waits for the graphics chip itself and then only says which screen to show, and whose
-     * screens are plain rows of points: here the processor puts the menu in, and nothing else is needed. */
-    uint64_t submit;            /* the module: for sceVideoOutSubmitFlip, which is flip_real then */
+    /* A PS4 game that waits for the graphics chip itself: here the processor puts the menu in, and no memory of the
+     * chip is needed. Screens of plain rows get the whole picture, those in tiles what is in the list. */
     uint64_t rows[2];           /* the menu as it is, one picture after the other; which one: flushed & 1 */
     uint32_t row;               /* bytes from one row of the screen to the next. 0: not such a game */
     uint32_t left, top, across, down; /* where it goes, and how big it is, in points */
+    uint32_t hand;              /* the screens are in tiles, and the processor may write to them */
+
+    /* One that doesn't wait: our commands go to the chip as one more list, between the last two things the game's own
+     * do, and it reads them when the game has long gone on. So there is one place for each screen. */
+    uint64_t cmd[SCREENS];
+    uint32_t cmd_bytes;         /* the last 64 are for the chip, to say that it has read them */
+    volatile uint32_t late;     /* how often it had not */
 } inside_t;

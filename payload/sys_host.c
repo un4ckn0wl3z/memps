@@ -183,6 +183,7 @@ int sys_pause(int pid, int on) { return kill(pid, on ? SIGSTOP : SIGCONT); }
 
 const int SYS_MAP_ANON = 0x20;
 
+int sys_symbols(int pid, const char *name, uint64_t *out, int max) { return max > 0 && (*out = sys_symbol(pid, name)); }
 /* From the program itself and its libraries. */
 uint64_t sys_symbol(int pid, const char *name) {
     char p[64], l[4400], last[4400] = "";

@@ -165,7 +165,7 @@ static int64_t direct = 4096 * 1024, piece = 300 * 1024;
 API int64_t sceKernelGetDirectMemorySize(void) { return 1ll << 33; }
 API int sceKernelAvailableDirectMemorySize(int64_t a, int64_t b, size_t c, int64_t *at, size_t *n) { (void)a; (void)b; (void)c; *at = 0; *n = (size_t)(direct < piece ? direct : piece); return 0; }
 API int sceKernelAllocateDirectMemory(int64_t a, int64_t b, size_t n, size_t c, int kind, int64_t *at) { (void)a; (void)b; (void)c; if (kind != 12) return (int)0x80020016; if ((int64_t)n > piece || (int64_t)n > direct) return (int)0x80020023; direct -= (int64_t)n; *at = 1 << 20; return 0; }
-API int sceKernelMapDirectMemory(void **v, size_t n, int rights, int b, int64_t at, size_t c) { (void)b; (void)at; (void)c; if (rights != 0x33) return (int)0x80020016; *v = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); return *v == MAP_FAILED ? (int)0x8002000c : 0; }
+API int sceKernelMapDirectMemory(void **v, size_t n, int rights, int b, int64_t at, size_t c) { (void)b; (void)at; (void)c; if (rights != 0x33) return (int)0x80020016; static uintptr_t low = 0x300000000; *v = mmap((void *)low, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); low += n; return *v == MAP_FAILED ? (int)0x8002000c : 0; }
 API int sceKernelReleaseDirectMemory(int64_t at, size_t n) { (void)at; direct += (int64_t)n; return 0; }
 API int sceKernelAvailableFlexibleMemorySize(size_t *n) { *n = 1 << 20; return 0; }
 API int sceKernelMapNamedFlexibleMemory(void **v, size_t n, int rights, int b, const char *name) { (void)v; (void)n; (void)rights; (void)b; (void)name; return (int)0x80020016; }
@@ -190,7 +190,71 @@ static void ps4(void) {
         usleep(16000);
     }
 }
+/* And as most big ones do it, with PS4=chip and PS4=pro: screens in tiles, and all is left to the chip (PS4=wait: it waits itself). The last list of
+ * commands ends with 64 words that the system turns into the command to show the screen, and is sent with it. */
+static uint32_t tile_at(uint32_t x, uint32_t y, int pro) { /* step by step, as AMD's library reckons it: 32 bits a point, 1920 wide */
+    const uint32_t pipes = pro ? 16 : 8, banks = pro ? 8 : 16, tall = pro ? 2 : 1, aspect = pro ? 1 : 2;
+    const uint32_t mw = 8 * pipes * aspect, mh = 8 * tall * banks / aspect;
+    uint32_t in = (x & 3) | (y & 1) << 2 | (x >> 2 & 1) << 3 | (y >> 1 & 3) << 4, a = x / 8, b = y / 8, p, k;
+#define B(v, i) ((v) >> (i) & 1)
+    if (pro) p = (B(a, 1) ^ B(b, 0)) | (B(a, 0) ^ B(b, 1)) << 1 | (B(a, 2) ^ B(b, 3)) << 2 | (B(a, 3) ^ B(b, 2)) << 3;
+    else p = (B(a, 0) ^ B(b, 0) ^ B(a, 1)) | (B(a, 1) ^ B(b, 1)) << 1 | (B(a, 2) ^ B(b, 2)) << 2;
+    a = x / 8 / pipes; b = y / 8 / tall;
+    if (pro) k = (B(a, 0) ^ B(b, 2)) | (B(a, 1) ^ B(b, 1) ^ B(b, 2)) << 1 | (B(a, 2) ^ B(b, 0)) << 2;
+    else k = (B(a, 0) ^ B(b, 3)) | (B(a, 1) ^ B(b, 2) ^ B(b, 3)) << 1 | (B(a, 2) ^ B(b, 1)) << 2 | (B(a, 3) ^ B(b, 0)) << 3;
+    uint32_t of = (y / mh * (1920 / mw) + x / mw) * (mw / 8 * (mh / 8) / (pipes * banks)) + y / 8 % tall; /* in pieces of 256 bytes */
+    return in * 4 | p << 8 | k * pipes << 8 | of * pipes * banks << 8;
+}
+static uint64_t pro_at[2] = { 0xc07b780000, 0xc07af10000 };
+static int odd; /* what came that no game would send */
+API int sceGnmSubmitAndFlipCommandBuffers(uint32_t n, uint32_t **list, uint32_t *bytes, uint32_t **list2, uint32_t *bytes2, int video, int i, uint32_t mode, int64_t a) {
+    (void)mode;
+    if (n < 2 || n > 3 || list2 != NULL || bytes2 != NULL || video != 7 || a != 99 || (bytes[n - 1] & 3) || bytes[n - 1] < 256) { odd = 1; return -1; }
+    uint32_t *t = list[n - 1] + bytes[n - 1] / 4 - 64;
+    if (t[0] != 0xc03e1000 || t[1] != 0x68750778 || t[3] != 1234) { odd = 2; return -1; }
+    t[1] = 0x68750776; /* used up, as the system does it */
+    for (uint32_t k = 0; k < n; k++) for (uint32_t *p = list[k], *end = p + bytes[k] / 4; p < end; p += (p[0] >> 16 & 0x3fff) + 2) {
+        uint32_t *o = (uint32_t *)((uintptr_t)p[5] << 32 | p[4]);
+        switch (p[0] >> 8 & 0xff) {
+        case 0x50: if (p[0] != 0xc0055000 || (p[1] & 0x7fffffff & ~0x40000000u) != 0x04004000 || p[6] >> 21) odd = 3; else for (uint32_t z = 0; z < p[6] / 4; z++) o[z] = p[1] >> 30 & 1 ? p[2] : ((const uint32_t *)((uintptr_t)p[3] << 32 | p[2]))[z]; break;
+        case 0x37: if (p[1] != 0x500) odd = 4; else *(uint32_t *)((uintptr_t)p[3] << 32 | p[2]) = p[4]; break;
+        case 0x10: case 0x46: case 0x58: case 0x69: break;
+        default: odd = 5; return -1;
+        }
+    }
+    if (odd) _exit(40 + odd);
+    last_shown = i;
+    return 0;
+}
+static int (*volatile sent)(uint32_t, uint32_t **, uint32_t *, uint32_t **, uint32_t *, int, int, uint32_t, int64_t);
+static void chip(int pro, int waits) {
+    const size_t n = 1920 * 1152 * 4;
+    uint32_t *fresh_one = calloc(1, n), *words = calloc(4096, 4);
+    for (int i = 0; i < 2; i++) if (mmap((void *)pro_at[i], n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) return;
+    target_t t = { .pitch = 0xef000ef, .slice = 0x86ff, .info = pro ? 0x80008828 : 0x8828, .attrib = 0x14a };
+    for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) fresh_one[tile_at(x, y, pro) / 4] = 0xff000000u | (x / 8) << 16 | (y / 5) << 8;
+    /* The Pro's are only in its commands; the other's are noted as well, but the wrong way round. */
+    for (int i = 0; i < 2 && !pro; i++) { targets[i].pitch = t.pitch; targets[i].slice = t.slice; targets[i].info = t.info; targets[i].attrib = t.attrib; targets[i].at = (uint32_t)(pro_at[waits ? i : !i] >> 8); }
+    submitted = sceVideoOutSubmitFlip; /* it knows this way, too, and uses it once */
+    submitted(7, 0, 1, 0);
+    if (!waits) sent = sceGnmSubmitAndFlipCommandBuffers;
+    for (int i = 0;; i ^= 1) {
+        memcpy((void *)pro_at[i], fresh_one, n);
+        if (waits) { submitted(7, i, 1, 0); usleep(16000); continue; }
+        uint32_t *p = words;
+        *p++ = 0xc0066900; *p++ = 0x318; *p++ = 0x1234; *p++ = t.pitch; *p++ = t.slice; *p++ = 0; *p++ = t.info; *p++ = 0x10e; /* something else first */
+        *p++ = 0xc0066900; *p++ = 0x318; *p++ = (uint32_t)(pro_at[i] >> 8); *p++ = t.pitch; *p++ = t.slice; *p++ = 0; *p++ = t.info; *p++ = t.attrib;
+        p[-8] = p[-16] = 0xc0000000u | 6 << 16 | 0x6900; /* eight words each */
+        uint32_t *second = p;
+        *p++ = 0xc0021000; p += 3;
+        memset(p, 0, 256); p[0] = 0xc03e1000; p[1] = 0x68750778; p[3] = 1234; p += 64;
+        uint32_t *list[2] = { words, second }, bytes[2] = { (uint32_t)(second - words) * 4, (uint32_t)(p - second) * 4 };
+        sent(2, list, bytes, NULL, NULL, 7, i, 1, 99);
+        usleep(16000);
+    }
+}
 static void *picture(void *a) {
+    if (getenv("PS4") && strlen(getenv("PS4")) > 1) { finished = NULL; chip(!strcmp(getenv("PS4"), "pro"), !strcmp(getenv("PS4"), "wait")); return NULL; }
     if (getenv("PS4")) { finished = NULL; ps4(); return NULL; }
     if (getenv("DIRECT_KB")) direct = atoll(getenv("DIRECT_KB")) * 1024;
     if (getenv("SCREEN")) { sw = 3840; sh = 2160; }
