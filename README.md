@@ -384,6 +384,22 @@ When everything is found, playing needs only switches.
 
 A trainer is a program with all rights on the console, like any payload. Take one only from someone you trust. The JSON file from **Export** does the same in memps and can be read before it is used.
 
+## PS Cheat Menu Generator, the app for Windows (beta)
+
+<img src="docs/images/app.png" alt="The app: games on the left, the cheats of Bloodborne on the right, and a button that makes the menu" width="100%">
+
+Turns a cheat file into one `.elf` with a menu over the game, without memps and without the page on the console. `PS-Cheat-Menu-Generator-windows-x64.exe` is in each release from 0.15 on; it needs no installation.
+
+1. Look for a game by its name or its title ID. The app knows the same collections as [Find cheats online](#find-cheats-online); others can be added under **Settings**. **Open a cheat file…** takes a `.json`, `.shn` or `.mc4` of your own.
+2. Choose the file for the version of your game, and tick the cheats you want. A master code goes along by itself.
+3. **Create menu** saves the file, **Send to PS5** sends it straight to the ELF loader. Then start the game: L1 and the touchpad open the menu, everything in it is off at first.
+
+It is for PS4 and PS5 games, and the same [limits](#a-menu-over-the-game-experiment) hold as for the menu of memps. In games where no menu can be drawn, tick **With a web page instead of the menu**.
+
+No cheats are in the app: it fetches them from their authors' collections. What runs on the console is `trainer-blank.elf` of memps, a trainer with an empty place for the cheats. The app has one in it and takes the newer one when memps has a full release, so a new way to draw the menu reaches it without a new app. The file is compared with `SHA256SUMS` first. `trainer-blank.elf` alone does nothing.
+
+New, and tested with its window on Windows and with the practice target on Linux; a menu that the app made hasn't been tried on a console yet. Windows may warn of an unknown publisher, as the app isn't signed.
+
 ## A menu over the game (experiment)
 
 <img src="docs/images/menu.png" alt="The menu: pages for changes, values and cheats, and a switch in each row" width="420">
@@ -458,7 +474,7 @@ The practice target reads nothing from the disk, so it doesn't show this. The sa
 - Switching a change to code on or off isn't free of risk while the game runs through that very place all the time. memps writes eight bytes at once, but the kernel does the copying, and on Linux it was seen to be read half done about once in 20,000 times, which ended the program. Not seen on a PS5 so far. Save first, and don't switch it on and off without need.
 - **Cheats** is new in 0.10: about 7,700 public files were read correctly on a PC, and switching a cheat on from a file works in one real game on a PS5 with 14.42. Other games and firmwares are untested.
 - **The menu over the game** is new in 0.12. It has been used in one PS5 game on 14.42, in memps and as a trainer: no flicker, no picture left out, and the same pictures a second as before. That game had 1 MB left for it, and it took 0.9. Other games aren't tried yet; the Log says how much one has. A wrong command can hang the graphics chip, and the game or the console with it. Save first.
-- **The menu over PS4 games** is new in 0.14. It works in three games on a PS5 with 14.42, one of each kind: Hotline Miami, Call of Duty: Black Ops and Bloodborne. No picture was left out, and cheats from files were switched from the menu. A trainer with a menu isn't tried with a PS4 game yet. In the big games a wrong command can hang the graphics chip, and the game or the console with it, so look at the picture first and go no further if it is scrambled. Save first.
+- **The menu over PS4 games** is new in 0.14. It works in three games on a PS5 with 14.42, one of each kind: Hotline Miami, Call of Duty: Black Ops and Bloodborne. No picture was left out, and cheats from files were switched from the menu. A trainer with a menu has been tried in Bloodborne and Hotline Miami, too. In the big games a wrong command can hang the graphics chip, and the game or the console with it, so look at the picture first and go no further if it is scrambled. Save first.
 - **Places** is new in 0.13. With the game's own function it works in one PS5 game on 14.42, over long ways too, in a trainer, and after starting the game anew. Writing the numbers back isn't tried on a console yet. Save first.
 - **What changes it** is new in 0.11 and not tried on a console yet. Save first.
 - **Who calls it** and reading memory that the game itself can only read are new in 0.10 and not tried on a console yet. Save first.

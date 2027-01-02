@@ -5,7 +5,7 @@ PS5_HOST ?= ps5
 PS5_PORT ?= 9021
 VER := $(shell cat ../VERSION)
 SRCS := main.c code.c find.c patch.c asm.c hook.c mcp.c watch.c record.c calls.c buddy.c buddy_game.c cheats.c refs.c sig.c scan.c ptr.c mod.c mem.c table.c value.c log.c settings.c trainer.c places.c overlay.c
-HDRS := app.h buddy.h code.h trace.h asm.h hook.h mcp.h refs.h sig.h trainer.h page.S gate.S inside/inside.so inside/inside.h menu.h font/menu.ttf page.html trainer.html ../VERSION Makefile
+HDRS := app.h buddy.h code.h trace.h asm.h hook.h mcp.h refs.h sig.h trainer.h page.S gate.S inside/inside.so inside/inside.h menu.h font/menu.ttf build-page/page.html trainer.html ../VERSION Makefile
 PS5 := sys_ps5.c write_dmap.c write_ptrace.c trace_ps5.c pages.c
 CFLAGS := -DAPP_VERSION='"$(VER)"' -std=gnu11 -O3 -g -Wall -Wextra -Werror -I.
 # Zydis turns code into instructions: git submodule update --init --recursive
@@ -36,6 +36,10 @@ build-ps5/%.o: %.cpp menu.h
 build-host/%.o: %.cpp menu.h
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_FLAGS) -O2 -Wall -Wextra $(IFLAGS) -c -o $@ $<
+# The page, with what it shares with the app for Windows.
+build-page/page.html: page.html cheats.js
+	@mkdir -p $(@D)
+	sed -e '/@cheats.js@/{r cheats.js' -e 'd;}' page.html > $@
 # Runs in the game, see overlay.c; the same file for the console and for the tests.
 inside/inside.so: inside/inside.c inside/inside.h inside/Makefile
 	$(MAKE) -s -C inside CC="$(CC)"
@@ -55,5 +59,5 @@ memps-host: trainer-host
 send: memps.elf
 	nc -w 5 $(PS5_HOST) $(PS5_PORT) < memps.elf
 clean:
-	rm -rf inside/inside.so memps.elf trainer.elf memps-host trainer-host build-ps5 build-host
+	rm -rf inside/inside.so memps.elf trainer.elf memps-host trainer-host build-ps5 build-host build-page
 .PHONY: all host send clean

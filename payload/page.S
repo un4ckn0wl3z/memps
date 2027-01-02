@@ -3,7 +3,7 @@
     .globl page_start, page_end, trainer_page, trainer_page_end, trainer_elf, trainer_elf_end
 page_start:
 #if !TRAINER
-    .incbin "page.html"
+    .incbin "build-page/page.html"
 #endif
 page_end:
     .byte 0

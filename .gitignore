@@ -1,4 +1,5 @@
 *.elf
+app/target/
 payload/memps-host
 target/target-host
 __pycache__/
