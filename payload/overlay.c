@@ -712,6 +712,7 @@ static int menu_memory(box_t *x) {
             }
         }
         n &= ~(uint64_t)(SYS_PAGE - 1);
+        if (!n) break;
         int kind = 12;
         if ((rc = ask2(why, take, (const uint64_t[6]){ 0, end, n, SYS_PAGE, (uint64_t)kind, here }, out)) > 0 || rc < -1) rc = ask2(why, take, (const uint64_t[6]){ 0, end, n, SYS_PAGE, (uint64_t)(kind = 0), here }, out);
         if (rc == -1) return -1;
