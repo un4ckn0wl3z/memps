@@ -1167,6 +1167,7 @@ static void *run(void *a) {
         }
         atomic_store(&is, STOPPING);
         int alive = sys_alive(pid);
+        for (int i = 0; i < 40 && alive && !atomic_load(&stop); i++) { usleep(50 * 1000); alive = sys_alive(pid); } /* a game that is ending can't be read any more, but is still there for a moment */
         say(undo(&x) ? "the pointers are put back, but our thread in the game doesn't end. Close the game and start it anew" : alive ? "taken out again" : "the game has ended");
     } else { /* what went wrong has been said */
         atomic_store(&is, STOPPING);
