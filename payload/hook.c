@@ -316,18 +316,25 @@ static int between(int pid, uint64_t a, const mod_t *in, int least, int (*taken)
     return n;
 }
 
-/* The zeros after the last function, in an area that can only be run. */
+/* The zeros after the last function, in an area that can only be run. In a PS4 game its constants lie behind the code,
+ * in the same area, and whole pages of zeros may follow. */
 static int behind(int pid, const mod_t *in, int need, int (*taken)(uint64_t, uint64_t), gap_t *g) {
     int n = 0, found = 0;
     map_t *m = code_areas(pid, &n);
-    const int size = (int)SYS_PAGE;
+    const uint64_t most = 64 * SYS_PAGE;
     uint8_t *b = malloc(SYS_PAGE);
     for (int i = 0; m && b && i < n && !found; i++) {
-        if (m[i].start < in->base || m[i].end > in->base + in->size || m[i].prot & MAP_W || sys_read(pid, m[i].end - SYS_PAGE, b, SYS_PAGE) != SYS_PAGE) continue;
-        int z = 0;
-        while (z < size && !b[size - 1 - z]) z++;
-        if (z == size) continue; /* a page without any code may be something else */
-        uint64_t at = (m[i].end - (uint64_t)z + 31) & ~15ull; /* zeros may belong to the last instruction */
+        if (m[i].start < in->base || m[i].end > in->base + in->size || m[i].prot & MAP_W) continue;
+        uint64_t last = m[i].end; /* where the zeros begin */
+        while (last > m[i].start && m[i].end - last < most && sys_read(pid, last - SYS_PAGE, b, SYS_PAGE) == SYS_PAGE) {
+            size_t z = 0;
+            while (z < SYS_PAGE && !b[SYS_PAGE - 1 - z]) z++;
+            last -= z;
+            if (z < SYS_PAGE) break;
+        }
+        if (last % SYS_PAGE == 0 && last != m[i].end && (sys_read(pid, last - 1, b, 1) != 1 || !*b)) continue; /* an area without any code may be something else */
+        uint64_t at = (last + 31) & ~15ull; /* zeros may belong to the last instruction */
+        if (m[i].end - last > SYS_PAGE) at += 256; /* or to the last of the constants; there is enough */
         while (at + (uint64_t)need <= m[i].end && taken(at, at + (uint64_t)need)) at += 16;
         if (at + (uint64_t)need > m[i].end) continue;
         *g = (gap_t){ at, need, 0, 0 };

@@ -9,3 +9,4 @@ payload/trainer-host
 kb/scripts/native
 payload/inside/inside.so
 kb/scripts/out/
+target/target-host-ps4
