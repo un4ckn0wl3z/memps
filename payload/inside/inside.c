@@ -96,10 +96,28 @@ static void *flip(list_t *l, uint32_t video, int index, uint32_t mode, int64_t a
     return ((void *(*)(list_t *, uint32_t, int, uint32_t, int64_t))me->flip_real[BY_DCB])(l, video, index, mode, arg);
 }
 
+/* From the moment a screen is shown until the next one is, the game leaves it alone: it draws into another. So the one that
+ * never changes meanwhile is the one that was shown. */
+static void vote(int index) {
+    enum { SPOTS = 512 };
+    static uint64_t was[FOUND];
+    static int before = -1;
+    const uint64_t step = me->probe_bytes / SPOTS;
+    for (uint32_t c = 0; c < me->probes && c < FOUND; c++) {
+        uint64_t h = 1469598103934665603ull;
+        for (uint64_t i = 0; i < SPOTS; i++) h = (h ^ *(const volatile uint32_t *)(uintptr_t)(me->probe[c] + ((i * step + i * 1028 % step) & ~3ull))) * 1099511628211ull;
+        if (before >= 0 && h != was[c]) me->changed[before][c]++;
+        was[c] = h;
+    }
+    if (before >= 0) me->shown[before]++;
+    before = (uint32_t)index < SCREENS ? index : -1;
+}
+
 /* In the place of sceVideoOutSubmitFlip, for games that come by here with a picture that is finished. */
 static int submit(int video, int index, uint32_t mode, int64_t arg) {
     errand_t box[STRIPES];
     const errand_t *e;
+    if (me->probes) vote(index);
     uint32_t n = due(index, BY_SUBMIT, box, &e), k = me->flushed, menu = me->menu && k && me->rows[k & 1];
     if (n && me->hand) {
         for (; n; n--, e++) {
@@ -141,23 +159,52 @@ static int submit(int video, int index, uint32_t mode, int64_t arg) {
 static int token(const uint32_t *t) { return t[0] == 0xc03e1000u && t[1] >= 0x68750777u && t[1] <= 0x68750781u; }
 
 /* Which picture is drawn into last, of those that can be shown: 32 bits a point, in rows or in the tiles for a screen. */
-static void learn(uint32_t n, uint32_t *const *list, const uint32_t *bytes, int index) {
-    uint32_t r[6] = { 0 }, last[6] = { 0 };
+static void drawn(uint32_t n, uint32_t *const *list, const uint32_t *bytes, uint32_t last[6]) {
+    uint32_t r[6] = { 0 };
+    uint64_t label = 0;
     for (uint32_t i = 0; i < n; i++) for (const uint32_t *p = list[i], *end = p + bytes[i] / 4; p < end;) {
         uint32_t w = *p, kind = w >> 30;
         if (kind == 2 || w == 0xffff1000u) { p++; continue; }
         if (kind != 3 || WORDS(w) > end - p) break;
+        if (w == 0xc0053c00u && p[1] == 0x13 && !p[4] && p[5] == 0xffffffffu) label = (uint64_t)p[3] << 32 | p[2]; /* until it is 0 */
         if (OP(w) == 0x69) {
             uint32_t hit = 0;
             for (uint32_t k = 2; k < WORDS(w); k++) { uint32_t q = (p[1] & 0xffff) + k - 2 - REG_COLOR; if (q < 6) { r[q] = p[k]; hit = 1; } }
-            if (hit && r[0] && !r[3] && (r[4] >> 2 & 31) == 10 && ((r[5] & 31) == 8 || (r[5] & 31) == 10) && (r[1] & 0x7ff) >= 1280 / 8 - 1) for (int k = 0; k < 6; k++) last[k] = r[k];
+            if (hit && r[0] && !r[3] && (r[4] >> 2 & 31) == 10 && ((r[5] & 31) == 8 || (r[5] & 31) == 10) && (r[1] & 0x7ff) >= 1280 / 8 - 1) {
+                for (int k = 0; k < 6; k++) last[k] = r[k];
+                for (int f = 0; me->watch && f < FOUND; f++) {
+                    if (me->found[f].times && me->found[f].reg[0] != r[0]) continue;
+                    for (int k = 0; k < 6; k++) me->found[f].reg[k] = r[k];
+                    me->found[f].label = label;
+                    me->found[f].times++;
+                    break;
+                }
+            }
         }
         p += WORDS(w);
     }
+}
+static void learn(uint32_t n, uint32_t *const *list, const uint32_t *bytes, int index) {
+    uint32_t last[6] = { 0 };
+    drawn(n, list, bytes, last);
     if (!last[0] || (uint32_t)index >= SCREENS) return;
     int same = 1;
     for (int k = 0; k < 6; k++) { same &= me->seen[index].reg[k] == last[k]; me->seen[index].reg[k] = last[k]; }
     me->seen[index].times = same ? me->seen[index].times + 1 : 1;
+}
+
+/* In the place of sceGnmSubmitCommandBuffers, and of the one ForWorkload, while memps looks for the screens. */
+typedef int only_t(uint32_t, uint32_t **, uint32_t *, uint32_t **, uint32_t *);
+typedef int only_load_t(uint64_t, uint32_t, uint32_t **, uint32_t *, uint32_t **, uint32_t *);
+static int only(uint32_t n, uint32_t **list, uint32_t *bytes, uint32_t **list2, uint32_t *bytes2) {
+    uint32_t last[6];
+    if (me->watch && n && n <= 64) drawn(n, list, bytes, last);
+    return ((only_t *)me->flip_real[BY_SEND])(n, list, bytes, list2, bytes2);
+}
+static int only_load(uint64_t load, uint32_t n, uint32_t **list, uint32_t *bytes, uint32_t **list2, uint32_t *bytes2) {
+    uint32_t last[6];
+    if (me->watch && n && n <= 64) drawn(n, list, bytes, last);
+    return ((only_load_t *)me->flip_real[BY_SEND_LOAD])(load, n, list, bytes, list2, bytes2);
 }
 
 /* Our commands, and behind them the game's last ones, without which nothing would be shown. */
@@ -252,6 +299,8 @@ __attribute__((visibility("default"))) int inside_start(inside_t *shared) {
     me->flip[BY_SUBMIT] = (uint64_t)(uintptr_t)submit;
     me->flip[BY_GNM] = (uint64_t)(uintptr_t)gnm;
     me->flip[BY_GNM_LOAD] = (uint64_t)(uintptr_t)gnm_load;
+    me->flip[BY_SEND] = (uint64_t)(uintptr_t)only;
+    me->flip[BY_SEND_LOAD] = (uint64_t)(uintptr_t)only_load;
     me->error = pthread_create(&t, 0, life, 0);
     if (me->error) { me->state = INSIDE_FAILED; return me->error; }
     pthread_detach(t);

@@ -421,6 +421,8 @@ On the Trainer page it is one button, **Menu in the game**, and a look at the pi
 - Games that wait for the graphics chip themselves and then call `sceVideoOutSubmitFlip`, such as Hotline Miami. There the processor puts the menu into the finished picture, in plain rows of points or in tiles. Plain rows work on a PS5 with 14.42.
 - Most big games: `sceGnmSubmitAndFlipCommandBuffers`, and all is left to the graphics chip. There memps sends its own commands along, between the game's last drawing and the one that shows the screen. The tiles of a PS4 and of a PS4 Pro are known. Both work on a PS5 with 14.42: the plain PS4's in Bloodborne, the Pro's in Call of Duty: Black Ops.
 
+Where the screens are, memps reads in the game's data or in the commands that it sends to the graphics chip. Some games, such as Bulletstorm, don't say there which screen is which. Then memps looks for some seconds which of them stays as it is while it is shown, so something has to move in the game. That is new and not tried on a console yet.
+
 Screens from 1280 × 720 to 3840 × 2160 with eight bits a colour. Where that isn't so, the Log says what it found, and nothing is drawn.
 
 <details><summary>How it works</summary>

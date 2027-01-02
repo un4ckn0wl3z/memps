@@ -14,7 +14,9 @@ typedef struct { uint64_t from; uint32_t to, what; } errand_t; /* from: an addre
 #define STRIPES 16
 /* The ways: a PS5 game's command to show a screen; a PS4 game that waits for the graphics chip itself and then says which
  * one; and one that sends its last commands and says it in one go, in two forms. */
-enum { BY_DCB, BY_SUBMIT, BY_GNM, BY_GNM_LOAD, WAYS };
+/* The last two only send commands: of these it is looked at what they draw into. */
+enum { BY_DCB, BY_SUBMIT, BY_GNM, BY_GNM_LOAD, BY_SEND, BY_SEND_LOAD, WAYS };
+#define FOUND 8
 enum { INSIDE_NEW, INSIDE_RUNS, INSIDE_ENDED, INSIDE_FAILED };
 
 typedef struct {
@@ -34,6 +36,13 @@ typedef struct {
     volatile uint32_t came[WAYS]; /* and which way they came */
     volatile uint32_t learn;    /* memps: look through the commands of so many pictures for what is drawn into last */
     struct { uint32_t reg[6], times; } seen[SCREENS]; /* the module: the chip's registers for that, for each screen */
+
+    /* Games that send their commands at one place and show the picture at another: nothing there says which screen is which. */
+    volatile uint32_t watch;    /* memps: note each picture that could be a screen */
+    struct { uint32_t reg[6], times; uint64_t label; } found[FOUND]; /* and the place the chip waited on before, until that screen was free */
+    volatile uint32_t probes;   /* memps: then look which of these stay as they are from one picture to the next */
+    uint64_t probe[FOUND], probe_bytes;
+    volatile uint32_t shown[SCREENS], changed[SCREENS][FOUND]; /* the module: after screen i was shown, how often each had changed */
     /* memps: where the screens are, and what to fill in them before they are shown. Whole tiles only. */
     uint64_t screen[SCREENS], screen_bytes;
     uint32_t screens, colour;

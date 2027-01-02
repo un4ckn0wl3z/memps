@@ -34,7 +34,7 @@ enum { PLAIN = 1, GLOB_DAT = 6, JUMP_SLOT = 7, RELATIVE = 8 };
 #define ROOMS 12
 #define SHARED 0x1000 /* bytes at the start of our memory for inside_t, before the module */
 #define WORK   0x800  /* and at the end for code that is run now and then, with what it is given behind it */
-static const char MARK[16] = "memps:inside:5";
+static const char MARK[16] = "memps:inside:6";
 
 typedef struct {
     char     mark[16];
@@ -476,9 +476,100 @@ static void learnt(void) {
     *(first.rows ? &plain : &tiled) = first;
 }
 
+/* Screen 0, 1, ... of a game that sends its commands at one place and shows the picture at another. First its commands say
+ * which pictures could be screens. Then either they also say on which screen the chip waited before, or it shows by which
+ * of them stay as they are after each was shown. */
+static int order_fits(const int *who, int n, const look_t *all) {
+    int up = 1, down = 1;
+    for (int i = 1; i < n; i++) { up &= all->at[who[i]] > all->at[who[i - 1]]; down &= all->at[who[i]] < all->at[who[i - 1]]; }
+    return up || down; /* as games ask for them one after the other */
+}
+static void watched(box_t *x, const char *const *ways) {
+    inside_t s;
+    look_t all = { 0 }, l;
+    uint64_t label[FOUND] = { 0 };
+    int any = 0, na = 0, n[2] = { 0 };
+    for (int k = 0; k < 2; k++) {
+        uint64_t f[4];
+        int w = BY_SEND + k, nf = sys_symbols(pid, ways[w], f, 4);
+        for (int i = 0; i < nf && !n[k]; i++) { x->flip_real[w] = f[i]; n[k] = find_slots(f[i], x->flip_slot[w]); }
+        any += n[k];
+    }
+    if (!any) { app_log("overlay: nor is it known how the game sends its commands"); return; }
+    say("looking which pictures the game draws into");
+    if (put(INSIDE(flip_real), x->flip_real, sizeof x->flip_real) || put(BOX(flip), x->flip, (2 + SLOTS) * WAYS * 8) || put4(INSIDE(watch), 1)) return;
+    for (int k = 0; k < 2; k++) for (int i = 0; i < n[k]; i++) if (sys_write_fixed(pid, x->flip_slot[BY_SEND + k][i], &x->flip[BY_SEND + k], 8) != 8) app_log("overlay: a pointer couldn't be led to the module");
+    for (int i = 0; i < 40 && !atomic_load(&stop); i++) usleep(25 * 1000);
+    put4(INSIDE(watch), 0);
+    if (get(memory, &s, sizeof s)) return;
+
+    map_t *m = sys_maps(pid, &na);
+    for (int i = 0; i < FOUND && s.found[i].times; i++) { /* the largest ones of a kind, if there are several */
+        target_t t;
+        memcpy(&t, s.found[i].reg, sizeof t);
+        const uint64_t at = (uint64_t)t.at << 8;
+        const int fits = like_look(&t, &l) && on_tile(at, &l), may = fits && m && all_ours(m, na, at, at + (uint64_t)l.row * (uint64_t)l.h);
+        app_log("overlay: drawn into %u times: %llx, %08x %08x %08x %08x%s", s.found[i].times, (unsigned long long)at, t.pitch, t.slice, t.info, t.attrib, !fits ? ", not in an order that is known here" : !may ? ", not to be written to" : "");
+        if (!may) continue;
+        if (all.n && (l.w != all.w || l.row != all.row || l.rows != all.rows || l.bgra != all.bgra || l.order != all.order)) { if (l.w <= all.w) continue; all.n = 0; }
+        if (all.n == SCREENS) continue;
+        int k = all.n;
+        memcpy(l.at, all.at, sizeof l.at);
+        l.at[k] = at;
+        label[k] = s.found[i].label;
+        l.n = k + 1;
+        l.may = 1;
+        all = l;
+    }
+    free(m);
+    if (all.n < 2) { app_log("overlay: too few of them to be the game's screens"); return; }
+
+    int who[SCREENS] = { 0 }, got = 0;
+    uint64_t lo = ~0ull;
+    for (int i = 0; i < all.n; i++) if (label[i] < lo) lo = label[i];
+    for (int i = 0; i < all.n; i++) { uint64_t d = (label[i] - lo) / 8; if (lo && label[i] % 8 == 0 && d < (uint64_t)all.n && !(got >> d & 1)) { got |= 1 << d; who[d] = i; } }
+    if (got == (1 << all.n) - 1) { got = all.n; app_log("overlay: the chip waits for each of them, which says which is which"); }
+    else {
+        got = 0;
+        memcpy(s.probe, all.at, sizeof all.at);
+        const uint64_t span = (uint64_t)all.row * (uint64_t)((all.h + 63) / 64 * 64);
+        if (put(INSIDE(probe), s.probe, sizeof all.at) || put(INSIDE(probe_bytes), &span, 8) || put4(INSIDE(probes), (uint32_t)all.n)) return;
+        say("looking which of its screens is which: let something move in the game");
+        for (int w = 0; w < 120 && !got && !atomic_load(&stop); w++) {
+            usleep(100 * 1000);
+            if (get(memory, &s, sizeof s)) break;
+            int ns = 0, ways_ = 0, enough = 1, perm[SCREENS], still[SCREENS] = { 0 };
+            while (ns < SCREENS && s.shown[ns]) ns++;
+            if (ns < 2 || ns > all.n) continue;
+            for (int i = 0; i < ns; i++) enough &= s.shown[i] >= 12;
+            for (int c = 0; c < all.n; c++) { uint32_t sum = 0; for (int i = 0; i < ns; i++) sum += s.changed[i][c]; still[c] = !sum; } /* nothing is drawn there at all */
+            if (!enough) continue;
+            int tries = 1;
+            for (int i = 0; i < ns; i++) tries *= all.n;
+            for (int q = 0; q < tries; q++) { /* there are few */
+                int v = q, ok = 1;
+                for (int i = 0; i < ns; i++, v /= all.n) {
+                    perm[i] = v % all.n;
+                    ok &= !still[perm[i]] && s.changed[i][perm[i]] * 12 <= s.shown[i];
+                    for (int j = 0; j < i; j++) ok &= perm[j] != perm[i];
+                }
+                if (ok && order_fits(perm, ns, &all)) { ways_++; memcpy(who, perm, sizeof who); }
+            }
+            if (ways_ == 1) got = ns;
+        }
+        put4(INSIDE(probes), 0);
+        for (int i = 0; i < SCREENS && s.shown[i]; i++) app_log("overlay: screen %d was shown %u times, and then they had changed %u, %u, %u, %u times", i, s.shown[i], s.changed[i][0], s.changed[i][1], s.changed[i][2], s.changed[i][3]);
+        if (!got) { app_log("overlay: that doesn't say which is which. Go where something moves, take memps' code out of the game, and put it in again"); return; }
+    }
+    l = all;
+    l.n = got;
+    for (int i = 0; i < got; i++) l.at[i] = all.at[who[i]];
+    *(l.rows ? &plain : &tiled) = l;
+}
+
 /* The way of each finished picture goes through the module, too. Without it the rest still works. */
 static void begin_picture(box_t *x, const inside_t *now) {
-    static const char *const ways[WAYS] = { "sceAgcDcbSetFlip", "sceVideoOutSubmitFlip", "sceGnmSubmitAndFlipCommandBuffers", "sceGnmSubmitAndFlipCommandBuffersForWorkload" };
+    static const char *const ways[WAYS] = { "sceAgcDcbSetFlip", "sceVideoOutSubmitFlip", "sceGnmSubmitAndFlipCommandBuffers", "sceGnmSubmitAndFlipCommandBuffersForWorkload", "sceGnmSubmitCommandBuffers", "sceGnmSubmitCommandBuffersForWorkload" };
     inside_t s = { .name = "memps", .list = { now->list[0], now->list[1] } };
     int n[WAYS] = { 0 }, all = 0;
     uint32_t came[WAYS] = { 0 };
@@ -492,7 +583,7 @@ static void begin_picture(box_t *x, const inside_t *now) {
     s.nop = sys_symbol(pid, "sceAgcCbNop");
     s.event = sys_symbol(pid, "sceAgcDcbEventWrite");
     s.acquire = sys_symbol(pid, "sceAgcDcbAcquireMem");
-    for (int k = 0; k < WAYS && !n[BY_DCB]; k++) { /* a PS5 game has its one way; a PS4 game may well know two and use one */
+    for (int k = 0; k < BY_SEND && !n[BY_DCB]; k++) { /* a PS5 game has its one way; a PS4 game may well know two and use one */
         uint64_t f[4];
         int nf = sys_symbols(pid, ways[k], f, 4);
         if (k == BY_DCB && (!s.nop || !s.event || !s.acquire)) continue;
@@ -514,6 +605,7 @@ static void begin_picture(box_t *x, const inside_t *now) {
         app_log("overlay: %u pictures came by sceVideoOutSubmitFlip, %u by sceGnmSubmitAndFlip...", came[BY_SUBMIT], came[BY_GNM] + came[BY_GNM_LOAD]);
         by_chip = most ? came[BY_GNM] + came[BY_GNM_LOAD] > came[BY_SUBMIT] : !n[BY_SUBMIT];
         learnt();
+        if (!by_chip && most && !(plain.n && plain.may)) watched(x, ways); /* and if it finds nothing, what was found before has to do */
         const look_t *l = tiled.n && (by_chip || tiled.may) ? &tiled : &plain;
         if (!by_chip && plain.n) l = &plain;
         if (!l->n || (by_chip && l->rows)) { app_log("overlay: %s, so nothing can be shown or drawn", l->n ? "its screens are plain rows, which isn't known here for a game like this" : "no screens were found in an order that is known here"); return; }

@@ -190,7 +190,8 @@ static void ps4(void) {
         usleep(16000);
     }
 }
-/* And as most big ones do it, with PS4=chip and PS4=pro: screens in tiles, and all is left to the chip (PS4=wait: it waits itself). The last list of
+/* And as most big ones do it, with PS4=chip and PS4=pro: screens in tiles, and all is left to the chip (PS4=wait: it waits itself; PS4=late and PS4=swap: it does so for the picture before,
+ * sends its commands at another place, and its screens are written down nowhere; PS4=label: but the chip waits for each). The last list of
  * commands ends with 64 words that the system turns into the command to show the screen, and is sent with it. */
 static uint32_t tile_at(uint32_t x, uint32_t y, int pro) { /* step by step, as AMD's library reckons it: 32 bits a point, 1920 wide */
     const uint32_t pipes = pro ? 16 : 8, banks = pro ? 8 : 16, tall = pro ? 2 : 1, aspect = pro ? 1 : 2;
@@ -254,7 +255,35 @@ static void chip(int pro, int waits) {
         usleep(16000);
     }
 }
+API int sceGnmSubmitCommandBuffers(uint32_t n, uint32_t **list, uint32_t *bytes, uint32_t **list2, uint32_t *bytes2) { if (n != 1 || !list[0] || !bytes[0] || list2 || bytes2) _exit(50); return 0; }
+static int (*volatile send_only)(uint32_t, uint32_t **, uint32_t *, uint32_t **, uint32_t *);
+static void late(int many, int labels) {
+    const size_t n = 1920 * 1152 * 4;
+    static const uint64_t at3[3] = { 0xc070000000, 0xc071000000, 0xc072000000 }, at2[2] = { 0xc071000000, 0xc070000000 };
+    const uint64_t *at = many == 3 ? at3 : at2;
+    static uint64_t label[3];
+    uint32_t *fresh_one = calloc(1, n), *words = calloc(4096, 4);
+    for (int i = 0; i < many; i++) if (mmap((void *)at[i], n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) return;
+    target_t t = { .pitch = 0xef000ef, .slice = 0x86ff, .info = 0x8000a828, .attrib = 0x14a };
+    for (uint32_t y = 0; y < 1080; y++) for (uint32_t x = 0; x < 1920; x++) fresh_one[tile_at(x, y, 1) / 4] = 0xff000000u | (x / 8) << 16 | (y / 5) << 8;
+    submitted = sceVideoOutSubmitFlip;
+    send_only = sceGnmSubmitCommandBuffers;
+    for (uint32_t k = 0;; k++) {
+        const int i = (int)(k % (uint32_t)many), old = many == 2 ? i : (int)((k + 2) % 3); /* with two there is no other to draw into meanwhile */
+        for (uint32_t x = 0; !labels && x < 1920 * 8; x++) fresh_one[tile_at(x % 1920, 1080 + x / 1920, 1) / 4] = k; /* something moves, where nobody sees it */
+        memcpy((void *)at[i], fresh_one, n);
+        uint32_t *p = words;
+        if (labels) { *p++ = 0xc0053c00; *p++ = 0x13; *p++ = (uint32_t)(uintptr_t)&label[i]; *p++ = (uint32_t)((uintptr_t)&label[i] >> 32); *p++ = 0; *p++ = 0xffffffff; *p++ = 10; }
+        *p++ = 0xc0066900; *p++ = 0x318; *p++ = (uint32_t)(at[i] >> 8); *p++ = t.pitch; *p++ = t.slice; *p++ = 0; *p++ = t.info; *p++ = t.attrib; *p++ = 0xc0001000; *p++ = 0;
+        uint32_t *list = words, bytes = (uint32_t)(p - words) * 4;
+        send_only(1, &list, &bytes, NULL, NULL);
+        submitted(7, old, 1, 0);
+        usleep(16000);
+    }
+}
 static void *picture(void *a) {
+    const char *how = getenv("PS4");
+    if (how && (!strcmp(how, "late") || !strcmp(how, "swap") || !strcmp(how, "label"))) { finished = NULL; late(strcmp(how, "swap") ? 3 : 2, !strcmp(how, "label")); return NULL; }
     if (getenv("PS4") && strlen(getenv("PS4")) > 1) { finished = NULL; chip(!strcmp(getenv("PS4"), "pro"), !strcmp(getenv("PS4"), "wait")); return NULL; }
     if (getenv("PS4")) { finished = NULL; ps4(); return NULL; }
     if (getenv("DIRECT_KB")) direct = atoll(getenv("DIRECT_KB")) * 1024;
