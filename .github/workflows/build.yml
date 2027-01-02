@@ -89,7 +89,7 @@ jobs:
           **On the PS5**: send \`memps.elf\` to the ELF loader (port 9021), then open \`http://<PS5 IP>:9778\`.
           **On Windows** (beta): \`PS-Cheat-Menu-Generator-windows-x64.exe\` finds cheats for a game and makes one file of them with a menu over the game. \`trainer-blank.elf\` is what it fills in; alone it does nothing.
           \`memps-target.elf\` is something to practise on: port 9779.
-          **In the game** on the page puts a menu over a PS5 game: L1 and the touchpad open it.
+          **In the game** on the page puts a menu over a PS5 or PS4 game: L1 and the touchpad open it.
           **Places** saves where you stand and brings you back there. Each game needs a recipe for it first; see the README.
           A trainer that memps makes for you answers on port 9780; one with a menu in the game has no page.
           N
