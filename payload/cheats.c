@@ -212,7 +212,7 @@ static const char *fits(const cheat_t *x, char *said, size_t cap) {
         if (!memcmp(is, l->on, (size_t)l->n)) continue;
         if (code && nothing(l->was_said, l->noff) && (nothing(is, l->n) || all_freed(a, l->n))) continue;
         if ((!code || !l->noff) && right && !l->area) continue;
-        why = l->area ? "It counts from an area of memory that isn't known here" : right ? "Something else is at one of its places" : "What it changes isn't in this version of the game";
+        why = l->area ? "It counts from an area of memory that isn't known here" : right ? "Something else is at one of its places: another cheat, or the game isn't the version that it says. Try the file for another version" : "What it changes isn't in this version of the game";
     }
     if (!why && leads_astray(x)) why = "It puts code where the console doesn't run any";
     free(is);
@@ -379,6 +379,29 @@ void cheats_close(void) {
     count = pid = 0;
     *key = 0;
     pthread_mutex_unlock(&lock);
+}
+
+/* Is the game's code what the files expect? A game can say that it is 01.00 and have the code of 01.04, and then the
+ * code is what counts. Three bytes at the very place, or more; a number in the game's data proves nothing. */
+int cheats_proven(void) {
+    char said[300];
+    int yes = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < count && !yes; i++) {
+        const cheat_t *x = c[i];
+        int k = 0;
+        uint8_t is[16];
+        for (int j = 0; j < x->n; j++) {
+            const line_t *l = &x->l[j];
+            uint64_t a = where(x, l);
+            int n = l->noff < l->n ? l->noff : l->n;
+            if (n > (int)sizeof is) n = sizeof is;
+            if (n >= 3 && !l->whole && !nothing(l->was_said, n) && is_code(a, n) && sys_read(pid, a, is, (size_t)n) == (size_t)n && !memcmp(is, l->was_said, (size_t)n)) k = 1;
+        }
+        yes = k && !fits(x, said, sizeof said);
+    }
+    pthread_mutex_unlock(&lock);
+    return yes;
 }
 
 int cheats_on(int id, int on, char *err, size_t cap) {

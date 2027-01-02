@@ -262,7 +262,7 @@ fn Cheats() -> Element {
             }
         }
         if let Some(o) = open {
-            p { class: "d sm", "The version has to be that of your game. Save your game first: some cheats change what is saved." }
+            p { class: "d sm", "The version should be that of your game. Some copies say 01.00 and are a later one, so try another file if nothing fits. Save your game first: some cheats change what is saved." }
             div { class: "row", style: "margin:0 0 8px", h3 { class: "grow", style: "margin:0", "{n} of {o.cheats.len()} chosen" }
                 button { class: "s", onclick: move |_| { let l = c.on.peek().len(); let mut on = c.on; on.set(vec![true; l]); }, "All" }
                 button { class: "s", onclick: move |_| { let l = c.on.peek().len(); let mut on = c.on; on.set(vec![false; l]); }, "None" }

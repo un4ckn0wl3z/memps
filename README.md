@@ -346,6 +346,7 @@ When a file has several master codes and memps can't tell which one is meant, it
 Before a cheat is switched on, memps compares every place with what the file says was there. If one doesn't fit, nothing is written and the line says why. So:
 
 - Another version of the game: cheats whose code didn't change still work, the others can't be switched on.
+- **Something else is at one of its places**, though the version is the same: another cheat is on there, or the game isn't the version that it says. Some copies have an update worked in and still say 01.00, in the console's own information as well. Then open the file for a later version; what fits can be switched on.
 - A file that only sets a number doesn't let itself be checked. It needs the right game and version.
 - Some cheats need memory made executable by a debugger, or count from an area of memory that only their tool knows. memps says so and leaves them off.
 - When a cheat is switched off, what was really there comes back, not what the file claims.
@@ -391,7 +392,7 @@ A trainer is a program with all rights on the console, like any payload. Take on
 Turns a cheat file into one `.elf` with a menu over the game, without memps and without the page on the console. `PS-Cheat-Menu-Generator-windows-x64.exe` is in each release from 0.15 on; it needs no installation.
 
 1. Look for a game by its name or its title ID. The app knows the same collections as [Find cheats online](#find-cheats-online); others can be added under **Settings**. **Open a cheat file…** takes a `.json`, `.shn` or `.mc4` of your own.
-2. Choose the file for the version of your game, and tick the cheats you want. A master code goes along by itself.
+2. Choose the file for the version of your game (if nothing of it fits, one for a later version), and tick the cheats you want. A master code goes along by itself.
 3. Choose **Menu over the game** or **Web page**. **Create** saves the file, **Send to PS5** sends it straight to the ELF loader. Then start the game: L1 and the touchpad open the menu, or open port 9780 of the PS5 in a browser. Everything is off at first.
 
 It is for PS4 and PS5 games, and the same [limits](#a-menu-over-the-game-experiment) hold as for the menu of memps. The other kind is a **Web page**: no menu, but switches in a browser on port 9780, as in a [trainer](#trainers) of memps. That also works in games where no menu can be drawn.
@@ -421,7 +422,7 @@ On the Trainer page it is one button, **Menu in the game**, and a look at the pi
 - Games that wait for the graphics chip themselves and then call `sceVideoOutSubmitFlip`, such as Hotline Miami. There the processor puts the menu into the finished picture, in plain rows of points or in tiles. Plain rows work on a PS5 with 14.42.
 - Most big games: `sceGnmSubmitAndFlipCommandBuffers`, and all is left to the graphics chip. There memps sends its own commands along, between the game's last drawing and the one that shows the screen. The tiles of a PS4 and of a PS4 Pro are known. Both work on a PS5 with 14.42: the plain PS4's in Bloodborne, the Pro's in Call of Duty: Black Ops.
 
-Where the screens are, memps reads in the game's data or in the commands that it sends to the graphics chip. Some games, such as Bulletstorm, don't say there which screen is which. Then memps looks for some seconds which of them stays as it is while it is shown, so something has to move in the game. That is new and not tried on a console yet.
+Where the screens are, memps reads in the game's data or in the commands that it sends to the graphics chip. Some games, such as Bulletstorm, don't say there which screen is which. Then memps looks for some seconds which of them stays as it is while it is shown, so something has to move in the game. That works in Bulletstorm on a PS5 with 14.42.
 
 Screens from 1280 × 720 to 3840 × 2160 with eight bits a colour. Where that isn't so, the Log says what it found, and nothing is drawn.
 

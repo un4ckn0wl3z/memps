@@ -97,7 +97,8 @@ static void tell(const char *what, const char *more) {
 }
 
 /* Once a second. A game that has just started neither asks for the controller nor has any screens yet, so it is
- * tried again. Whoever made this has seen that the picture is right, but only for his version of the game. */
+ * tried again. Whoever made this has seen that the picture is right, but only for his version of the game;
+ * the code tells which one it is where the number doesn't. */
 static void menu_round(int fresh) {
     static int wait, in, tries, done, told;
     int see, m, s;
@@ -108,7 +109,9 @@ static void menu_round(int fresh) {
         atomic_store(&no_menu, 0);
         if (!menu) return;
         const char *is = table_version();
-        if (!is || !*is || strcmp(is, version)) {
+        int same = is && *is && !strcmp(is, version);
+        if (!same && cheats_proven()) { same = 1; app_log("trainer: the code is that of version %s", *version ? version : "?"); }
+        if (!same) {
             done = 1;
             snprintf(t, sizeof t, "It was made for version %s of the game, this is %s", *version ? version : "?", is && *is ? is : "?");
             app_log("trainer: no menu: %s", t);
