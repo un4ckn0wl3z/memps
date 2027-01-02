@@ -55,7 +55,7 @@ try {
   await click('Create menu'); await till('a file', () => body().includes('Made CUSA99999')); out.made = document.querySelector('.say').innerText;
   await click('Send to PS5'); out.ask = body(); await type('#ps5', '127.0.0.1', 'change'); await type('[aria-label=Port]', '1', 'change'); await click('Close settings'); await click('Send to PS5'); await till('a refusal', () => document.querySelector('.say.bad')); out.refused = document.querySelector('.say').innerText;
   await click('Settings'); await type('[aria-label=Port]', 'PORT', 'change'); await click('Close settings'); await click('Send to PS5'); await till('sent', () => body().includes('Sent.')); 
-  await pick('main select', 1); await till('the other', () => body().includes('Old & gold')); out.old = document.querySelector('main').innerText; all('.act input')[0].click(); await nap(300); await click('Create trainer'); await till('a file', () => body().includes('Made CUSA99999_0.90'));
+  await pick('main select', 1); await till('the other', () => body().includes('Old & gold')); out.old = document.querySelector('main').innerText; all('.kinds input')[1].click(); await nap(300); out.kind = document.querySelector('.kinds .on').innerText; await click('Create web trainer'); await till('a file', () => body().includes('Made CUSA99999_0.90'));
   await click('Settings'); await type('#add', 'nobody/nothing', 'input'); await click('Add'); await till('no', () => body().includes('no public repository nobody/nothing')); await type('#add', 'https://github.com/me/own/tree/dev', 'input'); await click('Add'); await till('yes', () => body().includes('me/own@dev: 1 files')); out.more = all('.game').length; out.sources = all('.src').map(x => x.innerText);
   all('.src')[1].querySelector('button').click(); await nap(300); out.left = all('.src').length; await click('Back to the usual'); await till('calm', () => !document.querySelector('footer span').textContent); await nap(300); out.usual = all('.src').length; out.wide = document.documentElement.scrollWidth <= innerWidth;
 } catch (e) { out.error = '' + e; }
@@ -86,7 +86,7 @@ def inside(b): i = b.index(MARK); n = struct.unpack_from("<I", b, i + 20)[0]; re
 m = open(os.path.join(save, "CUSA99999_01.00_menu.elf"), "rb").read(); t, blank = inside(m); l = t.split("\n")
 check("the file", l[0].startswith("info title_id=CUSA99999&name=eboot.bin&module=eboot.bin&version=01.00&game=Practice") and l[0].endswith("&menu=1") and len(l) == 3 and "name=No+damage" in l[1] and "name=Alone" in l[2], t)
 check("the same was sent", got and got[0] == m)
-t2, _ = inside(open(os.path.join(save, "CUSA99999_0.90_trainer.elf"), "rb").read()); check("one with a page", "menu=1" not in t2 and "Old+%26+gold" in t2, t2)
+t2, _ = inside(open(os.path.join(save, "CUSA99999_0.90_trainer.elf"), "rb").read()); check("one with a page", "9780" in g("kind") and "menu=1" not in t2 and "Old+%26+gold" in t2, t2)
 if not run: check("a newer engine is fetched and used", "memps 99.0.0, up to date" in g("foot") and blank == new, g("foot"))
 else:
     shutil.rmtree("/tmp/memps-trainer-host", ignore_errors=True); exe = os.path.join(save, "CUSA99999_01.00_menu.elf"); os.chmod(exe, 0o755); P = []

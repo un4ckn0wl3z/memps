@@ -392,9 +392,9 @@ Turns a cheat file into one `.elf` with a menu over the game, without memps and 
 
 1. Look for a game by its name or its title ID. The app knows the same collections as [Find cheats online](#find-cheats-online); others can be added under **Settings**. **Open a cheat file…** takes a `.json`, `.shn` or `.mc4` of your own.
 2. Choose the file for the version of your game, and tick the cheats you want. A master code goes along by itself.
-3. **Create menu** saves the file, **Send to PS5** sends it straight to the ELF loader. Then start the game: L1 and the touchpad open the menu, everything in it is off at first.
+3. Choose **Menu over the game** or **Web page**. **Create** saves the file, **Send to PS5** sends it straight to the ELF loader. Then start the game: L1 and the touchpad open the menu, or open port 9780 of the PS5 in a browser. Everything is off at first.
 
-It is for PS4 and PS5 games, and the same [limits](#a-menu-over-the-game-experiment) hold as for the menu of memps. In games where no menu can be drawn, tick **With a web page instead of the menu**.
+It is for PS4 and PS5 games, and the same [limits](#a-menu-over-the-game-experiment) hold as for the menu of memps. The other kind is a **Web page**: no menu, but switches in a browser on port 9780, as in a [trainer](#trainers) of memps. That also works in games where no menu can be drawn.
 
 No cheats are in the app: it fetches them from their authors' collections. What runs on the console is `trainer-blank.elf` of memps, a trainer with an empty place for the cheats. The app has one in it and takes the newer one when memps has a full release, so a new way to draw the menu reaches it without a new app. The file is compared with `SHA256SUMS` first. `trainer-blank.elf` alone does nothing.
 

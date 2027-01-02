@@ -69,7 +69,7 @@ async fn make(o: Opened, on: Vec<bool>, page: bool) -> Result<(String, Vec<u8>),
 struct Say { bad: bool, text: String, file: Option<PathBuf> }
 
 #[derive(Clone, Copy)]
-struct Ctx { conf: Signal<Conf>, lists: Signal<Vec<(String, List)>>, say: Signal<Option<Say>>, busy: Signal<String>, settings: Signal<bool>, engine: Signal<(String, bool)>, game: Signal<Option<Game>>, open: Signal<Option<Opened>>, on: Signal<Vec<bool>>, picked: Signal<usize> }
+struct Ctx { conf: Signal<Conf>, lists: Signal<Vec<(String, List)>>, say: Signal<Option<Say>>, busy: Signal<String>, settings: Signal<bool>, engine: Signal<(String, bool)>, game: Signal<Option<Game>>, open: Signal<Option<Opened>>, on: Signal<Vec<bool>>, picked: Signal<usize>, page: Signal<bool> }
 
 fn tell(mut c: Ctx, r: Result<String, String>) { c.say.set(Some(match r { Ok(text) => Say { bad: false, text, file: None }, Err(text) => Say { bad: true, text, file: None } })); }
 fn change(mut c: Ctx, f: impl FnOnce(&mut Conf)) {
@@ -134,6 +134,7 @@ fn create(mut c: Ctx, page: bool, send: bool) {
     let Some(o) = c.open.peek().clone() else { return };
     let (on, conf) = (c.on.peek().clone(), c.conf.peek().clone());
     if send && conf.ps5.is_empty() { c.settings.set(true); return tell(c, Err("Write down the address of your PS5 first.".into())); }
+    c.say.set(None);
     spawn_forever(async move {
         c.busy.set(if send { format!("Sending to {}…", conf.ps5) } else { "Making the menu…".into() });
         let r = make(o, on, page).await;
@@ -178,7 +179,7 @@ fn App() -> Element {
     let mut c = use_context_provider(|| {
         let conf: Conf = conf::load("settings.json").unwrap_or_default();
         let lists = conf.sources.iter().filter_map(|s| Some((s.clone(), catalog::here(s)?))).collect();
-        Ctx { conf: Signal::new(conf), lists: Signal::new(lists), say: Signal::new(None), busy: Signal::new(String::new()), settings: Signal::new(false), engine: Signal::new((engine::here().0, false)), game: Signal::new(None), open: Signal::new(None), on: Signal::new(vec![]), picked: Signal::new(0) }
+        Ctx { conf: Signal::new(conf), lists: Signal::new(lists), say: Signal::new(None), busy: Signal::new(String::new()), settings: Signal::new(false), engine: Signal::new((engine::here().0, false)), game: Signal::new(None), open: Signal::new(None), on: Signal::new(vec![]), picked: Signal::new(0), page: Signal::new(false) }
     });
     use_hook(|| {
         refresh(c, false);
@@ -244,7 +245,7 @@ fn App() -> Element {
 #[component]
 fn Cheats() -> Element {
     let c: Ctx = use_context();
-    let mut page = use_signal(|| false);
+    let mut page = c.page; // stays as it was for the next game
     let (game, open, on) = (c.game.read().clone(), c.open.read().clone(), c.on.read());
     let name = open.as_ref().map(|o| o.game.clone()).filter(|n| !n.is_empty()).or(game.as_ref().map(|g| if g.name.is_empty() { g.id.clone() } else { g.name.clone() })).unwrap_or("Cheats".into());
     let n = on.iter().filter(|x| **x).count();
@@ -261,7 +262,7 @@ fn Cheats() -> Element {
         }
         if let Some(o) = open {
             p { class: "d sm", "The version has to be that of your game. Save your game first: some cheats change what is saved." }
-            div { class: "row", style: "margin:0 0 8px", h3 { class: "grow", style: "margin:0", "{n} of {o.cheats.len()} in the menu" }
+            div { class: "row", style: "margin:0 0 8px", h3 { class: "grow", style: "margin:0", "{n} of {o.cheats.len()} chosen" }
                 button { class: "s", onclick: move |_| { let l = c.on.peek().len(); let mut on = c.on; on.set(vec![true; l]); }, "All" }
                 button { class: "s", onclick: move |_| { let l = c.on.peek().len(); let mut on = c.on; on.set(vec![false; l]); }, "None" }
             }
@@ -274,9 +275,13 @@ fn Cheats() -> Element {
             }
             if !o.bad.is_empty() { details { summary { "{o.bad.len()} that can't be used" } for b in &o.bad { p { class: "d sm sel", "{b}" } } } }
             div { class: "act",
-                button { class: "p", id: "make", disabled: n == 0 || busy, onclick: move |_| create(c, *page.peek(), false), if *page.read() { "Create trainer" } else { "Create menu" } }
+                div { class: "kinds", role: "radiogroup", "aria-label": "What to make",
+                    for (v, name, what) in [(false, "Menu over the game", "L1 and the touchpad open it"), (true, "Web page", "Switch from a phone or PC, on port 9780")] {
+                        label { class: if *page.read() == v { "on" }, input { r#type: "radio", name: "kind", checked: *page.read() == v, onchange: move |_| page.set(v) } div { "{name}" span { class: "d", "{what}" } } }
+                    }
+                }
+                button { class: "p", id: "make", disabled: n == 0 || busy, onclick: move |_| create(c, *page.peek(), false), if *page.read() { "Create web trainer" } else { "Create menu" } }
                 button { id: "send", disabled: n == 0 || busy, onclick: move |_| create(c, *page.peek(), true), "Send to PS5" }
-                label { class: "row sm d", title: "For games in which the menu can't be drawn", input { r#type: "checkbox", style: "margin:0", checked: *page.read(), onchange: move |e| page.set(e.checked()) } "With a web page instead of the menu" }
             }
         } else if c.say.read().is_none() { p { class: "d", "Reading the file…" } }
     }
